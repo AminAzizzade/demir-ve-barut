@@ -1,7 +1,7 @@
-node_modules/
-dist/
-output/
-data/
+/node_modules/
+/dist/
+/output/
+/data/
 *.log
 .DS_Store
 Thumbs.db
