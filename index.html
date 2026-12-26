@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/assets/divan/crest.webp" />
+    <title>Demir ve Barut (1789–1870)</title>
+    <link rel="stylesheet" href="/src/style.css?v=ui2" />
+    <link rel="stylesheet" href="/src/divan.css?v=ui2" />
+    <link rel="stylesheet" href="/src/council.css?v=ui2" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="top-bar"></header>
+      <main id="viewport">
+        <canvas id="game-canvas"></canvas>
+        <div id="hex-menu" class="panel hidden"></div>
+        <aside id="selection-panel" class="panel hidden"></aside>
+        <div id="legend-bar" class="panel"></div>
+        <div id="tile-inspector" class="panel hidden"></div>
+        <section id="combat-log" class="panel"></section>
+        <div id="minimap-wrap" class="panel">
+          <div class="minimap-head">
+            <span>Harita</span>
+            <div class="cam-btns">
+              <button id="cam-in" class="icon-btn" title="Yakınlaştır (+)">+</button>
+              <button id="cam-out" class="icon-btn" title="Uzaklaştır (-)">−</button>
+              <button id="cam-center" class="icon-btn" title="Haritayı Ortala">⌖</button>
+            </div>
+          </div>
+          <canvas id="minimap-canvas" width="200" height="126"></canvas>
+        </div>
+
+        <div id="tech-modal" class="modal-backdrop hidden"></div>
+        <div id="diplomacy-modal" class="modal-backdrop hidden"></div>
+        <div id="event-modal" class="modal-backdrop hidden"></div>
+        <div id="pause-modal" class="modal-backdrop hidden"></div>
+        <div id="guide-modal" class="modal-backdrop hidden"></div>
+        <div id="gameover-modal" class="modal-backdrop hidden"></div>
+        <div id="main-menu-overlay" class="main-menu-backdrop"></div>
+        <div id="online-banner" class="online-banner hidden"></div>
+        <div id="online-chat-dock" class="panel online-chat-dock hidden"></div>
+        <div id="toast-box" class="toast hidden"></div>
+      </main>
+    </div>
+    <script type="module" src="/dist/main.js?v=ui2"></script>
+  </body>
+</html>

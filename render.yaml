@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: demir-ve-barut
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOST
+        value: 0.0.0.0

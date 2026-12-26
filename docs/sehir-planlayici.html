@@ -1,0 +1,1975 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Şehir planlayıcısı · Demir ve Barut</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;color:#eee7d9;background:#091723;font:16px/1.52 system-ui}main,nav{width:min(94%,1250px);margin:auto}header{background:#112333;position:sticky;top:0;z-index:1;border-bottom:1px solid #99713a}nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0}nav{justify-content:space-between}nav select{max-width:55%}a,h1,h2,h3,strong{color:#ffda91}h1,h2,h3{font: bold clamp(22px,3vw,36px) Georgia}h2{font-size:27px;border-top:1px solid #87663d;padding-top:20px}h3{font-size:22px}p{max-width:94ch}select,button{border-radius:5px;color:#ffe3ae;background:#163046;border:1px solid #856942;font:inherit;padding:6px;cursor:pointer}button:hover,button:focus{background:#694415}small{color:#bacad5}#totals,#cards{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}#totals{grid-template-columns:repeat(auto-fit,minmax(116px,1fr));margin:10px 0}article,#totals div{background:#112535;border:1px solid #314553;padding:10px;border-radius:6px}article{display:flex;flex-direction:column;gap:5px}article.on{border-color:#d4a655;background:#19364a}article .row{margin-top:auto;justify-content:space-between}#totals b{display:block;font: bold 23px Georgia;color:#84e3c1}.scroll{overflow:auto}table{width:100%;font-size:14px;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #304657}th{color:#ffda91;background:#203849}tr:nth-child(even){background:#10212e}tr:hover{background:#223a50}html{scroll-padding-top:85px}main{padding-bottom:50px}#status{color:#ffce83}#cards{max-height:52vh;overflow:auto;padding:3px}#cards select{max-width:100%}summary{cursor:pointer;color:#f3cd87}
+</style>
+<header><nav><a href="#plan">Şehir planla</a><select id="nav" aria-label="Rehber bölümü"><option value="plan">Bölüme git</option><option value="sec1">Şehir büyüyünce ne kazanırsın?</option><option value="sec2">Beş alanı nasıl paylaşabilirsin?</option><option value="sec3">19 binayı karşılaştır</option><option value="sec4">Ana binalar</option><option value="sec5">Ekonomi, sanayi ve ileri bilim</option><option value="sec6">Savunma, eğitim ve destek</option><option value="sec7">Tarım ve erzak</option><option value="sec8">Tarım alanlarında seçim</option><option value="sec9">Tersaneler ve haritadaki topçu tesisleri</option><option value="sec10">Sekiz ulusal proje</option><option value="sec11">Tüm seviyelerin maliyeti ve getirisi</option><option value="sec12">Pazar / Ticaret Hanı</option><option value="sec13">Kışla</option><option value="sec14">Süvari Akademisi</option><option value="sec15">Demir Dökümhanesi</option><option value="sec16">Akademi</option><option value="sec17">Yıldız Kale</option><option value="sec18">Lojistik Merkezi</option><option value="sec19">Harp Akademisi</option><option value="sec20">Sahra Hastanesi</option><option value="sec21">Demiryolu İstasyonu</option><option value="sec22">Sanayi Fabrikası</option><option value="sec23">Ticaret Bankası</option><option value="sec24">Üniversite</option><option value="sec25">Çiftlik</option><option value="sec26">Gelişmiş Çiftlik</option><option value="sec27">Tahıl Ambarı</option><option value="sec28">Merkezî Erzak Deposu</option><option value="sec29">Sulama Sistemi</option><option value="sec30">Gıda İşleme Tesisi</option><option value="sec31">Kaynaklar</option></select></nav></header>
+<main><h1 id="plan">Şehir planlayıcısı</h1>
+<div class="row"><label>Şehir seviyesi <select id="level"><option value="1" >1 · Kasaba</option><option value="2" >2 · Şehir</option><option value="3" >3 · Gelişmiş Şehir</option><option value="4" selected>4 · Büyük Şehir</option><option value="5" >5 · Sanayi Şehri</option><option value="6" >6 · Metropol</option><option value="7" >7 · İmparatorluk Merkezi</option></select></label>
+<button>Ticaret</button><button>Bilim</button><button>Cephe</button><button>Ordu eğitimi</button><button>Sanayi</button><button>Temizle</button></div>
+<small>Hazır planlar en az 4. seviye şehirde başlar. Bina kartından her binanın seviyesini ayrı seçebilirsin. Şehri küçültürsen kapasiteyi aşan son seçimler çıkarılır.</small>
+<div id="totals"></div><div id="status" role="status"></div>
+<div id="cards"></div><p id="bill"></p>
+<details><summary>Hesabın kapsamı</summary><p>Karşılaştırma için vergiler dengeli, verim ve nüfus çarpanları 1 kabul edildi. Liman, ova, uzmanlık, ülke ve teknoloji bonusları hariçtir. Teknoloji koşulları kartlarda gösterilir, tasarım aşamasında kilit uygulanmaz. Kale sağlıklı ve temel modeldir. Kurulum toplamı, seçilen binaların sıfırdan yapımını ve seviye artışlarını kapsar. Şehir yükseltmeleri ve önceki binaların yıkımı hesaba katılmaz. Memnuniyet yalnız bina etkisini gösterir.</p></details>
+<h1>Demir ve Barut · Şehir ve bina rehberi</h1>
+<p>Bu rehberde ana binalar Pazar, Kışla, Süvari Akademisi ve Akademi olarak gruplandı. Bunlar zorunlu bir sıra oluşturmaz. Şehir seviyesi ayrı bir gelişim hattıdır. Belediye binası için alan ayırman gerekmez.</p>
+<h2 id="sec1">Şehir büyüyünce ne kazanırsın?</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Şehir</th>
+<th>Genel alan</th>
+<th>Temel altın</th>
+<th>İdari bakım</th>
+<th>Savunma / kaleli</th>
+<th>Gerekli nüfus</th>
+<th>Çağ</th>
+<th>Geçiş altın / sanayi</th>
+<th>Tur</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Kasaba</td>
+<td>2</td>
+<td>7</td>
+<td>0</td>
+<td>%30 / %55</td>
+<td>0</td>
+<td>1</td>
+<td>0 / 0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Şehir</td>
+<td>3</td>
+<td>11</td>
+<td>0</td>
+<td>%35 / %60</td>
+<td>40000</td>
+<td>1</td>
+<td>180 / 35</td>
+<td>2</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Gelişmiş Şehir</td>
+<td>4</td>
+<td>15</td>
+<td>4</td>
+<td>%40 / %65</td>
+<td>60000</td>
+<td>1</td>
+<td>350 / 75</td>
+<td>3</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Büyük Şehir</td>
+<td>5</td>
+<td>19</td>
+<td>12</td>
+<td>%45 / %70</td>
+<td>90000</td>
+<td>1</td>
+<td>650 / 140</td>
+<td>4</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Sanayi Şehri</td>
+<td>5</td>
+<td>23</td>
+<td>24</td>
+<td>%50 / %75</td>
+<td>130000</td>
+<td>2</td>
+<td>1200 / 250</td>
+<td>5</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Metropol</td>
+<td>5</td>
+<td>27</td>
+<td>48</td>
+<td>%55 / %80</td>
+<td>180000</td>
+<td>3</td>
+<td>2500 / 500</td>
+<td>7</td>
+</tr>
+<tr>
+<td>7</td>
+<td>İmparatorluk Merkezi</td>
+<td>5</td>
+<td>31</td>
+<td>85</td>
+<td>%60 / %85</td>
+<td>250000</td>
+<td>4</td>
+<td>5000 / 900</td>
+<td>10</td>
+</tr>
+</tbody></table></div>
+<p>Her seviye +4 temel altın, +2,2 iş gücü, +1 sanayi, +2 bilim, +0,5 erzak ve +5 yüzde puanı garnizon savunması verir. Yükseltme tamamlanınca memnuniyet bir kez 5 puan artar. Seviye 3’te alan tüketmeyen bir uzmanlık seçilir. Şehrin seviyesi binanın ulaşabileceği üst sınırdır. Her bina ayrı yükseltilir.</p>
+<p><strong>Ekonomi açısından kritik eşik 5 → 6 geçişidir.</strong> Yeni bina alanı açılmaz. İdari bakım 24 altın artarken temel gelir 4 artar. Çarpanlar sabit ve 1 kabul edilirse, binaları değiştirmeden yükseltmek tur başına 20 altın kaybettirir. 6 → 7 geçişinde fark −33 olur. Bu seviyeleri nüfus kapasitesi, savunma veya ileri bina üretimi için değerlendirebilirsin.</p>
+<h2 id="sec2">Beş alanı nasıl paylaşabilirsin?</h2>
+<p>Örneklerin tümünde binalar 1. seviyede, gerekli araştırmalar açık. Net altın yalnızca bu binaların gelirinden kendi bakımları çıkarılarak hesaplandı. Şehrin temel geliri, idaresi ve nüfus etkisi hariçtir.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Amaç</th>
+<th>Beş genel bina</th>
+<th>Net altın</th>
+<th>İş gücü</th>
+<th>Sanayi</th>
+<th>Bilim</th>
+<th>Memnuniyet</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Ticaret</td>
+<td>Pazar / Ticaret Hanı, Ticaret Bankası, Demiryolu İstasyonu, Sanayi Fabrikası, Sahra Hastanesi</td>
+<td>41</td>
+<td>8</td>
+<td>17</td>
+<td>0</td>
+<td>3</td>
+</tr>
+<tr>
+<td>Bilim</td>
+<td>Akademi, Üniversite, Harp Akademisi, Pazar / Ticaret Hanı, Ticaret Bankası</td>
+<td>22</td>
+<td>0</td>
+<td>0</td>
+<td>32</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Cephe</td>
+<td>Yıldız Kale, Kışla, Sahra Hastanesi, Lojistik Merkezi, Demiryolu İstasyonu</td>
+<td>-11</td>
+<td>22</td>
+<td>5</td>
+<td>0</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Ordu eğitimi</td>
+<td>Kışla, Süvari Akademisi, Harp Akademisi, Lojistik Merkezi, Pazar / Ticaret Hanı</td>
+<td>-1</td>
+<td>19</td>
+<td>0</td>
+<td>6</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Sanayi</td>
+<td>Demir Dökümhanesi, Sanayi Fabrikası, Demiryolu İstasyonu, Sahra Hastanesi, Pazar / Ticaret Hanı</td>
+<td>15</td>
+<td>8</td>
+<td>23</td>
+<td>0</td>
+<td>1</td>
+</tr>
+</tbody></table></div>
+<p><strong>İki alanla başlarken</strong> gelir ve araştırma için Pazar + Akademi, ordu için Pazar + Kışla, sanayi için Pazar + Dökümhane seçilebilir. Üçüncü alanda eksik kaynağı tamamla. Tüm şehirleri aynı şekilde kurmak, ülke çapında gerekenden fazla askerî tesis bakımı ödetebilir.</p>
+<h2 id="sec3">19 binayı karşılaştır</h2>
+<p>İlk tablolardaki bedeller 1. seviye içindir. Bakım tur başına altın, memnuniyet ise her turdaki değişime katkıdır. İkisi seviyeye göre değişmez. Üretim değerleri nüfus, vergi, ülke ve uzmanlık çarpanlarından öncedir. Araştırma adının önündeki sayı çağı gösterir. Süreler Büyük Avrupa içindir.</p>
+<h3 id="sec4">Ana binalar</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Bina</th>
+<th>Altın / sanayi</th>
+<th>Tur</th>
+<th>Bakım</th>
+<th>Memnuniyet</th>
+<th>Sv. 1 katkısı</th>
+<th>Sv. 7 katkısı</th>
+<th>Araştırma</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Pazar / Ticaret Hanı</td>
+<td>50 / 10</td>
+<td>2</td>
+<td>2</td>
+<td>1</td>
+<td>18 altın</td>
+<td>45 altın</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Kışla</td>
+<td>100 / 12</td>
+<td>2</td>
+<td>3</td>
+<td>0</td>
+<td>10 iş gücü</td>
+<td>25 iş gücü</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Süvari Akademisi</td>
+<td>150 / 16</td>
+<td>2</td>
+<td>4</td>
+<td>0</td>
+<td>5 iş gücü</td>
+<td>13 iş gücü</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Akademi</td>
+<td>140 / 14</td>
+<td>3</td>
+<td>4</td>
+<td>1</td>
+<td>10 bilim</td>
+<td>25 bilim</td>
+<td>Başlangıç</td>
+</tr>
+</tbody></table></div>
+<p><strong>Pazar / Ticaret Hanı</strong> — Altın açığını kapatır. İlk seviyede 18 altın getirir, bakım sonrası katkısı 16’dır. Banka açılınca ikisini aynı şehirde tutabilirsin.</p>
+<p><strong>Kışla</strong> — Avcı Eri ve araştırılmış gelişmiş piyade modellerini üretir. Yeni piyade ve avcılara +15 deneyim verir. Gönüllü Milis ve Hat Piyadesi için şart değildir.</p>
+<p><strong>Süvari Akademisi</strong> — Hafif ve Ağır Süvari ile araştırılmış süvari modellerini açar. Yeni süvarilere +10 deneyim verir. Kışla ile ayrı alan kullanır.</p>
+<p><strong>Akademi</strong> — İlk şehir seviyesinden itibaren bilim üretir. Yönetim → Bilim kısayolundan açılır. Üniversite ile birlikte çalışır.</p>
+<h3 id="sec5">Ekonomi, sanayi ve ileri bilim</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Bina</th>
+<th>Altın / sanayi</th>
+<th>Tur</th>
+<th>Bakım</th>
+<th>Memnuniyet</th>
+<th>Sv. 1 katkısı</th>
+<th>Sv. 7 katkısı</th>
+<th>Araştırma</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Ticaret Bankası</td>
+<td>210 / 18</td>
+<td>3</td>
+<td>4</td>
+<td>1</td>
+<td>26 altın</td>
+<td>65 altın</td>
+<td>1 · Merkez Bankası</td>
+</tr>
+<tr>
+<td>Demir Dökümhanesi</td>
+<td>130 / 14</td>
+<td>3</td>
+<td>4</td>
+<td>-1</td>
+<td>6 sanayi</td>
+<td>15 sanayi</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Sanayi Fabrikası</td>
+<td>230 / 30</td>
+<td>3</td>
+<td>6</td>
+<td>-1</td>
+<td>8 altın, 12 sanayi</td>
+<td>20 altın, 30 sanayi</td>
+<td>3 · Endüstriyel Fabrikalar</td>
+</tr>
+<tr>
+<td>Demiryolu İstasyonu</td>
+<td>195 / 36</td>
+<td>3</td>
+<td>5</td>
+<td>0</td>
+<td>10 altın, 5 sanayi</td>
+<td>25 altın, 13 sanayi</td>
+<td>3 · Demiryolları</td>
+</tr>
+<tr>
+<td>Üniversite</td>
+<td>220 / 22</td>
+<td>3</td>
+<td>6</td>
+<td>1</td>
+<td>16 bilim</td>
+<td>40 bilim</td>
+<td>2 · Üniversiteler</td>
+</tr>
+</tbody></table></div>
+<p><strong>Ticaret Bankası</strong> — Alan başına yüksek altın üretir. Birinci seviyede bakım sonrası +22 altın verir. Pazarın kurulmuş olması gerekmez.</p>
+<p><strong>Demir Dökümhanesi</strong> — İlk sanayi kaynağıdır. Şehir ve bina yükseltmeleri için sanayi biriktirir. Top üretimi haritadaki Topçu Tesisi üzerinden yapılır.</p>
+<p><strong>Sanayi Fabrikası</strong> — Sanayi ve altın birlikte artar. Dökümhane ile birlikte ilk seviyede +18 sanayi ve −2 memnuniyet verir. İki binanın bakım toplamı 10 altındır.</p>
+<p><strong>Demiryolu İstasyonu</strong> — İkmal menzilini 2 altıgen artırır. Lojistik Merkeziyle toplam +3 olur. Tek başına ikmal birliği üretme hakkı vermez.</p>
+<p><strong>Üniversite</strong> — Aynı seviyedeki Akademiden daha fazla bilim üretir. İki kurum 7. seviyede toplam 65 temel bilim verir. Ülke araştırma hızı bilim üretimiyle bire bir artmaz.</p>
+<h3 id="sec6">Savunma, eğitim ve destek</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Bina</th>
+<th>Altın / sanayi</th>
+<th>Tur</th>
+<th>Bakım</th>
+<th>Memnuniyet</th>
+<th>Sv. 1 katkısı</th>
+<th>Sv. 7 katkısı</th>
+<th>Araştırma</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Yıldız Kale</td>
+<td>160 / 26</td>
+<td>3</td>
+<td>5</td>
+<td>0</td>
+<td>60 kale canı</td>
+<td>120 kale canı</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Lojistik Merkezi</td>
+<td>130 / 18</td>
+<td>2</td>
+<td>4</td>
+<td>0</td>
+<td>4 iş gücü</td>
+<td>10 iş gücü</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Sahra Hastanesi</td>
+<td>145 / 14</td>
+<td>2</td>
+<td>4</td>
+<td>2</td>
+<td>8 iş gücü</td>
+<td>20 iş gücü</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Harp Akademisi</td>
+<td>175 / 20</td>
+<td>3</td>
+<td>6</td>
+<td>0</td>
+<td>6 bilim</td>
+<td>15 bilim</td>
+<td>2 · Harp Akademisi</td>
+</tr>
+</tbody></table></div>
+<p><strong>Yıldız Kale</strong> — Sağlam duvarlar şehir savunmasına 25 yüzde puanı ekler. Can sıfıra inerse bu ek koruma kalkar. Kuşatma Mühendisliği veya Bessemer Çelik Süreci temel canı 60’tan 100’e çıkarır. Kale Şehri uzmanlığı toplamı %30 artırır.</p>
+<p><strong>Lojistik Merkezi</strong> — İkmal Arabası ve araştırılmış ikmal birliklerini açar. Şehrin ikmal menzilini 1 altıgen genişletir. Seviye artışı iş gücünü büyütür, menzil sabit kalır.</p>
+<p><strong>Sahra Hastanesi</strong> — Nüfus kapasitesine 20.000 kişi ve büyüme hesabına 0,4 yüzde puanı ekler. Şehirdeki dost birliklerin takviye altını ve iş gücü maliyetini %20 azaltır.</p>
+<p><strong>Harp Akademisi</strong> — Bu şehirde eğitilen yeni birliklere +10 deneyim verir. Kışla ile birlikte piyade ve avcılar +25, Süvari Akademisi ile süvariler +20 deneyim alır. Ayrı bir birlik üretim hattı açmaz.</p>
+<h3 id="sec7">Tarım ve erzak</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Bina</th>
+<th>Altın / sanayi</th>
+<th>Tur</th>
+<th>Bakım</th>
+<th>Memnuniyet</th>
+<th>Sv. 1 katkısı</th>
+<th>Sv. 7 katkısı</th>
+<th>Araştırma</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Çiftlik</td>
+<td>120 / 15</td>
+<td>2</td>
+<td>2</td>
+<td>1</td>
+<td>3 erzak</td>
+<td>9 erzak</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Gelişmiş Çiftlik</td>
+<td>260 / 40</td>
+<td>3</td>
+<td>4</td>
+<td>1</td>
+<td>5 erzak</td>
+<td>13 erzak</td>
+<td>1 · Modern Tarım ve Ekim Nöbeti</td>
+</tr>
+<tr>
+<td>Tahıl Ambarı</td>
+<td>150 / 25</td>
+<td>2</td>
+<td>2</td>
+<td>1</td>
+<td>30 depo</td>
+<td>75 depo</td>
+<td>Başlangıç</td>
+</tr>
+<tr>
+<td>Merkezî Erzak Deposu</td>
+<td>350 / 60</td>
+<td>4</td>
+<td>5</td>
+<td>1</td>
+<td>80 depo</td>
+<td>200 depo</td>
+<td>2 · Devlet Tahıl Depolama</td>
+</tr>
+<tr>
+<td>Sulama Sistemi</td>
+<td>250 / 35</td>
+<td>3</td>
+<td>3</td>
+<td>1</td>
+<td>%25 erzak verimi</td>
+<td>%55 erzak verimi</td>
+<td>2 · Sulama Kanalları</td>
+</tr>
+<tr>
+<td>Gıda İşleme Tesisi</td>
+<td>450 / 90</td>
+<td>4</td>
+<td>6</td>
+<td>1</td>
+<td>6 altın, %35 erzak verimi</td>
+<td>15 altın, %65 erzak verimi</td>
+<td>3 · Konserve ve Gıda Saklama</td>
+</tr>
+</tbody></table></div>
+<p><strong>Çiftlik</strong> — Temel erzak üretir. Sulama ve gıda işleme bu üretimi de çarpar. Tarım alanlarından birini kullanır.</p>
+<p><strong>Gelişmiş Çiftlik</strong> — Çiftliğin yerine geçer ve önceki seviyeyi korur. İki çiftliğin üretimi toplanmaz. Teknoloji açıksa doğrudan kurulabilir.</p>
+<p><strong>Tahıl Ambarı</strong> — Ülke erzak deposunun kapasitesini büyütür. Erzak üretimi eksideyse tek başına açığı kapatamaz.</p>
+<p><strong>Merkezî Erzak Deposu</strong> — Tahıl Ambarının yerine geçer ve seviyesini korur. İlk seviyede ambarı değiştirmek kapasiteyi 30’dan 80’e çıkarır. Doğrudan da kurulabilir.</p>
+<p><strong>Sulama Sistemi</strong> — Şehrin erzak tabanına yüzde bonusu ekler. Çiftlik ve ova katkısı bu yüzden önemlidir. Gıda İşleme Tesisiyle yüzdeleri toplanır.</p>
+<p><strong>Gıda İşleme Tesisi</strong> — Hem altın getirir hem erzak verimini artırır. Üç tarım alanında çiftlik, sulama ve işleme seçersen depolama binasına yer kalmaz.</p>
+<h2 id="sec8">Tarım alanlarında seçim</h2>
+<p>Her şehirde üç ayrı tarım alanı bulunur. Çiftlik ve ambarın üst sürümleri eski yapının alanını kullanır. İlk seviyede Gelişmiş Çiftlik, Sulama ve Gıda İşleme toplam +5 temel erzak ve +%60 verim sağlar. Sulamayı Merkezî Erzak Deposu ile değiştirirsen +%35 verim kalır, depo kapasitesi 80 artar. Fazla erzağı saklamak ile üretimi artırmak arasındaki seçim budur.</p>
+<h2 id="sec9">Tersaneler ve haritadaki topçu tesisleri</h2>
+<p>Bu tesislerin dört kademesi vardır. Beş genel alandan harcamazlar. Gemiler için liman gerekir. Osmanlı İmparatorluk Topçusu ile Britanya Kraliyet Zırhlısı kendi ulusal araştırmalarını gerektirir. Üçüncü kademe tesis bu iki birlik için yeterlidir.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Tesis</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Bakım</th>
+<th>Tesis araştırması</th>
+<th>Yeni modeller</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Topçu Atölyesi</td>
+<td>200</td>
+<td>35</td>
+<td>2</td>
+<td>4</td>
+<td>Başlangıç</td>
+<td>Hafif Sahra Topu</td>
+</tr>
+<tr>
+<td>Topçu Dökümhanesi</td>
+<td>350</td>
+<td>65</td>
+<td>3</td>
+<td>8</td>
+<td>2 · Standart Top Kalibreleri</td>
+<td>Sahra Topçusu</td>
+</tr>
+<tr>
+<td>Ağır Silah Fabrikası</td>
+<td>550</td>
+<td>110</td>
+<td>4</td>
+<td>12</td>
+<td>3 · Yivli Top Teknolojisi</td>
+<td>Yivli Topçu, İmparatorluk Topçusu</td>
+</tr>
+<tr>
+<td>İmparatorluk Arsenali</td>
+<td>800</td>
+<td>180</td>
+<td>5</td>
+<td>16</td>
+<td>4 · Çelik Top Teknolojisi</td>
+<td>Ağır Çelik Topçu</td>
+</tr>
+<tr>
+<td>Kıyı Tersanesi</td>
+<td>180</td>
+<td>30</td>
+<td>2</td>
+<td>3</td>
+<td>Başlangıç</td>
+<td>Korvet, Hat Gemisi</td>
+</tr>
+<tr>
+<td>Kraliyet Tersanesi</td>
+<td>320</td>
+<td>60</td>
+<td>3</td>
+<td>6</td>
+<td>2 · Büyük Savaş Gemileri</td>
+<td>Fırkateyn, Büyük Hat Gemisi</td>
+</tr>
+<tr>
+<td>Buharlı Tersane</td>
+<td>520</td>
+<td>100</td>
+<td>4</td>
+<td>9</td>
+<td>3 · Buharlı Motor (Donanma)</td>
+<td>Buharlı Fırkateyn, Buharlı Hat Gemisi, Kraliyet Zırhlısı</td>
+</tr>
+<tr>
+<td>Zırhlı Donanma Tersanesi</td>
+<td>760</td>
+<td>160</td>
+<td>5</td>
+<td>12</td>
+<td>4 · Zırhlı Donanma</td>
+<td>Zırhlı Kruvazör, Zırhlı Savaş Gemisi</td>
+</tr>
+</tbody></table></div>
+<h2 id="sec10">Sekiz ulusal proje</h2>
+<p>Devlet aynı anda tek proje yürütür. Tamamlanan proje ikinci kez kurulamaz. Projeler şehir alanı tüketmez. Aşağıdaki etkiler motor hesaplarına göre özetlendi.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Proje</th>
+<th>Çağ</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Bakım</th>
+<th>Etki</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>İmparatorluk Demiryolları</td>
+<td>3</td>
+<td>4000</td>
+<td>260</td>
+<td>8</td>
+<td>45</td>
+<td>İkmal menzili +2</td>
+</tr>
+<tr>
+<td>Büyük Harp Akademisi</td>
+<td>2</td>
+<td>3500</td>
+<td>180</td>
+<td>6</td>
+<td>40</td>
+<td>Yeni birliklere +20 deneyim ve +6 moral</td>
+</tr>
+<tr>
+<td>İmparatorluk Tersanesi</td>
+<td>3</td>
+<td>5000</td>
+<td>320</td>
+<td>10</td>
+<td>55</td>
+<td>Liman gerekir. Gemi altın maliyeti −%15, deniz saldırı ve savunması +%10, tamir hızı +%40</td>
+</tr>
+<tr>
+<td>Ulusal Sanayi Programı</td>
+<td>3</td>
+<td>6000</td>
+<td>300</td>
+<td>12</td>
+<td>60</td>
+<td>Sanayi +%20 ve nüfus kapasitesi +%15</td>
+</tr>
+<tr>
+<td>Büyük Modernizasyon</td>
+<td>3</td>
+<td>4500</td>
+<td>280</td>
+<td>8</td>
+<td>45</td>
+<td>Modernizasyon maliyeti −%30, saldırı +%6</td>
+</tr>
+<tr>
+<td>Başkent Geliştirme</td>
+<td>2</td>
+<td>3000</td>
+<td>180</td>
+<td>6</td>
+<td>30</td>
+<td>+10 itibar, başkente +30.000 kapasite, başkentte +4 ve diğer şehirlerde +2 memnuniyet</td>
+</tr>
+<tr>
+<td>Ulusal Tarım Reformu</td>
+<td>2</td>
+<td>3500</td>
+<td>200</td>
+<td>7</td>
+<td>35</td>
+<td>+%25 erzak, +150 depo, büyüme oranına +0,4 yüzde puanı</td>
+</tr>
+<tr>
+<td>Büyük Üniversite</td>
+<td>3</td>
+<td>5000</td>
+<td>220</td>
+<td>10</td>
+<td>55</td>
+<td>Şehirlerde +%25 bilim, araştırma hızına +4</td>
+</tr>
+</tbody></table></div>
+<h2 id="sec11">Tüm seviyelerin maliyeti ve getirisi</h2>
+<p>Her satır tek bir yükseltme bedelini gösterir. Toplam, sıfırdan başlayıp o seviyeye ulaşmanın maliyetidir. İndirimler ve tarım binası dönüşümleri hariçtir. Yıkımda yalnızca ilk kurulum altınının %25’i yuvarlanarak iade edilir. Bir şehirde aynı anda tek genel veya tarım binası inşa edilir. Şehir ve tersane yükseltmeleri ayrı ilerler.</p>
+<h3 id="sec12">Pazar / Ticaret Hanı</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>50</td>
+<td>10</td>
+<td>2</td>
+<td>50 / 10</td>
+<td>18 altın</td>
+</tr>
+<tr>
+<td>2</td>
+<td>75</td>
+<td>13</td>
+<td>1</td>
+<td>125 / 23</td>
+<td>23 altın</td>
+</tr>
+<tr>
+<td>3</td>
+<td>100</td>
+<td>15</td>
+<td>1</td>
+<td>225 / 38</td>
+<td>27 altın</td>
+</tr>
+<tr>
+<td>4</td>
+<td>125</td>
+<td>18</td>
+<td>1</td>
+<td>350 / 56</td>
+<td>32 altın</td>
+</tr>
+<tr>
+<td>5</td>
+<td>150</td>
+<td>20</td>
+<td>1</td>
+<td>500 / 76</td>
+<td>36 altın</td>
+</tr>
+<tr>
+<td>6</td>
+<td>175</td>
+<td>23</td>
+<td>1</td>
+<td>675 / 99</td>
+<td>41 altın</td>
+</tr>
+<tr>
+<td>7</td>
+<td>200</td>
+<td>25</td>
+<td>1</td>
+<td>875 / 124</td>
+<td>45 altın</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec13">Kışla</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>100</td>
+<td>12</td>
+<td>2</td>
+<td>100 / 12</td>
+<td>10 iş gücü</td>
+</tr>
+<tr>
+<td>2</td>
+<td>150</td>
+<td>15</td>
+<td>1</td>
+<td>250 / 27</td>
+<td>13 iş gücü</td>
+</tr>
+<tr>
+<td>3</td>
+<td>200</td>
+<td>18</td>
+<td>1</td>
+<td>450 / 45</td>
+<td>15 iş gücü</td>
+</tr>
+<tr>
+<td>4</td>
+<td>250</td>
+<td>21</td>
+<td>1</td>
+<td>700 / 66</td>
+<td>18 iş gücü</td>
+</tr>
+<tr>
+<td>5</td>
+<td>300</td>
+<td>24</td>
+<td>1</td>
+<td>1000 / 90</td>
+<td>20 iş gücü</td>
+</tr>
+<tr>
+<td>6</td>
+<td>400</td>
+<td>27</td>
+<td>1</td>
+<td>1400 / 117</td>
+<td>23 iş gücü</td>
+</tr>
+<tr>
+<td>7</td>
+<td>500</td>
+<td>30</td>
+<td>1</td>
+<td>1900 / 147</td>
+<td>25 iş gücü</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec14">Süvari Akademisi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>150</td>
+<td>16</td>
+<td>2</td>
+<td>150 / 16</td>
+<td>5 iş gücü</td>
+</tr>
+<tr>
+<td>2</td>
+<td>200</td>
+<td>20</td>
+<td>1</td>
+<td>350 / 36</td>
+<td>6 iş gücü</td>
+</tr>
+<tr>
+<td>3</td>
+<td>250</td>
+<td>24</td>
+<td>1</td>
+<td>600 / 60</td>
+<td>8 iş gücü</td>
+</tr>
+<tr>
+<td>4</td>
+<td>325</td>
+<td>28</td>
+<td>1</td>
+<td>925 / 88</td>
+<td>9 iş gücü</td>
+</tr>
+<tr>
+<td>5</td>
+<td>400</td>
+<td>32</td>
+<td>1</td>
+<td>1325 / 120</td>
+<td>10 iş gücü</td>
+</tr>
+<tr>
+<td>6</td>
+<td>500</td>
+<td>36</td>
+<td>1</td>
+<td>1825 / 156</td>
+<td>11 iş gücü</td>
+</tr>
+<tr>
+<td>7</td>
+<td>600</td>
+<td>40</td>
+<td>1</td>
+<td>2425 / 196</td>
+<td>13 iş gücü</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec15">Demir Dökümhanesi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>130</td>
+<td>14</td>
+<td>3</td>
+<td>130 / 14</td>
+<td>6 sanayi</td>
+</tr>
+<tr>
+<td>2</td>
+<td>163</td>
+<td>18</td>
+<td>2</td>
+<td>293 / 32</td>
+<td>8 sanayi</td>
+</tr>
+<tr>
+<td>3</td>
+<td>195</td>
+<td>21</td>
+<td>2</td>
+<td>488 / 53</td>
+<td>9 sanayi</td>
+</tr>
+<tr>
+<td>4</td>
+<td>228</td>
+<td>25</td>
+<td>2</td>
+<td>716 / 78</td>
+<td>11 sanayi</td>
+</tr>
+<tr>
+<td>5</td>
+<td>260</td>
+<td>28</td>
+<td>2</td>
+<td>976 / 106</td>
+<td>12 sanayi</td>
+</tr>
+<tr>
+<td>6</td>
+<td>293</td>
+<td>32</td>
+<td>2</td>
+<td>1269 / 138</td>
+<td>14 sanayi</td>
+</tr>
+<tr>
+<td>7</td>
+<td>325</td>
+<td>35</td>
+<td>2</td>
+<td>1594 / 173</td>
+<td>15 sanayi</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec16">Akademi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>140</td>
+<td>14</td>
+<td>3</td>
+<td>140 / 14</td>
+<td>10 bilim</td>
+</tr>
+<tr>
+<td>2</td>
+<td>175</td>
+<td>18</td>
+<td>2</td>
+<td>315 / 32</td>
+<td>13 bilim</td>
+</tr>
+<tr>
+<td>3</td>
+<td>210</td>
+<td>21</td>
+<td>2</td>
+<td>525 / 53</td>
+<td>15 bilim</td>
+</tr>
+<tr>
+<td>4</td>
+<td>245</td>
+<td>25</td>
+<td>2</td>
+<td>770 / 78</td>
+<td>18 bilim</td>
+</tr>
+<tr>
+<td>5</td>
+<td>280</td>
+<td>28</td>
+<td>2</td>
+<td>1050 / 106</td>
+<td>20 bilim</td>
+</tr>
+<tr>
+<td>6</td>
+<td>315</td>
+<td>32</td>
+<td>2</td>
+<td>1365 / 138</td>
+<td>23 bilim</td>
+</tr>
+<tr>
+<td>7</td>
+<td>350</td>
+<td>35</td>
+<td>2</td>
+<td>1715 / 173</td>
+<td>25 bilim</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec17">Yıldız Kale</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>160</td>
+<td>26</td>
+<td>3</td>
+<td>160 / 26</td>
+<td>60 / 100 normal / ileri kale canı</td>
+</tr>
+<tr>
+<td>2</td>
+<td>200</td>
+<td>33</td>
+<td>2</td>
+<td>360 / 59</td>
+<td>70 / 110 normal / ileri kale canı</td>
+</tr>
+<tr>
+<td>3</td>
+<td>240</td>
+<td>39</td>
+<td>2</td>
+<td>600 / 98</td>
+<td>80 / 120 normal / ileri kale canı</td>
+</tr>
+<tr>
+<td>4</td>
+<td>280</td>
+<td>46</td>
+<td>2</td>
+<td>880 / 144</td>
+<td>90 / 130 normal / ileri kale canı</td>
+</tr>
+<tr>
+<td>5</td>
+<td>320</td>
+<td>52</td>
+<td>2</td>
+<td>1200 / 196</td>
+<td>100 / 140 normal / ileri kale canı</td>
+</tr>
+<tr>
+<td>6</td>
+<td>360</td>
+<td>59</td>
+<td>2</td>
+<td>1560 / 255</td>
+<td>110 / 150 normal / ileri kale canı</td>
+</tr>
+<tr>
+<td>7</td>
+<td>400</td>
+<td>65</td>
+<td>2</td>
+<td>1960 / 320</td>
+<td>120 / 160 normal / ileri kale canı</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec18">Lojistik Merkezi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>130</td>
+<td>18</td>
+<td>2</td>
+<td>130 / 18</td>
+<td>4 iş gücü</td>
+</tr>
+<tr>
+<td>2</td>
+<td>163</td>
+<td>23</td>
+<td>1</td>
+<td>293 / 41</td>
+<td>5 iş gücü</td>
+</tr>
+<tr>
+<td>3</td>
+<td>195</td>
+<td>27</td>
+<td>1</td>
+<td>488 / 68</td>
+<td>6 iş gücü</td>
+</tr>
+<tr>
+<td>4</td>
+<td>228</td>
+<td>32</td>
+<td>1</td>
+<td>716 / 100</td>
+<td>7 iş gücü</td>
+</tr>
+<tr>
+<td>5</td>
+<td>260</td>
+<td>36</td>
+<td>1</td>
+<td>976 / 136</td>
+<td>8 iş gücü</td>
+</tr>
+<tr>
+<td>6</td>
+<td>293</td>
+<td>41</td>
+<td>1</td>
+<td>1269 / 177</td>
+<td>9 iş gücü</td>
+</tr>
+<tr>
+<td>7</td>
+<td>325</td>
+<td>45</td>
+<td>1</td>
+<td>1594 / 222</td>
+<td>10 iş gücü</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec19">Harp Akademisi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>175</td>
+<td>20</td>
+<td>3</td>
+<td>175 / 20</td>
+<td>6 bilim</td>
+</tr>
+<tr>
+<td>2</td>
+<td>219</td>
+<td>25</td>
+<td>2</td>
+<td>394 / 45</td>
+<td>8 bilim</td>
+</tr>
+<tr>
+<td>3</td>
+<td>263</td>
+<td>30</td>
+<td>2</td>
+<td>657 / 75</td>
+<td>9 bilim</td>
+</tr>
+<tr>
+<td>4</td>
+<td>306</td>
+<td>35</td>
+<td>2</td>
+<td>963 / 110</td>
+<td>11 bilim</td>
+</tr>
+<tr>
+<td>5</td>
+<td>350</td>
+<td>40</td>
+<td>2</td>
+<td>1313 / 150</td>
+<td>12 bilim</td>
+</tr>
+<tr>
+<td>6</td>
+<td>394</td>
+<td>45</td>
+<td>2</td>
+<td>1707 / 195</td>
+<td>14 bilim</td>
+</tr>
+<tr>
+<td>7</td>
+<td>438</td>
+<td>50</td>
+<td>2</td>
+<td>2145 / 245</td>
+<td>15 bilim</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec20">Sahra Hastanesi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>145</td>
+<td>14</td>
+<td>2</td>
+<td>145 / 14</td>
+<td>8 iş gücü</td>
+</tr>
+<tr>
+<td>2</td>
+<td>181</td>
+<td>18</td>
+<td>1</td>
+<td>326 / 32</td>
+<td>10 iş gücü</td>
+</tr>
+<tr>
+<td>3</td>
+<td>218</td>
+<td>21</td>
+<td>1</td>
+<td>544 / 53</td>
+<td>12 iş gücü</td>
+</tr>
+<tr>
+<td>4</td>
+<td>254</td>
+<td>25</td>
+<td>1</td>
+<td>798 / 78</td>
+<td>14 iş gücü</td>
+</tr>
+<tr>
+<td>5</td>
+<td>290</td>
+<td>28</td>
+<td>1</td>
+<td>1088 / 106</td>
+<td>16 iş gücü</td>
+</tr>
+<tr>
+<td>6</td>
+<td>326</td>
+<td>32</td>
+<td>1</td>
+<td>1414 / 138</td>
+<td>18 iş gücü</td>
+</tr>
+<tr>
+<td>7</td>
+<td>363</td>
+<td>35</td>
+<td>1</td>
+<td>1777 / 173</td>
+<td>20 iş gücü</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec21">Demiryolu İstasyonu</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>195</td>
+<td>36</td>
+<td>3</td>
+<td>195 / 36</td>
+<td>10 altın, 5 sanayi</td>
+</tr>
+<tr>
+<td>2</td>
+<td>244</td>
+<td>45</td>
+<td>2</td>
+<td>439 / 81</td>
+<td>13 altın, 6 sanayi</td>
+</tr>
+<tr>
+<td>3</td>
+<td>293</td>
+<td>54</td>
+<td>2</td>
+<td>732 / 135</td>
+<td>15 altın, 8 sanayi</td>
+</tr>
+<tr>
+<td>4</td>
+<td>341</td>
+<td>63</td>
+<td>2</td>
+<td>1073 / 198</td>
+<td>18 altın, 9 sanayi</td>
+</tr>
+<tr>
+<td>5</td>
+<td>390</td>
+<td>72</td>
+<td>2</td>
+<td>1463 / 270</td>
+<td>20 altın, 10 sanayi</td>
+</tr>
+<tr>
+<td>6</td>
+<td>439</td>
+<td>81</td>
+<td>2</td>
+<td>1902 / 351</td>
+<td>23 altın, 11 sanayi</td>
+</tr>
+<tr>
+<td>7</td>
+<td>488</td>
+<td>90</td>
+<td>2</td>
+<td>2390 / 441</td>
+<td>25 altın, 13 sanayi</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec22">Sanayi Fabrikası</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>230</td>
+<td>30</td>
+<td>3</td>
+<td>230 / 30</td>
+<td>8 altın, 12 sanayi</td>
+</tr>
+<tr>
+<td>2</td>
+<td>288</td>
+<td>38</td>
+<td>2</td>
+<td>518 / 68</td>
+<td>10 altın, 15 sanayi</td>
+</tr>
+<tr>
+<td>3</td>
+<td>345</td>
+<td>45</td>
+<td>2</td>
+<td>863 / 113</td>
+<td>12 altın, 18 sanayi</td>
+</tr>
+<tr>
+<td>4</td>
+<td>403</td>
+<td>53</td>
+<td>2</td>
+<td>1266 / 166</td>
+<td>14 altın, 21 sanayi</td>
+</tr>
+<tr>
+<td>5</td>
+<td>460</td>
+<td>60</td>
+<td>2</td>
+<td>1726 / 226</td>
+<td>16 altın, 24 sanayi</td>
+</tr>
+<tr>
+<td>6</td>
+<td>518</td>
+<td>68</td>
+<td>2</td>
+<td>2244 / 294</td>
+<td>18 altın, 27 sanayi</td>
+</tr>
+<tr>
+<td>7</td>
+<td>575</td>
+<td>75</td>
+<td>2</td>
+<td>2819 / 369</td>
+<td>20 altın, 30 sanayi</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec23">Ticaret Bankası</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>210</td>
+<td>18</td>
+<td>3</td>
+<td>210 / 18</td>
+<td>26 altın</td>
+</tr>
+<tr>
+<td>2</td>
+<td>263</td>
+<td>23</td>
+<td>2</td>
+<td>473 / 41</td>
+<td>33 altın</td>
+</tr>
+<tr>
+<td>3</td>
+<td>315</td>
+<td>27</td>
+<td>2</td>
+<td>788 / 68</td>
+<td>39 altın</td>
+</tr>
+<tr>
+<td>4</td>
+<td>368</td>
+<td>32</td>
+<td>2</td>
+<td>1156 / 100</td>
+<td>46 altın</td>
+</tr>
+<tr>
+<td>5</td>
+<td>420</td>
+<td>36</td>
+<td>2</td>
+<td>1576 / 136</td>
+<td>52 altın</td>
+</tr>
+<tr>
+<td>6</td>
+<td>473</td>
+<td>41</td>
+<td>2</td>
+<td>2049 / 177</td>
+<td>59 altın</td>
+</tr>
+<tr>
+<td>7</td>
+<td>525</td>
+<td>45</td>
+<td>2</td>
+<td>2574 / 222</td>
+<td>65 altın</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec24">Üniversite</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>220</td>
+<td>22</td>
+<td>3</td>
+<td>220 / 22</td>
+<td>16 bilim</td>
+</tr>
+<tr>
+<td>2</td>
+<td>275</td>
+<td>28</td>
+<td>2</td>
+<td>495 / 50</td>
+<td>20 bilim</td>
+</tr>
+<tr>
+<td>3</td>
+<td>330</td>
+<td>33</td>
+<td>2</td>
+<td>825 / 83</td>
+<td>24 bilim</td>
+</tr>
+<tr>
+<td>4</td>
+<td>385</td>
+<td>39</td>
+<td>2</td>
+<td>1210 / 122</td>
+<td>28 bilim</td>
+</tr>
+<tr>
+<td>5</td>
+<td>440</td>
+<td>44</td>
+<td>2</td>
+<td>1650 / 166</td>
+<td>32 bilim</td>
+</tr>
+<tr>
+<td>6</td>
+<td>495</td>
+<td>50</td>
+<td>2</td>
+<td>2145 / 216</td>
+<td>36 bilim</td>
+</tr>
+<tr>
+<td>7</td>
+<td>550</td>
+<td>55</td>
+<td>2</td>
+<td>2695 / 271</td>
+<td>40 bilim</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec25">Çiftlik</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>120</td>
+<td>15</td>
+<td>2</td>
+<td>120 / 15</td>
+<td>3 erzak</td>
+</tr>
+<tr>
+<td>2</td>
+<td>150</td>
+<td>19</td>
+<td>1</td>
+<td>270 / 34</td>
+<td>4 erzak</td>
+</tr>
+<tr>
+<td>3</td>
+<td>180</td>
+<td>23</td>
+<td>1</td>
+<td>450 / 57</td>
+<td>5 erzak</td>
+</tr>
+<tr>
+<td>4</td>
+<td>210</td>
+<td>26</td>
+<td>1</td>
+<td>660 / 83</td>
+<td>6 erzak</td>
+</tr>
+<tr>
+<td>5</td>
+<td>240</td>
+<td>30</td>
+<td>1</td>
+<td>900 / 113</td>
+<td>7 erzak</td>
+</tr>
+<tr>
+<td>6</td>
+<td>270</td>
+<td>34</td>
+<td>1</td>
+<td>1170 / 147</td>
+<td>8 erzak</td>
+</tr>
+<tr>
+<td>7</td>
+<td>300</td>
+<td>38</td>
+<td>1</td>
+<td>1470 / 185</td>
+<td>9 erzak</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec26">Gelişmiş Çiftlik</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>260</td>
+<td>40</td>
+<td>3</td>
+<td>260 / 40</td>
+<td>5 erzak</td>
+</tr>
+<tr>
+<td>2</td>
+<td>325</td>
+<td>50</td>
+<td>2</td>
+<td>585 / 90</td>
+<td>6 erzak</td>
+</tr>
+<tr>
+<td>3</td>
+<td>390</td>
+<td>60</td>
+<td>2</td>
+<td>975 / 150</td>
+<td>8 erzak</td>
+</tr>
+<tr>
+<td>4</td>
+<td>455</td>
+<td>70</td>
+<td>2</td>
+<td>1430 / 220</td>
+<td>9 erzak</td>
+</tr>
+<tr>
+<td>5</td>
+<td>520</td>
+<td>80</td>
+<td>2</td>
+<td>1950 / 300</td>
+<td>10 erzak</td>
+</tr>
+<tr>
+<td>6</td>
+<td>585</td>
+<td>90</td>
+<td>2</td>
+<td>2535 / 390</td>
+<td>11 erzak</td>
+</tr>
+<tr>
+<td>7</td>
+<td>650</td>
+<td>100</td>
+<td>2</td>
+<td>3185 / 490</td>
+<td>13 erzak</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec27">Tahıl Ambarı</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>150</td>
+<td>25</td>
+<td>2</td>
+<td>150 / 25</td>
+<td>30 depo</td>
+</tr>
+<tr>
+<td>2</td>
+<td>188</td>
+<td>31</td>
+<td>1</td>
+<td>338 / 56</td>
+<td>38 depo</td>
+</tr>
+<tr>
+<td>3</td>
+<td>225</td>
+<td>38</td>
+<td>1</td>
+<td>563 / 94</td>
+<td>45 depo</td>
+</tr>
+<tr>
+<td>4</td>
+<td>263</td>
+<td>44</td>
+<td>1</td>
+<td>826 / 138</td>
+<td>53 depo</td>
+</tr>
+<tr>
+<td>5</td>
+<td>300</td>
+<td>50</td>
+<td>1</td>
+<td>1126 / 188</td>
+<td>60 depo</td>
+</tr>
+<tr>
+<td>6</td>
+<td>338</td>
+<td>56</td>
+<td>1</td>
+<td>1464 / 244</td>
+<td>68 depo</td>
+</tr>
+<tr>
+<td>7</td>
+<td>375</td>
+<td>63</td>
+<td>1</td>
+<td>1839 / 307</td>
+<td>75 depo</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec28">Merkezî Erzak Deposu</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>350</td>
+<td>60</td>
+<td>4</td>
+<td>350 / 60</td>
+<td>80 depo</td>
+</tr>
+<tr>
+<td>2</td>
+<td>438</td>
+<td>75</td>
+<td>3</td>
+<td>788 / 135</td>
+<td>100 depo</td>
+</tr>
+<tr>
+<td>3</td>
+<td>525</td>
+<td>90</td>
+<td>3</td>
+<td>1313 / 225</td>
+<td>120 depo</td>
+</tr>
+<tr>
+<td>4</td>
+<td>613</td>
+<td>105</td>
+<td>3</td>
+<td>1926 / 330</td>
+<td>140 depo</td>
+</tr>
+<tr>
+<td>5</td>
+<td>700</td>
+<td>120</td>
+<td>3</td>
+<td>2626 / 450</td>
+<td>160 depo</td>
+</tr>
+<tr>
+<td>6</td>
+<td>788</td>
+<td>135</td>
+<td>3</td>
+<td>3414 / 585</td>
+<td>180 depo</td>
+</tr>
+<tr>
+<td>7</td>
+<td>875</td>
+<td>150</td>
+<td>3</td>
+<td>4289 / 735</td>
+<td>200 depo</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec29">Sulama Sistemi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>250</td>
+<td>35</td>
+<td>3</td>
+<td>250 / 35</td>
+<td>%25 erzak verimi</td>
+</tr>
+<tr>
+<td>2</td>
+<td>313</td>
+<td>44</td>
+<td>2</td>
+<td>563 / 79</td>
+<td>%30 erzak verimi</td>
+</tr>
+<tr>
+<td>3</td>
+<td>375</td>
+<td>53</td>
+<td>2</td>
+<td>938 / 132</td>
+<td>%35 erzak verimi</td>
+</tr>
+<tr>
+<td>4</td>
+<td>438</td>
+<td>61</td>
+<td>2</td>
+<td>1376 / 193</td>
+<td>%40 erzak verimi</td>
+</tr>
+<tr>
+<td>5</td>
+<td>500</td>
+<td>70</td>
+<td>2</td>
+<td>1876 / 263</td>
+<td>%45 erzak verimi</td>
+</tr>
+<tr>
+<td>6</td>
+<td>563</td>
+<td>79</td>
+<td>2</td>
+<td>2439 / 342</td>
+<td>%50 erzak verimi</td>
+</tr>
+<tr>
+<td>7</td>
+<td>625</td>
+<td>88</td>
+<td>2</td>
+<td>3064 / 430</td>
+<td>%55 erzak verimi</td>
+</tr>
+</tbody></table></div>
+<h3 id="sec30">Gıda İşleme Tesisi</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sv.</th>
+<th>Altın</th>
+<th>Sanayi</th>
+<th>Tur</th>
+<th>Toplam altın / sanayi</th>
+<th>Katkı</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>450</td>
+<td>90</td>
+<td>4</td>
+<td>450 / 90</td>
+<td>6 altın, %35 erzak verimi</td>
+</tr>
+<tr>
+<td>2</td>
+<td>563</td>
+<td>113</td>
+<td>3</td>
+<td>1013 / 203</td>
+<td>8 altın, %40 erzak verimi</td>
+</tr>
+<tr>
+<td>3</td>
+<td>675</td>
+<td>135</td>
+<td>3</td>
+<td>1688 / 338</td>
+<td>9 altın, %45 erzak verimi</td>
+</tr>
+<tr>
+<td>4</td>
+<td>788</td>
+<td>158</td>
+<td>3</td>
+<td>2476 / 496</td>
+<td>11 altın, %50 erzak verimi</td>
+</tr>
+<tr>
+<td>5</td>
+<td>900</td>
+<td>180</td>
+<td>3</td>
+<td>3376 / 676</td>
+<td>12 altın, %55 erzak verimi</td>
+</tr>
+<tr>
+<td>6</td>
+<td>1013</td>
+<td>203</td>
+<td>3</td>
+<td>4389 / 879</td>
+<td>14 altın, %60 erzak verimi</td>
+</tr>
+<tr>
+<td>7</td>
+<td>1125</td>
+<td>225</td>
+<td>3</td>
+<td>5514 / 1104</td>
+<td>15 altın, %65 erzak verimi</td>
+</tr>
+</tbody></table></div>
+<h2 id="sec31">Kaynaklar</h2>
+<p><a href="../src/data/buildings.ts">Binalar</a> · <a href="../src/core/systems/buildingLevels.ts">Seviye hesabı</a> · <a href="../src/core/systems/economy.ts">Ekonomi</a> · <a href="../src/core/systems/food.ts">Tarım</a> · <a href="../src/core/systems/production.ts">Üretim</a> · <a href="../src/core/systems/supply.ts">İkmal</a> · <a href="../src/core/systems/combat.ts">Savaş</a> · <a href="../src/data/balanceV5.ts">Projeler</a> · <a href="ordu-birimleri-ve-caglari.md">Birliklerin açılış koşulları</a></p>
+</main>
+<script>
+const B=[{"id":"market","name":"Pazar / Ticaret Hanı","shortIcon":"⚖","goldCost":50,"upgradeGoldCosts":[75,100,125,150,175,200],"industryCost":10,"buildTurns":2,"upkeep":2,"goldBonus":18,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"description":"+18 Altın/tur, +1 Memnuniyet","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":50,"industry":10,"y":{"gold":18,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":75,"industry":13,"y":{"gold":23,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":100,"industry":15,"y":{"gold":27,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":125,"industry":18,"y":{"gold":32,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":150,"industry":20,"y":{"gold":36,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":175,"industry":23,"y":{"gold":41,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":200,"industry":25,"y":{"gold":45,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"barracks","name":"Kışla","shortIcon":"🛡","goldCost":100,"upgradeGoldCosts":[150,200,250,300,400,500],"industryCost":12,"buildTurns":2,"upkeep":3,"goldBonus":0,"manpowerBonus":10,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":0,"defenseBonus":0,"supplyRangeBonus":0,"description":"Gelişmiş Piyade & Avcı üretimi, +10 İG/tur, +15 başlangıç XP","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":100,"industry":12,"y":{"gold":0,"manpower":10,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":150,"industry":15,"y":{"gold":0,"manpower":13,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":200,"industry":18,"y":{"gold":0,"manpower":15,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":250,"industry":21,"y":{"gold":0,"manpower":18,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":300,"industry":24,"y":{"gold":0,"manpower":20,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":400,"industry":27,"y":{"gold":0,"manpower":23,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":500,"industry":30,"y":{"gold":0,"manpower":25,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"cavalry_academy","name":"Süvari Akademisi","shortIcon":"🐎","goldCost":150,"upgradeGoldCosts":[200,250,325,400,500,600],"industryCost":16,"buildTurns":2,"upkeep":4,"goldBonus":0,"manpowerBonus":5,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":0,"defenseBonus":0,"supplyRangeBonus":0,"description":"Hafif & Ağır Süvari üretimi, süvariye +10 başlangıç XP","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":150,"industry":16,"y":{"gold":0,"manpower":5,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":200,"industry":20,"y":{"gold":0,"manpower":6,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":250,"industry":24,"y":{"gold":0,"manpower":8,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":325,"industry":28,"y":{"gold":0,"manpower":9,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":400,"industry":32,"y":{"gold":0,"manpower":10,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":500,"industry":36,"y":{"gold":0,"manpower":11,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":600,"industry":40,"y":{"gold":0,"manpower":13,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"foundry","name":"Demir Dökümhanesi","shortIcon":"⚙","goldCost":130,"industryCost":14,"buildTurns":3,"upkeep":4,"goldBonus":0,"manpowerBonus":0,"industryBonus":6,"scienceBonus":0,"satisfactionDelta":-1,"defenseBonus":0,"supplyRangeBonus":0,"description":"+6 Sanayi/tur, -1 Memnuniyet (Şehir sanayisi)","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":3,"gold":130,"industry":14,"y":{"gold":0,"manpower":0,"industry":6,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":163,"industry":18,"y":{"gold":0,"manpower":0,"industry":8,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":195,"industry":21,"y":{"gold":0,"manpower":0,"industry":9,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":228,"industry":25,"y":{"gold":0,"manpower":0,"industry":11,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":260,"industry":28,"y":{"gold":0,"manpower":0,"industry":12,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":293,"industry":32,"y":{"gold":0,"manpower":0,"industry":14,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":325,"industry":35,"y":{"gold":0,"manpower":0,"industry":15,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"academy","name":"Akademi","shortIcon":"📘","goldCost":140,"industryCost":14,"buildTurns":3,"upkeep":4,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":10,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"description":"+10 Bilim/tur, +1 Memnuniyet","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":3,"gold":140,"industry":14,"y":{"gold":0,"manpower":0,"industry":0,"science":10,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":175,"industry":18,"y":{"gold":0,"manpower":0,"industry":0,"science":13,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":210,"industry":21,"y":{"gold":0,"manpower":0,"industry":0,"science":15,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":245,"industry":25,"y":{"gold":0,"manpower":0,"industry":0,"science":18,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":280,"industry":28,"y":{"gold":0,"manpower":0,"industry":0,"science":20,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":315,"industry":32,"y":{"gold":0,"manpower":0,"industry":0,"science":23,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":350,"industry":35,"y":{"gold":0,"manpower":0,"industry":0,"science":25,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"star_fort","name":"Yıldız Kale","shortIcon":"★","goldCost":160,"industryCost":26,"buildTurns":3,"upkeep":5,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":0,"defenseBonus":0.25,"supplyRangeBonus":0,"description":"60+ HP kale dayanıklılığı, şehir savunması +%55","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":3,"gold":160,"industry":26,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":200,"industry":33,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":10}},{"level":2,"target":3,"turns":2,"gold":240,"industry":39,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":20}},{"level":3,"target":4,"turns":2,"gold":280,"industry":46,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":30}},{"level":4,"target":5,"turns":2,"gold":320,"industry":52,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":40}},{"level":5,"target":6,"turns":2,"gold":360,"industry":59,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":50}},{"level":6,"target":7,"turns":2,"gold":400,"industry":65,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":60}}]},{"id":"logistics_center","name":"Lojistik Merkezi","shortIcon":"📦","goldCost":130,"industryCost":18,"buildTurns":2,"upkeep":4,"goldBonus":0,"manpowerBonus":4,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":0,"defenseBonus":0,"supplyRangeBonus":1,"description":"İkmal birlikleri üretimi, +1 hex ikmal menzili","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":130,"industry":18,"y":{"gold":0,"manpower":4,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":163,"industry":23,"y":{"gold":0,"manpower":5,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":195,"industry":27,"y":{"gold":0,"manpower":6,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":228,"industry":32,"y":{"gold":0,"manpower":7,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":260,"industry":36,"y":{"gold":0,"manpower":8,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":293,"industry":41,"y":{"gold":0,"manpower":9,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":325,"industry":45,"y":{"gold":0,"manpower":10,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"war_academy","name":"Harp Akademisi","shortIcon":"🎖","goldCost":175,"industryCost":20,"buildTurns":3,"upkeep":6,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":6,"satisfactionDelta":0,"defenseBonus":0,"supplyRangeBonus":0,"requiredTechId":"cmd_war_academy","description":"General XP kazanımı +%20, yeni birliklere +10 XP, +6 Bilim","tech":"2 · Harp Akademisi","levels":[{"level":0,"target":1,"turns":3,"gold":175,"industry":20,"y":{"gold":0,"manpower":0,"industry":0,"science":6,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":219,"industry":25,"y":{"gold":0,"manpower":0,"industry":0,"science":8,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":263,"industry":30,"y":{"gold":0,"manpower":0,"industry":0,"science":9,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":306,"industry":35,"y":{"gold":0,"manpower":0,"industry":0,"science":11,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":350,"industry":40,"y":{"gold":0,"manpower":0,"industry":0,"science":12,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":394,"industry":45,"y":{"gold":0,"manpower":0,"industry":0,"science":14,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":438,"industry":50,"y":{"gold":0,"manpower":0,"industry":0,"science":15,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"hospital","name":"Sahra Hastanesi","shortIcon":"✚","goldCost":145,"industryCost":14,"buildTurns":2,"upkeep":4,"goldBonus":0,"manpowerBonus":8,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":2,"defenseBonus":0,"supplyRangeBonus":0,"description":"+8 İG/tur, +2 Memnuniyet, şehirde takviye maliyeti -%20","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":145,"industry":14,"y":{"gold":0,"manpower":8,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":181,"industry":18,"y":{"gold":0,"manpower":10,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":218,"industry":21,"y":{"gold":0,"manpower":12,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":254,"industry":25,"y":{"gold":0,"manpower":14,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":290,"industry":28,"y":{"gold":0,"manpower":16,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":326,"industry":32,"y":{"gold":0,"manpower":18,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":363,"industry":35,"y":{"gold":0,"manpower":20,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"rail_station","name":"Demiryolu İstasyonu","shortIcon":"🚆","goldCost":195,"industryCost":36,"buildTurns":3,"upkeep":5,"goldBonus":10,"manpowerBonus":0,"industryBonus":5,"scienceBonus":0,"satisfactionDelta":0,"defenseBonus":0,"supplyRangeBonus":2,"requiredTechId":"log_railroads","description":"+2 hex ikmal, +10 Altın, +5 Sanayi (Demiryolları teknolojisi gerekir)","tech":"3 · Demiryolları","levels":[{"level":0,"target":1,"turns":3,"gold":195,"industry":36,"y":{"gold":10,"manpower":0,"industry":5,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":244,"industry":45,"y":{"gold":13,"manpower":0,"industry":6,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":293,"industry":54,"y":{"gold":15,"manpower":0,"industry":8,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":341,"industry":63,"y":{"gold":18,"manpower":0,"industry":9,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":390,"industry":72,"y":{"gold":20,"manpower":0,"industry":10,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":439,"industry":81,"y":{"gold":23,"manpower":0,"industry":11,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":488,"industry":90,"y":{"gold":25,"manpower":0,"industry":13,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"factory","name":"Sanayi Fabrikası","shortIcon":"🏭","goldCost":230,"industryCost":30,"buildTurns":3,"upkeep":6,"goldBonus":8,"manpowerBonus":0,"industryBonus":12,"scienceBonus":0,"satisfactionDelta":-1,"defenseBonus":0,"supplyRangeBonus":0,"requiredTechId":"ind_industrial_factories","description":"+12 Sanayi/tur, +8 Altın/tur, -1 Memnuniyet","tech":"3 · Endüstriyel Fabrikalar","levels":[{"level":0,"target":1,"turns":3,"gold":230,"industry":30,"y":{"gold":8,"manpower":0,"industry":12,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":288,"industry":38,"y":{"gold":10,"manpower":0,"industry":15,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":345,"industry":45,"y":{"gold":12,"manpower":0,"industry":18,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":403,"industry":53,"y":{"gold":14,"manpower":0,"industry":21,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":460,"industry":60,"y":{"gold":16,"manpower":0,"industry":24,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":518,"industry":68,"y":{"gold":18,"manpower":0,"industry":27,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":575,"industry":75,"y":{"gold":20,"manpower":0,"industry":30,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"bank","name":"Ticaret Bankası","shortIcon":"🏦","goldCost":210,"industryCost":18,"buildTurns":3,"upkeep":4,"goldBonus":26,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"requiredTechId":"eco_central_bank","description":"+26 Altın/tur, +1 Memnuniyet","tech":"1 · Merkez Bankası","levels":[{"level":0,"target":1,"turns":3,"gold":210,"industry":18,"y":{"gold":26,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":263,"industry":23,"y":{"gold":33,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":315,"industry":27,"y":{"gold":39,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":368,"industry":32,"y":{"gold":46,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":420,"industry":36,"y":{"gold":52,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":473,"industry":41,"y":{"gold":59,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":525,"industry":45,"y":{"gold":65,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"university","name":"Üniversite","shortIcon":"🎓","goldCost":220,"industryCost":22,"buildTurns":3,"upkeep":6,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":16,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"requiredTechId":"sci_universities","description":"+16 Bilim/tur, +1 Memnuniyet","tech":"2 · Üniversiteler","levels":[{"level":0,"target":1,"turns":3,"gold":220,"industry":22,"y":{"gold":0,"manpower":0,"industry":0,"science":16,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":275,"industry":28,"y":{"gold":0,"manpower":0,"industry":0,"science":20,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":330,"industry":33,"y":{"gold":0,"manpower":0,"industry":0,"science":24,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":385,"industry":39,"y":{"gold":0,"manpower":0,"industry":0,"science":28,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":440,"industry":44,"y":{"gold":0,"manpower":0,"industry":0,"science":32,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":495,"industry":50,"y":{"gold":0,"manpower":0,"industry":0,"science":36,"food":0,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":550,"industry":55,"y":{"gold":0,"manpower":0,"industry":0,"science":40,"food":0,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"farm","name":"Çiftlik","shortIcon":"🌾","goldCost":120,"industryCost":15,"buildTurns":2,"upkeep":2,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"foodBonus":3,"isAgricultural":true,"description":"+3 Erzak/tur, +1 Memnuniyet (Tarım alanı)","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":120,"industry":15,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":3,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":150,"industry":19,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":4,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":180,"industry":23,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":5,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":210,"industry":26,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":6,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":240,"industry":30,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":7,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":270,"industry":34,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":8,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":300,"industry":38,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":9,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"advanced_farm","name":"Gelişmiş Çiftlik","shortIcon":"🚜","goldCost":260,"industryCost":40,"buildTurns":3,"upkeep":4,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"foodBonus":5,"isAgricultural":true,"replacesBuildingId":"farm","requiredTechId":"agri_modern_farming","description":"+5 Erzak/tur (Çiftliğin yerini alır, çift sayılmaz)","tech":"1 · Modern Tarım ve Ekim Nöbeti","levels":[{"level":0,"target":1,"turns":3,"gold":260,"industry":40,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":5,"storage":0,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":325,"industry":50,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":6,"storage":0,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":390,"industry":60,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":8,"storage":0,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":455,"industry":70,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":9,"storage":0,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":520,"industry":80,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":10,"storage":0,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":585,"industry":90,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":11,"storage":0,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":650,"industry":100,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":13,"storage":0,"foodPercent":0,"fortHp":0}}]},{"id":"granary","name":"Tahıl Ambarı","shortIcon":"🏚","goldCost":150,"industryCost":25,"buildTurns":2,"upkeep":2,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"foodStorageBonus":30,"isAgricultural":true,"description":"+30 Erzak depolama kapasitesi, kıtlık direnci","tech":"Başlangıç","levels":[{"level":0,"target":1,"turns":2,"gold":150,"industry":25,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":30,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":1,"gold":188,"industry":31,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":38,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":1,"gold":225,"industry":38,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":45,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":1,"gold":263,"industry":44,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":53,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":1,"gold":300,"industry":50,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":60,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":1,"gold":338,"industry":56,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":68,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":1,"gold":375,"industry":63,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":75,"foodPercent":0,"fortHp":0}}]},{"id":"central_warehouse","name":"Merkezî Erzak Deposu","shortIcon":"🏛","goldCost":350,"industryCost":60,"buildTurns":4,"upkeep":5,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"foodStorageBonus":80,"isAgricultural":true,"replacesBuildingId":"granary","requiredTechId":"agri_grain_storage","description":"+80 Erzak depolama kapasitesi (Tahıl Ambarının yerini alır)","tech":"2 · Devlet Tahıl Depolama","levels":[{"level":0,"target":1,"turns":4,"gold":350,"industry":60,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":80,"foodPercent":0,"fortHp":0}},{"level":1,"target":2,"turns":3,"gold":438,"industry":75,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":100,"foodPercent":0,"fortHp":0}},{"level":2,"target":3,"turns":3,"gold":525,"industry":90,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":120,"foodPercent":0,"fortHp":0}},{"level":3,"target":4,"turns":3,"gold":613,"industry":105,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":140,"foodPercent":0,"fortHp":0}},{"level":4,"target":5,"turns":3,"gold":700,"industry":120,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":160,"foodPercent":0,"fortHp":0}},{"level":5,"target":6,"turns":3,"gold":788,"industry":135,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":180,"foodPercent":0,"fortHp":0}},{"level":6,"target":7,"turns":3,"gold":875,"industry":150,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":200,"foodPercent":0,"fortHp":0}}]},{"id":"irrigation","name":"Sulama Sistemi","shortIcon":"💧","goldCost":250,"industryCost":35,"buildTurns":3,"upkeep":3,"goldBonus":0,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"foodMultiplier":0.25,"isAgricultural":true,"requiredTechId":"agri_irrigation","description":"Şehir tarım üretimine +%25 verim","tech":"2 · Sulama Kanalları","levels":[{"level":0,"target":1,"turns":3,"gold":250,"industry":35,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":25,"fortHp":0}},{"level":1,"target":2,"turns":2,"gold":313,"industry":44,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":30,"fortHp":0}},{"level":2,"target":3,"turns":2,"gold":375,"industry":53,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":35,"fortHp":0}},{"level":3,"target":4,"turns":2,"gold":438,"industry":61,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":40,"fortHp":0}},{"level":4,"target":5,"turns":2,"gold":500,"industry":70,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":45,"fortHp":0}},{"level":5,"target":6,"turns":2,"gold":563,"industry":79,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":50,"fortHp":0}},{"level":6,"target":7,"turns":2,"gold":625,"industry":88,"y":{"gold":0,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":55,"fortHp":0}}]},{"id":"food_processing","name":"Gıda İşleme Tesisi","shortIcon":"🥫","goldCost":450,"industryCost":90,"buildTurns":4,"upkeep":6,"goldBonus":6,"manpowerBonus":0,"industryBonus":0,"scienceBonus":0,"satisfactionDelta":1,"defenseBonus":0,"supplyRangeBonus":0,"foodMultiplier":0.35,"isAgricultural":true,"requiredTechId":"agri_food_preservation","description":"Şehir tarım üretimine +%35 verim, +6 Altın/tur","tech":"3 · Konserve ve Gıda Saklama","levels":[{"level":0,"target":1,"turns":4,"gold":450,"industry":90,"y":{"gold":6,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":35,"fortHp":0}},{"level":1,"target":2,"turns":3,"gold":563,"industry":113,"y":{"gold":8,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":40,"fortHp":0}},{"level":2,"target":3,"turns":3,"gold":675,"industry":135,"y":{"gold":9,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":45,"fortHp":0}},{"level":3,"target":4,"turns":3,"gold":788,"industry":158,"y":{"gold":11,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":50,"fortHp":0}},{"level":4,"target":5,"turns":3,"gold":900,"industry":180,"y":{"gold":12,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":55,"fortHp":0}},{"level":5,"target":6,"turns":3,"gold":1013,"industry":203,"y":{"gold":14,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":60,"fortHp":0}},{"level":6,"target":7,"turns":3,"gold":1125,"industry":225,"y":{"gold":15,"manpower":0,"industry":0,"science":0,"food":0,"storage":0,"foodPercent":65,"fortHp":0}}]}],C={"1":{"level":1,"title":"Kasaba","requiredPopulation":0,"maxSlots":2,"upgradeGold":0,"upgradeIndustry":0,"upgradeTurns":0,"requiredEra":1,"adminUpkeep":0,"defaultStartPop":28000,"carryingCapacity":65000},"2":{"level":2,"title":"Şehir","requiredPopulation":40000,"maxSlots":3,"upgradeGold":180,"upgradeIndustry":35,"upgradeTurns":2,"requiredEra":1,"adminUpkeep":0,"defaultStartPop":52000,"carryingCapacity":105000},"3":{"level":3,"title":"Gelişmiş Şehir","requiredPopulation":60000,"maxSlots":4,"upgradeGold":350,"upgradeIndustry":75,"upgradeTurns":3,"requiredEra":1,"adminUpkeep":4,"defaultStartPop":82000,"carryingCapacity":155000},"4":{"level":4,"title":"Büyük Şehir","requiredPopulation":90000,"maxSlots":5,"upgradeGold":650,"upgradeIndustry":140,"upgradeTurns":4,"requiredEra":1,"adminUpkeep":12,"defaultStartPop":118000,"carryingCapacity":220000},"5":{"level":5,"title":"Sanayi Şehri","requiredPopulation":130000,"maxSlots":5,"upgradeGold":1200,"upgradeIndustry":250,"upgradeTurns":5,"requiredEra":2,"adminUpkeep":24,"defaultStartPop":155000,"carryingCapacity":300000},"6":{"level":6,"title":"Metropol","requiredPopulation":180000,"maxSlots":5,"upgradeGold":2500,"upgradeIndustry":500,"upgradeTurns":7,"requiredEra":3,"adminUpkeep":48,"defaultStartPop":210000,"carryingCapacity":380000},"7":{"level":7,"title":"İmparatorluk Merkezi","requiredPopulation":250000,"maxSlots":5,"upgradeGold":5000,"upgradeIndustry":900,"upgradeTurns":10,"requiredEra":4,"adminUpkeep":85,"defaultStartPop":265000,"carryingCapacity":460000}},notes={"market":"Altın açığını kapatır. İlk seviyede 18 altın getirir, bakım sonrası katkısı 16’dır. Banka açılınca ikisini aynı şehirde tutabilirsin.","barracks":"Avcı Eri ve araştırılmış gelişmiş piyade modellerini üretir. Yeni piyade ve avcılara +15 deneyim verir. Gönüllü Milis ve Hat Piyadesi için şart değildir.","cavalry_academy":"Hafif ve Ağır Süvari ile araştırılmış süvari modellerini açar. Yeni süvarilere +10 deneyim verir. Kışla ile ayrı alan kullanır.","foundry":"İlk sanayi kaynağıdır. Şehir ve bina yükseltmeleri için sanayi biriktirir. Top üretimi haritadaki Topçu Tesisi üzerinden yapılır.","academy":"İlk şehir seviyesinden itibaren bilim üretir. Yönetim → Bilim kısayolundan açılır. Üniversite ile birlikte çalışır.","star_fort":"Sağlam duvarlar şehir savunmasına 25 yüzde puanı ekler. Can sıfıra inerse bu ek koruma kalkar. Kuşatma Mühendisliği veya Bessemer Çelik Süreci temel canı 60’tan 100’e çıkarır. Kale Şehri uzmanlığı toplamı %30 artırır.","logistics_center":"İkmal Arabası ve araştırılmış ikmal birliklerini açar. Şehrin ikmal menzilini 1 altıgen genişletir. Seviye artışı iş gücünü büyütür, menzil sabit kalır.","war_academy":"Bu şehirde eğitilen yeni birliklere +10 deneyim verir. Kışla ile birlikte piyade ve avcılar +25, Süvari Akademisi ile süvariler +20 deneyim alır. Ayrı bir birlik üretim hattı açmaz.","hospital":"Nüfus kapasitesine 20.000 kişi ve büyüme hesabına 0,4 yüzde puanı ekler. Şehirdeki dost birliklerin takviye altını ve iş gücü maliyetini %20 azaltır.","rail_station":"İkmal menzilini 2 altıgen artırır. Lojistik Merkeziyle toplam +3 olur. Tek başına ikmal birliği üretme hakkı vermez.","factory":"Sanayi ve altın birlikte artar. Dökümhane ile birlikte ilk seviyede +18 sanayi ve −2 memnuniyet verir. İki binanın bakım toplamı 10 altındır.","bank":"Alan başına yüksek altın üretir. Birinci seviyede bakım sonrası +22 altın verir. Pazarın kurulmuş olması gerekmez.","university":"Aynı seviyedeki Akademiden daha fazla bilim üretir. İki kurum 7. seviyede toplam 65 temel bilim verir. Ülke araştırma hızı bilim üretimiyle bire bir artmaz.","farm":"Temel erzak üretir. Sulama ve gıda işleme bu üretimi de çarpar. Tarım alanlarından birini kullanır.","advanced_farm":"Çiftliğin yerine geçer ve önceki seviyeyi korur. İki çiftliğin üretimi toplanmaz. Teknoloji açıksa doğrudan kurulabilir.","granary":"Ülke erzak deposunun kapasitesini büyütür. Erzak üretimi eksideyse tek başına açığı kapatamaz.","central_warehouse":"Tahıl Ambarının yerine geçer ve seviyesini korur. İlk seviyede ambarı değiştirmek kapasiteyi 30’dan 80’e çıkarır. Doğrudan da kurulabilir.","irrigation":"Şehrin erzak tabanına yüzde bonusu ekler. Çiftlik ve ova katkısı bu yüzden önemlidir. Gıda İşleme Tesisiyle yüzdeleri toplanır.","food_processing":"Hem altın getirir hem erzak verimini artırır. Üç tarım alanında çiftlik, sulama ve işleme seçersen depolama binasına yer kalmaz."},presets={"Ticaret":["market","bank","rail_station","factory","hospital"],"Bilim":["academy","university","war_academy","market","bank"],"Cephe":["star_fort","barracks","hospital","logistics_center","rail_station"],"Ordu eğitimi":["barracks","cavalry_academy","war_academy","logistics_center","market"],"Sanayi":["foundry","factory","rail_station","hospital","market"]},groups={"Ana binalar":["market","barracks","cavalry_academy","academy"],"Ekonomi, sanayi ve ileri bilim":["bank","foundry","factory","rail_station","university"],"Savunma, eğitim ve destek":["star_fort","logistics_center","hospital","war_academy"],"Tarım ve erzak":["farm","advanced_farm","granary","central_warehouse","irrigation","food_processing"]}
+const el=id=>document.getElementById(id), selected=new Map(), by=id=>B.find(b=>b.id===id), ag=id=>!!by(id).isAgricultural
+el('nav').onchange=e=>{location.hash=e.target.value;e.target.selectedIndex=0}
+const tr=x=>x.toLocaleString('tr-TR',{maximumFractionDigits:2})
+function render(){
+const l=+el('level').value,c=C[l],s={gold:3+4*l,industry:l,manpower:2.2*l,science:2*l,food:2+l*.5,storage:10,foodPercent:0,fortHp:0}
+let regular=0,farm=0,upkeep=c.adminUpkeep,sat=0,g=0,i=0
+for(let [id,n] of selected){
+if(ag(id)?farm>=3:regular>=c.maxSlots){selected.delete(id);continue}
+if(ag(id))farm++;else regular++
+n=Math.min(n,l); selected.set(id,n)
+const b=by(id),z=b.levels[n-1]
+for(const key in z.y)s[key]+=z.y[key]
+sat+=b.satisfactionDelta;upkeep+=b.upkeep
+for(const lv of b.levels.slice(0,n)){g+=lv.gold;i+=lv.industry}
+}
+let sums={'Net altın':s.gold-upkeep,'İş gücü':Math.round(s.manpower),'Sanayi':s.industry,'Bilim':s.science,'Erzak':s.food*(1+s.foodPercent/100),'Depo':s.storage,'Memnuniyet':sat,'Savunma':'%'+(25+5*l+(selected.has('star_fort')?25:0))}
+el('totals').innerHTML=Object.entries(sums).map(([k,v])=>'<div><small>'+k+'</small><b>'+tr(v)+'</b></div>').join('')
+el('status').textContent='Genel alan '+regular+'/'+c.maxSlots+' · Tarım '+farm+'/3 · '+s.gold+' brüt altın − '+c.adminUpkeep+' idare − '+(upkeep-c.adminUpkeep)+' bina bakımı'+(selected.has('star_fort')?' · Kale '+(60+s.fortHp)+' can':'')
+el('bill').textContent='Binalar için toplam yatırım  '+tr(g)+' altın ve '+tr(i)+' sanayi.'
+const cards=el('cards'),pos=cards.scrollTop,focus=document.activeElement?.dataset?.id
+cards.innerHTML=Object.values(groups).flat().map(id=>{
+const b=by(id),v=selected.get(id)||0,other=B.find(x=>x.replacesBuildingId===id||x.id===b.replacesBuildingId),swap=other&&selected.has(other.id),full=ag(id)?farm===3:regular===c.maxSlots
+const opts=Array.from({length:l},(_,i)=>'<option value="'+(i+1)+'" '+(v===i+1?'selected':'')+'>Sv. '+(i+1)+'</option>').join('')
+return '<article class="'+(v?'on':'')+'"><strong>'+b.name+'</strong><small>'+(ag(id)?'Tarım':'Genel')+' · '+b.tech+' · Bakım '+b.upkeep+'</small><div>'+notes[id]+'</div><div class="row"><small>'+(swap?'Yerine geçer':full&&!v?'Alan dolu':'Bina seviyesi')+'</small><select aria-label="'+b.name+'" data-id="'+id+'" '+(full&&!v&&!swap?'disabled':'')+'><option value="0">Kurulmadı</option>'+opts+'</select></div></article>'
+}).join('')
+if(focus)cards.querySelector('[data-id="'+focus+'"]')?.focus({preventScroll:true});cards.scrollTop=pos
+}
+el('cards').onchange=e=>{const id=e.target.dataset.id,n=+e.target.value;if(n){for(const b of B)if(b.replacesBuildingId===id||by(id).replacesBuildingId===b.id)selected.delete(b.id);selected.set(id,n)}else selected.delete(id);render()}
+el('level').onchange=render
+function preset(k){selected.clear();if(presets[k]){el('level').value=Math.max(4,+el('level').value);presets[k].forEach(id=>selected.set(id,1))}render();el('cards').scrollTop=0}
+document.querySelectorAll('button').forEach(btn=>btn.onclick=()=>preset(btn.textContent));preset('Bilim')
+</script></html>

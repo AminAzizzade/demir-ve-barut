@@ -1,0 +1,207 @@
+# Savaş Aklı
+
+**Demir ve Barut (1789–1870) · V5.1–V5.4 · Geliştirme talimatı**
+
+## 1. Görev ve oyun deneyimi
+
+Mevcut TypeScript projesinde savaş kararlarını, oyuncunun ordu komutasını ve yapay zekânın cephe yönetimini geliştir. Değişiklikleri kaynak koda uygula, derle, test et ve sonuçları raporla. Bu belge yapılacak işi tanımlar. Aşağıdaki hedefleri ölçüm yapmadan tamamlanmış sayma.
+
+Oyuncu bir generale **kendi birliği dışında en fazla 5 birlik** bağlayabilsin. Altı birlik tek emirle ilerleyebilsin. Oyuncu istediği askeri gruptan çıkarmadan elle yönetebilsin. Yapay zekâ da aynı hareket, komuta ve kaynak kurallarına uysun.
+
+Oyunun temposunu koru. Boş Belgrad'a süvari baskını, tehdit altındaki başkente hızlı dönüş ve yıpranmış düşmana karşı taarruz değerli hamlelerdir. Bir generalin tek başına ilerlemesini her durumda yasaklama. Kazanılacak hedefi, destek mesafesini, düşmanın cevabını ve geri dönüş yolunu birlikte değerlendir.
+
+### Değişmeyecek kurallar
+
+- Her birliğin konumu, sağlığı, morali, tecrübesi, hareket puanı, ikmali ve saldırı hakkı ayrı kalır. Ordu tek bir harita taşına dönüşmez.
+- Oyuncunun açık emri önceliklidir. Otomatik takip kendi başına saldırı başlatmaz. Otomatik muharebe ayrıca ve açıkça seçilir.
+- Atama, çıkarma, düzen değiştirme ve kayıt yükleme hareket veya saldırı hakkı yenilemez. Aynı birim aynı anda yalnızca bir orduda bulunur.
+- Altın, erzak, açlık, teknoloji, ayrı topçu tesisleri, tersaneler, yedekler ve vatan savunması korunur. İkmal riski oyuncunun asker üretmesini otomatik olarak yasaklamaz.
+- Yapay zekâya ücretsiz asker, görünmeyen hareket hakkı veya gizli hasar bonusu verme. Oyunun görüş kurallarını uygula.
+- Beş bağlı birlik sınırı sabittir. Aşağıdaki mesafe, tur, ağırlık ve yüzde değerleri ilk denge önerileridir. Bunları merkezi bir denge dosyasından yönet ve değişiklikleri karşılaştırmalı ölç.
+
+## 2. Kaynak haritası ve çalışma sırası
+
+İncelenen sürüm Ordu-Komuta-Kaynak.zip içindeki kaynaklardır. Önce güncel projeyi karşılaştır. Eşdeğer modül varsa genişlet. Aynı üyelik bilgisini yöneten iki ayrı ordu sistemi kurma. Dosya adları öneridir.
+
+| Aşama | Mevcut bağlantı noktaları | Beklenen sonuç |
+|---|---|---|
+| V5.1 | `src/core/engine.ts`, `hex/pathfinding.ts`, `systems/tacticalAI.ts`, `combat.ts`, `supply.ts`, `production.ts`, `diplomacyAI.ts`, `nationalAmbitions.ts` | Güvenilir hareket, muharebe ve savaş ilanı |
+| V5.2 | `src/core/types.ts`, `engine.ts`, `src/main.ts`, `src/ui/hud.ts`, `src/renderer/mapRenderer.ts` | Oyuncunun kullanabildiği kalıcı ordu ve filo sistemi |
+| V5.3 | `tacticalAI.ts`, `economyAI.ts`, `combat.ts`, `src/data/generals.ts` | Aynı komuta sistemini kullanarak birlikte hareket eden yapay zekâ |
+| V5.4 | `aiPlans.ts`, `grandStrategy.ts`, `diplomacy.ts`, `diplomacyAI.ts`, `nationalAmbitions.ts`, `economyAI.ts` | Millî hedef, diplomasi, üretim ve cephe arasında kalıcı plan |
+
+Önce mevcut davranışı sabit rastgele sayı tohumlarıyla kaydet. Her aşamayı derleyip kendi testlerini geçirerek ilerle. Kaynak paketinde eksik olabilecek stil, HTML veya derleme yapılandırmasını tam projede kontrol et. Tarayıcıda çalıştırılan sürümün güncel kaynaklardan üretildiğini doğrula.
+
+## 3. V5.1 — Motor ve karar hataları
+
+### 3.1 Rota ile hareket emri aynı kurala uysun
+
+`getReachablePaths`, `getReachableHexes` ve `GameEngine.moveUnit` için ortak bir adım doğrulayıcısı kullan. Bir kareden geçme ile orada durmayı ayrı kontrol et. Askerî geçiş izni, barıştaki yabancı bir şehrin merkezinden geçme hakkı vermiyor. Mevcut kuralı hem hedefe hem ara karelere uygula. Arazi, işgal, kontrol bölgesi, boğaz, milis ve hareket maliyeti kurallarını koru.
+
+Hareket reddedilirse konumu ve harcanan puanı değiştirme. Yapay zekâ güncel durumu tekrar okuyup en fazla iki farklı geçerli alternatifi denesin. Hiçbiri güvenli değilse beklesin. Aynı geçersiz yolu her tur seçme. Başarısızlığı ve sebebini karar kaydına yaz.
+
+### 3.2 Hareket ve saldırıyı birlikte değerlendir
+
+1. Mevcut kareyi bekleme ve yerinden saldırı seçenekleriyle adaylara ekle.
+2. Erişilebilir her anlamlı kare için hareket, hareket sonrası saldırı, savunma ve geri çekilmeyi karşılaştır. Önizlemede saldırganın aday konumunu ve yasal menzilini kullan. Gerçek durumu ve rastgele sayı dizisini değiştirme.
+3. Hedef değeri, beklenen hasar, moral hasarı, imha ihtimali, arazi, dost desteği ve ikmal durumunu puanla. Anlık karşı ateşi ve sonraki düşman turunda ulaşabilecek tehditleri ayrı hesapla. Aynı hedefi birden çok bonusla şişirme.
+4. Topçu ve gemi güvenli mesafeden eşdeğer hasar verebiliyorsa bu konumu seçsin. Ölümcül karşı ateşi yalnızca açıkça daha değerli bir hedef uğruna göze alsın.
+5. Zorunlu Yürüyüşü önce normal hareketle seçilebilen en iyi hamleyle karşılaştır. Ek puan hedefi, güvenliği veya takviye zamanını değiştirmiyorsa yeteneği sakla.
+6. Her saldırı, bozgun, ölüm ve şehir el değiştirmesinden sonra etkilenen hedefleri, boş kareleri ve tehditleri yenile.
+
+### 3.3 General kaybı ve ikmal
+
+- Generalin görevden alınması, değiştirilmesi, birliğinin terhisi, yedeğe geçmesi, muharebe veya ikmal kaybı tek bir ayrılma işlevinden geçsin. Birlik silinmeden önce generalin durumunu ve ordu üyeliğini güncelle. Başka bir generali doğrudan atayarak beklemeyi atlamayı engelle.
+- Normal ayrılmada 2 tur, muharebe yaralanmasında 3–5 tur, ikmal kaybında 3 tur bekleme önerilir. Örneğin 10. turda 3 tur bekleme alan general 13. turda atanabilir. Bitiş turunu kaydet ve arayüzde göster. Bozgunda hayatta kalan general birliğiyle kalır.
+- Komutan kaybında takip ve otomatik muharebe durur. Diğer askerler hayatta kalır, manuel emir alabilir. Yeni komutan seçilebilir veya grup dağıtılabilir. Mevcut moral şokunu iki kez uygulama.
+- `processTurnStartSupply` önce şehir işgal sayaçlarını güncellesin, sonra ikmal merkezlerini oluştursun. Tam ikmale geçen şehir aynı turda etkisini göstersin.
+- İyileşme sıfıra yuvarlandığında yalnızca takviye işlemini atla. Kuşatma ve moral denetimleri devam etsin. Milislerin yerel ikmal kuralı yol yenilemesinde de korunsun.
+- Kısıtlı hatta stok değişimini alınan ikmal ve tüketimle açıkça hesapla. `Math.max(1, ...)` yüzünden teslimat olmadan sıfır stok bire çıkmasın. Ulusal erzak ile birliğin saha ikmalini ayrı tut.
+
+### 3.4 Savaş ilanı ve krizler
+
+İlk sürümde bile gönüllü savaş, şehir talebi, çekirdek toprak talebi ve ültimatom aynı hazırlık denetiminden geçsin. Denetimi diplomatik tehdit gönderilmeden önce çalıştır. Kriz çözümünde oyuncuya gösterilen ret sonucunu koru. Hedefin el değiştirmesi, ittifak veya ateşkes gibi geçersizleşme durumlarını açıkça kapat.
+
+`pendingCrisis` oluştuğunda `respondCrisis` ile bağlı ve erişilebilir bir karar ekranı aç. Kabul, ret, altın, karşı talep ve müttefik desteğini geçerliliklerine göre sun. Çakışan olay ve teklifleri sıraya al. Çözülmüş kriz turu kilitlemesin. Barış görüşmesinde kazananı işaretli savaş skoruyla belirle. Sıfıra kırpılan harcama puanını kazananı seçmek için kullanma. Beraberliği ayrıca işle.
+
+## 4. V5.2 — Oyuncunun ordu komutası
+
+### 4.1 Üyelik ve kayıt
+
+`armyCommand.ts` içinde oluşturma, adlandırma, atama, çıkarma, komutan değiştirme, dağıtma ve doğrulama işlemlerini topla. `GameEngine` bu işlemleri oyuncu ve yapay zekâya ortak sunar. Önerilen kayıt biçimi aşağıdadır.
+
+```ts
+interface CommandedArmy {
+  id: string
+  name: string
+  nationId: string
+  domain: 'land' | 'naval'
+  commanderUnitId: string | null
+  memberUnitIds: string[] // Komutan hariç, benzersiz, en fazla beş
+  formation: 'balanced' | 'offensive' | 'defensive' | 'siege' | 'march'
+  movementMode: 'together' | 'balanced' | 'independent'
+  controlMode: 'follow' | 'manual' | 'hold' | 'auto_battle'
+  frontId: string | null
+  targetCityId: string | null
+  targetCoord: HexCoord | null
+  createdTurn: number
+  lastProgressTurn: number
+}
+```
+
+- `GameState.armies` üyelik için tek yetkili kayıt olsun. General kimliğini komutan birliğinin `generalId` alanından oku. Hızlı arama için türetilmiş birim–ordu indeksini yüklemede yeniden kur.
+- Komutanın kendi birliği beş kişilik listeye girmez. Atama sırasında aynı ülke, uygun kara/deniz türü, en fazla 4 kare uzaklık, mevcut komuta ilişkisi ve kapasiteyi motorda denetle. Başka generalli birlikleri, vatan savunması milislerini ve kendine atamayı reddet. Kara ikmal arabası destek üyesi olabilir. Amiraller yalnız gemilerle filo kursun.
+- Başka orduya transferde önce tüm koşulları doğrula. Başarısız işlem eski üyeliği bozmasın. Orduyu dağıtmak birlikleri terhis etmesin.
+- Birlikte `manualOverrideTurn` ve `independentOrders` sakla. Birlik silindiğinde, yedeğe gittiğinde veya sahibi değiştiğinde bağı temizle. Geçici modernizasyon sırasında üyeliği koru, birliği hazır sayma.
+- Eski kayıtları boş ordu listesiyle aç. Mevcut generalleri koru. Yeni kayıtta ad, hedef, mod, üyelik, manuel emir ve yaralanma süresi korunmalı. Eksik kimlik, iki gruba yazılmış üye ve kayıp komutan için deterministik onarım yap. Oyuncuya yapılan onarımı bildir.
+
+### 4.2 Oyuncunun göreceği akış
+
+1. Generalli birlik seçilince **Ordu kur** düğmesi açılır. Oyuncu örneğin “Rumeli Ordusu” adını verir. Adı arayüzde güvenli metin olarak göster.
+2. **Birlik ata** uygun askerleri vurgular. Uygun olmayan adayda sebep görünür. Panelde 0/5–5/5 kapasite, komutan, üyeler, can, moral, hareket, ikmal, bütünlük ve hazırlık yer alır.
+3. Haritada komutan ve bağlı askerler altın çerçeveyle, açıkken ince kesikli bağlantılarla gösterilir. Renge ek olarak işaret veya etiket kullan.
+4. **Orduyu yürüt** emrinde her birliğin varacağı kareyi ve yolunu önizle. Geride kalacakları ve gerekçelerini göster. İptal hiçbir kaynağı tüketmesin. Onaydan sonra gerçek sonuçları göster.
+5. **Tek birliği yönet**, **Takibe dön**, **Kalıcı bağımsız görev**, **Birlik çıkar**, **Düzen seç** ve **Orduyu dağıt** erişilebilir olsun. Orduyu dağıtırken askerlerin korunacağını belirt.
+
+| Kontrol | Beklenen davranış |
+|---|---|
+| Takip | Komutanın yürüyüş emrini izler. Otomatik saldırı yapmaz. |
+| Manuel | Üyelik sürer. Her asker yalnız bireysel emirle hareket eder. |
+| Mevziyi koru | Grup yerinde kalır. Oyuncu bireysel emir verebilir. |
+| Otomatik muharebe | Oyuncunun onayladığı hedef için hareket ve saldırı yapılır. İptal edilebilir. Savaş ilanı veya diplomatik karar üretmez. |
+
+**Öncelik örneği.** Oyuncu bağlı süvariyi keşfe gönderip aynı tur generali doğuya yürütürse süvari geri çağrılmaz. Sonraki tur geçici emir kalkar. Kalıcı bağımsız görev yalnız oyuncu kaldırınca biter. Elle verilen saldırı ve duruş emrini de koru. Komutanın toplu emrini üye için elle verilmiş emir olarak işaretleme. Otomatik hareket yeni takip zinciri başlatmasın.
+
+### 4.3 Yürüyüş ve düzen
+
+`armyMovement.ts` ile `armyFormation.ts` ortak bir hareket planı çıkarsın. Önizleme ve uygulama aynı planı kullansın. Komutanın yönüne göre altıgen hedefler üret, gerçek hareket maliyetiyle erişilebilir kareleri bul, her son kareyi tek birliğe ayır. Önce yolu açması gereken birimleri oynat. Çıkmazda düzeni esnet veya bekle. Başka birimin içinden geçme kuralı mevcut motorla aynı kalsın.
+
+- **Birlikte ilerle** modunda yavaş üyeleri bekle. **Dengeli ilerle** varsayılanında öncülerin 2–3 kare açılmasına izin ver. **Serbest ilerle** modunda herkes kendi hızıyla ortak hedefe yürür. Manuel ayrılan veya hareketsiz durumdaki üyeler bütün orduyu süresiz kilitlemesin.
+- **Dengeli** düzende piyade önde, general merkezde, topçu arkada olsun. **Taarruz** süvariyi kanatlara, **savunma** piyadeyi koruyucu hatta, **kuşatma** topçuyu etkili menzile, **yürüyüş** dar geçitte birimleri sıraya yerleştirsin.
+- Konum, işgal veya düşman durumu değişirse kalan emirleri yeniden doğrula. Başarılı adımları geri alıp kaynak yenileme. Yalnız gerçekleşen hareketin maliyetini düş. Her üyenin gerçek rotasını animasyona ilet.
+
+### 4.4 Bütünlük ve yetenekler
+
+Bütünlüğü 0–100 arasında göster. Başlangıç hesabı olarak bağlı üyelerin komutana mesafe katsayılarının ortalamasını yüzdeye çevir. 1–2 karede 1, 3 karede 0,75, 4 karede 0,50, 5 karede 0,25, daha uzakta 0 kullan. Üyesiz grupta “Tek birlik” göster. Bütünlük ile savaş hazırlığını ayrı hesapla.
+
+Seviye 1–5 için önerilen saldırı ve savunma katkıları sırasıyla %2, %3, %5, %7 ve %10. Moral katkıları 2, 3, 5, 7 ve 10 puan. Mesafeyle ölçekle. Mevcut aura ile aynı etki için yüksek olanı uygula ve savaş bonusu tavanlarını koru. Bonusları konum üzerinden hesapla, her yenilemede kalıcı değerlerin üzerine ekleme.
+
+Zorunlu Yürüyüş komutana +2, menzildeki uygun bağlı piyade, süvari ve hafif topçuya +1 hareket verebilir. Ağır topçuya ek hareket verme. Hastane, sancak, bombardıman, hücum ve son direnişte sınıf ile menzili denetle. Aynı kullanım hem komşuluk hem üyelik üzerinden çift etki yaratmasın. Üyelik değiştirerek aynı tur bonus tekrarlanamasın.
+
+## 5. V5.3 — Yapay zekâ orduları
+
+`armyAI.ts` mevcut üyelikleri doğrulasın. `battlePlanner.ts` grup hedeflerini ve bireysel görevleri üretsin. Aynı birliği daha sonra eski serbest taktik döngüsünde ikinci kez oynatma. Bağımsız garnizon ve yedekler görev almaya devam etsin.
+
+- **Ordu kurma.** Önce ana cepheyi, sonra ikincil cepheleri tamamla. Uzmanlık, ihtiyaç, sağlık, yakınlık ve ulaşma süresini birlikte kullan. Eksik bir topçu yüzünden uygun taarruzu durdurma. Kritik garnizonları yerinde tut. Büyük harekâtlar aynı hedefte birden çok 1+5 grubu koordine eder.
+- **Görevler.** Piyade hat kurar, avcı araziyi kullanır, topçu güvenli menzilden ateş eder, süvari kanat ve açık hedef arar. İkmal arabası gerçek şehir bağlantısını koruyarak 2–4 kare geride kalır. Filo liman savunması, abluka, gemi avı ve tersanede onarımı değerlendirir.
+- **Destek.** Komutanın varış karesinde hangi askerlerin bu tur yetişebileceğini hesapla. Yoğun tehditte iki savaşabilir destek hedefle. Yalnızca üye sayısına güvenme. İkmal arabasını, bozgundaki birliği ve geride kalmış topçuyu yakın koruma sayma.
+- **Risk.** Boş şehir, zayıf hedef veya kritik başkent için kontrollü risk al. Desteksiz bir general birden çok düşmanın menziline girecekse toplanma, siper ve geri çekilmeyi karşılaştır. Sağlık %40 altında korunma, %25 altında kurtarma ağırlığını yükselt. Kişilik katsayıları bu tercihi değiştirebilir.
+- **Muharebe.** Gerektiğinde ateşi bir hedefte yoğunlaştır. İmha sonrası kalan saldırıları yeniden dağıt. Birlikler birbirinin çıkışını kapatmasın. Bozulan cephede sağlam piyade çekilmeyi örtsün. Düşman yıprandığında veya takviye ulaştığında karşı taarruzu tekrar hesapla.
+- **Üretim.** Her cephe eksik sınıfları, önceliği ve takviye noktasını ekonomiye bildirsin. Üretim kapasitesi, bütçe, erzak ve güvenli ulaşım süresine göre şehir veya tesis seç. Yedeğe alma ve terhisten sonra mevcut birlik listesini yenile. Saldırıya ayrılan komutanı koru. Bir ordunun yaklaşık dörtte birinden fazlasını aynı anda modernizasyona alma ve küçük gruplarda tek muharip birliği devre dışı bırakma.
+
+## 6. V5.4 — Genelkurmay ve cepheler
+
+### 6.1 Ortak harekât planı
+
+`militaryCommand.ts`, `frontManager.ts` ve `militaryReadiness.ts` sorumluluklarını ayır. Ülke hedef seçer, cephe kuvvet tahsis eder, ordu görev dağıtır ve taktik motoru yasal emirleri yürütür. Her cepheye kimlik, düşman, bölge, ana ve yedek hedef, toplanma noktası, atanmış ordular, öncelik, hazırlık, son ilerleme turu ve iptal gerekçesi kaydet.
+
+**Belgrad örneği.** Avusturya Ren'e hazırlanırken Belgrad fırsatı çıkarsa mevcut seferin maliyetiyle yeni hedefin değerini karşılaştır. Belgrad seçildiyse Ren'e giden kuvvetlerin görevini değiştir, Balkanlar'da toplanma noktası belirle ve yeterli kuvvet yaklaşınca talepte bulun. Ren planı korunacaksa Belgrad talebini ertele. Ret sonrasında askerî hedef kaybolmasın. Belgrad alınınca garnizon bırak ve Saraybosna, savunma veya barışı yeniden değerlendir.
+
+Önerilen akış: hedef seç → seferber ol → toplan → hazırlığı denetle → diplomatik karar ver → harekâtı yürüt → sonucu değerlendir. Hedefi, kriz kimliğini ve ayrılmış birlikleri aşamalar arasında koru. Ekonomi aynı askerleri yanlışlıkla kaldırmasın. Hedef kaybı veya yeni cephe açılması planı geçersiz kılabilir.
+
+### 6.2 Hazırlık ve tempo
+
+- Aynı hedefe yasal yoldan ulaşabilen kuvvetleri say. Savaş sonrası erişimi ayrı bir tahmin durumunda hesapla. Bu tahmin barış sırasında düşman toprağına girme hakkı vermesin. Dağ, deniz, kontrol bölgesi ve üçüncü ülkelerin geçiş haklarını koru.
+- İlk iki turda hedef şehre veya onu savunan birliklere müdahale edebilecek en az iki hazır muharip ara. En az biri şehri tutabilsin. Çok küçük ülkeler için savunmasız hedefe tek birlikle baskın istisnasını gerekçesiyle kaydet. Farklı şehirlerin çevresindeki dağınık birlikleri toplama.
+- Hazırlık puanı için cephe gücüne 30, koordinasyona 15, ikmale 15, ekonomiye 10, düşmanın zayıflığına 10, iç güvenliğe 10, komutaya 5 ve diplomasiye 5 puan ayır. 65 ve üzeri olağan taarruz, 50–64 fırsat değerlendirmesi, daha düşük değerler toparlanma için başlangıç eşiğidir. Yüksek puan geçersiz rotayı telafi edemez.
+- Hazırlığı genellikle 2–5 turda tamamla. Altıncı turda sonuç alınamıyorsa rota, geçiş izni, takviye, daha küçük operasyon veya başka hedef seç. Karar değişmeden aynı başarısız denemeyi tekrarlama.
+- Ana cephe, ikincil cephe, garnizonlar ve yedek için başlangıç payları %50, %20, %20, %10 olabilir. Başkent tehdidi, yeni savaş veya cephe çöküşünde yeniden dağıt. Olağan koşullarda orduya en az üç tur görev sürekliliği ver.
+- Savunma savaşını hazırlık eşiğiyle engelleme. İttifak, garanti, koalisyon ve himaye katılımını ayrı kaydet. Ulaşamayan müttefike geçiş müzakeresi, abluka, altın veya erzak desteği gibi uygulanabilir görev ver. Zorunlu katılımı koru.
+- Doktrinler tercihleri etkilesin. Fransa birleşik taarruza, Rusya yıpratmaya, Avusturya Balkan fırsatlarına, Osmanlı stratejik şehir ve karşı taarruza, Prusya yoğun saldırıya, Britanya deniz desteğine ağırlık verebilir. Her oynanışta aynı savaşı zorunlu kılma.
+
+## 7. Kabul testleri
+
+### 7.1 Kayıtlarla doğrulanacak örnekler
+
+Varsa Belgrad-Sofya-Mini.zip içindeki P1 kayıtlarını kullan. Büyük Avrupa, normal zorluk, Osmanlı oyuncu, Mulberry32 tohumu 1. Oyuncu birliklere emir vermez, olaylarda ilk seçeneği alır, teklifleri ve Belgrad talebini reddeder. Başlangıç sürümünde 19 tur sonu özeti ve iki ara durum eşleşmişti. Yeni sürümde davranış değişeceği için eski SHA-256 değerlerini yalnız başlangıcı doğrulamakta kullan. Aşağıdaki kararları gerektiğinde bağımsız senaryo olarak kur.
+
+| Kayıt | Sınanacak davranış |
+|---|---|
+| Belgrad T5–T7 | Ren'e yığınak sürerken Belgrad talebi gönderilmesin. Plan değişiyorsa askerî hedef de değişsin. |
+| Belgrad T8 | Eski kayıtta 12 kara birliğinden 0'ı yakın, eski eşik 2. Yeni oyunda hazırlıksız talebi önle. Önceden gönderilmiş talebi yükleyince oyuncunun yanıtına ve ilan edilmiş sonuçlara uy. |
+| Belgrad T10 | Radetzky 5 hareket puanıyla 4 maliyetli boş şehri alabilsin. Gereksiz Zorunlu Yürüyüş harcanmasın. |
+| Sofya T17 | Rusya ile geçiş izni varken Avusturya birliği `austria_militia_9_73537` için (33,34) geçersiz, (35,32) geçerli kalsın. Taktik ara kaydında doğrudan hareketi sına. Tur bitirerek yarım döngüyü sürdürme. |
+| Sofya T18–T19 | (32,34) → (33,34) → (34,34) geçersiz ara kare nedeniyle elensin. Aynı birlik iki tur üst üste aynı komutu boşa harcamasın. |
+| İtalya T18 | Generalin en yakın desteği 5 kare uzaktayken üç düşmanın cevabı hesaba katılsın. Güvenli ilerleme ve baskının hedef değeri karar günlüğünde karşılaştırılsın. |
+| İtalyan topçusu T18 | 28 canı olan topçu 30 beklenen karşı hasar yerine (19,27) veya (18,28) üzerinden aynı beklenen hasarla güvenli atışı değerlendirsin. |
+| Muharebe T19 | Yerinden saldırının 46,8 ve hareket sonrası saldırının 43,2 puan aldığı örnekte iki seçenek de hesaba girsin. Daha düşük saldırı değerli konum seçiliyorsa taktik gerekçeyi kaydet. |
+
+### 7.2 Otomatik test listesi
+
+- [ ] Komutan + 5 üye kabul edilir. Altıncı üye, mükerrer atama, yanlış ülke, başka komutan, yanlış kuvvet türü ve vatan milisi reddedilir.
+- [ ] Üye aktarımı, eski kayıt yükleme, kayıt sonrası devam, terhis, yedek ve komutan değişimi üyelikleri tutarlı bırakır.
+- [ ] Manuel keşif emri aynı tur korunur. Kalıcı bağımsız görev kayıt yükledikten sonra da sürer. Takip tek başına saldırı başlatmaz.
+- [ ] Dar geçitte aynı kareye iki birlik gelmez. Topçu ışınlanmaz. İptal ve başarısız emir puan tüketmez. Atama ile hak yenilenmez.
+- [ ] Generalin muharebe ve ikmal kaybında bekleme uygulanır. Komutansız üyeler yaşamaya devam eder. Moral cezası ve bonuslar iki kez uygulanmaz.
+- [ ] İki düşmanla çevrili yaralı birliğin takviyesi %99 açlıkta sıfıra yuvarlansa bile kuşatma cezası uygulanır. İşgali biten şehir aynı tur tam ikmal sağlar.
+- [ ] Kriz ekranı ve diğer diyaloglar sırayla çözülebilir. Kaybeden ülke otomatik barışta kazanan olarak seçilmez.
+- [ ] İki cephede aynı birlik iki kez tahsis edilmez. Ulaşılmaz hedef, süresiz bekleme ve gereksiz cephe değiştirme günlüklerden izlenebilir.
+
+### 7.3 Karşılaştırmalı simülasyon ve teslim
+
+Eski ve yeni sürümde aynı en az 30 tohumla 50'şer tur çalıştır. Erken zaferleri kaydet. Osmanlı, Avusturya, Fransa ve Prusya oyuncu başlangıçlarını dengeli dağıt. Ayrıca çok cepheli savaş, küçük devlet, deniz ablukası, açlık ve başkent kuşatmasını ayrı sınamalarla kapsa. Pasif oyuncu koşularını insanın aktif oynadığı testlerden ayrı raporla.
+
+| Ölçüm | İlk değerlendirme hedefi |
+|---|---|
+| Barıştaki yabancı şehir yüzünden reddedilen yapay zekâ hareketi | 0 |
+| Hazırlıksız gönüllü savaş / tüm gönüllü savaşlar | %5 altı |
+| İlk üç kendi turunda hedefe saldırı veya şehir alımı | Tam üç tur izlenebilen gönüllü savaşlarda %85 üzeri |
+| Yüksek riskli desteksiz general hamlesi | Eski sürüme göre en az %80 düşüş |
+| Toplam muharebe / oynanan tur | Eski sürüme göre düşüş en çok %10 |
+| Kilitlenme, çift emir, hukuksuz hareket, kayıp kayıt | 0 |
+
+General riskini ölçerken kendi taktik aşaması sonunda şehir dışında, iki kare içinde savaşabilir dost veya müttefik desteği bulunmayan ve en az iki düşmanın gelecek tur erişebildiği generalli hareketleri say. Hem ham sayıyı hem 100 generalli hareket başına oranı yaz. Eski ve yeni sürümde aynı tanımı kullan. Başlangıç savaşlarını, zorunlu katılımları ve gönüllü ilanları ayır. Hiç savaş çıkmayan koşuda başarı oranını tanımsız göster.
+
+Karar günlüklerinde tur, ülke, cephe, ordu, hedef, hazır birlikler, tahmini varış, seçilen hamle, en iyi alternatif, risk, ret nedeni ve gerçekleşen sonucu sakla. Performans için birlik konumlarını indeksle, tehdit haritasını gerektiğinde yenile ve her aday için tüm oyun durumunu kopyalama. Ortanca ve 95. yüzdelik yapay zekâ tur süresini ölç.
+
+**Teslim et.** Değişen kaynakları, çalıştırılabilir sürümü, testleri, derleme ve başlatma komutlarını, karşılaştırmalı sonuç tablosunu ve kalan sorunları paylaş. Oyuncunun bir ordu kurup beş birlik bağladığı, birine manuel emir verdiği ve kalanlarla ilerlediği kısa bir kullanım örneği ekle. Çalıştırılmayan testleri ve tutmayan hedefleri açıkça belirt.

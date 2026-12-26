@@ -1,0 +1,194 @@
+import {UNIT_TYPES} from '../../data/units.js';
+import type { GameState } from '../types.js';
+import { hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
+
+// The tile is authoritative across saves. The reverse index is rebuilt once per state.
+const maps = new WeakMap<GameState, Map<string,string[]>>();
+export function initializeProvinces(state:GameState){
+  const existing=maps.get(state);
+  if(existing)return existing;
+  const cities=Object.values(state.cities).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  const byCore=new Map<string,typeof cities>();
+  const provinces=new Map<string,string[]>();
+  for(const city of cities){
+    const list=byCore.get(city.coreNationId)??[];
+    list.push(city);
+    byCore.set(city.coreNationId,list);
+    provinces.set(city.id,[]);
+  }
+  for(const [key,tile] of Object.entries(state.tiles)){
+    if(tile.terrain==='water'||!cities.length)continue;
+    if(!tile.provinceCityId || !provinces.has(tile.provinceCityId)){
+      // Older saves lack initial tile ownership. Always preserve the original city centre.
+      const core=tile.cityId?state.cities[tile.cityId]?.coreNationId:tile.ownerNationId;
+      const candidates=(core && byCore.get(core))||cities;
+      let distance=Infinity;
+      for(const city of candidates){
+        const d=hexDistance(tile.coord,city.coord);
+        if(d<distance){distance=d;tile.provinceCityId=city.id;}
+      }
+    }
+    provinces.get(tile.provinceCityId!)!.push(key);
+  }
+  maps.set(state,provinces);
+  return provinces;
+}
+
+export function getCityProvinceTileKeys(state: GameState, cityId: string): readonly string[] {
+  return initializeProvinces(state).get(cityId)??[];
+}
+
+export function bordersProvince(state: GameState, cityId:string, nationId:string) {
+  return getCityProvinceTileKeys(state,cityId).some(key=>{
+    const tile=state.tiles[key];
+    return hexNeighbors(tile.coord).some(coord=>{
+      const t=state.tiles[hexKey(coord)];
+      const other=t?.provinceCityId;
+      return t && t.terrain!=='water' && other && state.cities[other].nationId===nationId;
+    });
+  });
+}
+
+export function transferCityWithRegion(state:GameState, id:string, owner:string, conquest=false) {
+  const city=state.cities[id];
+  if (!city || !state.nations[owner]) return;
+  const previous=city.nationId;
+  if (!city.legalOwnerId) city.legalOwnerId = previous;
+  const region=new Set(getCityProvinceTileKeys(state,id));
+  city.nationId=owner;
+  const eliminated = previous !== owner && !Object.values(state.cities).some(c=>c.nationId===previous);
+  if (eliminated) {
+    city.legalOwnerId = owner;
+    for (const c of Object.values(state.cities)) {
+      if (c.legalOwnerId === previous) c.legalOwnerId = c.nationId;
+    }
+    clearEliminatedLinks(state, previous, owner);
+  }
+  if (!conquest) city.legalOwnerId = owner;
+  city.occupationTurns=0;
+  for (const key of region) {
+    const t=state.tiles[key];
+    if (t.ownerNationId===previous || t.cityId===id){
+      t.ownerNationId=owner;
+      if(t.redoubt?.nationId===previous) t.redoubt.nationId=owner;
+    }
+  }
+  for(const f of Object.values(state.facilities??{})){
+    if(f.nationId===previous && region.has(hexKey(f.coord)) && previous!==owner){
+      f.nationId=owner;f.homeCityId=id;f.queue=[];f.readyUnitTypeId=null;f.construction=null;
+    }
+  }
+  if (previous===owner || conquest) return;
+  relocateLandUnits(state,u=>u.nationId===previous && region.has(hexKey(u.coord)));
+}
+
+function relocateLandUnits(state:GameState,eligible:(u:GameState['units'][string])=>boolean){
+  const units=Object.values(state.units);
+  const leaving=units.filter(u=>UNIT_TYPES[u.typeId].unitClass!=='naval' && eligible(u));
+  if(!leaving.length)return 0;
+  const occupied=new Set(units.map(u=>hexKey(u.coord)));
+  const land=Object.values(state.tiles).filter(t=>t.terrain!=='water' && t.terrain!=='mountain');
+  let count=0;
+  for(const u of leaving){
+    const old=hexKey(u.coord);
+    occupied.delete(old);
+    const candidates=land.filter(t=>t.ownerNationId===u.nationId && !occupied.has(hexKey(t.coord)) &&
+      (!u.isHomelandMilitia || !u.homeCityId || !state.cities[u.homeCityId] ||
+       hexDistance(t.coord,state.cities[u.homeCityId].coord)<=3));
+    candidates.sort((a,b)=>hexDistance(a.coord,u.coord)-hexDistance(b.coord,u.coord) ||
+      Number(!!b.cityId)-Number(!!a.cityId));
+    if(candidates.length){
+      u.coord={...candidates[0].coord};
+      u.autoMarchTarget=null;
+      for(const army of Object.values(state.armies??{}))if(army.commanderUnitId===u.id)army.targetCoord=null;
+      u.supplyPath=[];
+      count++;
+    }
+    occupied.add(hexKey(u.coord));
+  }
+  return count;
+}
+
+export function evacuateForeignUnitsAfterPeace(state:GameState,a:string,b:string){
+  return relocateLandUnits(state,u=>{
+    const owner=state.tiles[hexKey(u.coord)]?.ownerNationId;
+    return (u.nationId===a && owner===b)||(u.nationId===b && owner===a);
+  });
+}
+
+export function settlePeaceBorders(state:GameState,a:string,b:string,access:boolean){
+  initializeProvinces(state);
+  const atWarPair = (x: string, y: string) => {
+    const k = x < y ? `${x}_${y}` : `${y}_${x}`;
+    return Boolean(state.relations[k]?.atWar);
+  };
+  for(const tile of Object.values(state.tiles)){
+    if(tile.terrain==='water'||!tile.provinceCityId)continue;
+    const owner=state.cities[tile.provinceCityId]?.nationId;
+    if(owner!==a && owner!==b)continue;
+    const other=owner===a?b:a;
+    if(tile.ownerNationId===other)tile.ownerNationId=owner;
+    else if(tile.ownerNationId && tile.ownerNationId!==owner && !atWarPair(owner, tile.ownerNationId)){
+      // Barış sonrası savaşta olunmayan 3. tarafın elinde kalmış kalıntı kareleri eyalet sahibine iade et
+      tile.ownerNationId=owner;
+    }
+    if(tile.ownerNationId===owner && tile.redoubt?.nationId===other)tile.redoubt.nationId=owner;
+  }
+  return access?0:evacuateForeignUnitsAfterPeace(state,a,b);
+}
+
+export function clearEliminatedLinks(state: GameState, id: string, conquerorId?: string) {
+  for (const rel of Object.values(state.relations)) {
+    if (rel.nationA === id || rel.nationB === id) {
+      rel.tradePact = false;
+      rel.atWar = false;
+      rel.allied = false;
+      rel.militaryAccess = false;
+      rel.warScore = 0;
+      rel.warTurns = 0;
+      rel.warInitiatorId = null;
+      rel.warJoinKind = null;
+    }
+  }
+  for (const [key,n] of Object.entries(state.nations)) {
+    if (key !== id && n.overlordId !== id) continue;
+    n.overlordId = null;
+    delete n.vassalizedTurn;
+    n.vassalMissedTributeTurns = 0;
+    n.vassalBreachAgainst = null;
+  }
+  // Yıkılan devletin kalan tüm birlikleri, yedekleri ve orduları dağılır
+  for (const [uId, u] of Object.entries(state.units)) {
+    if (u.nationId === id) delete state.units[uId];
+  }
+  if (state.armies) {
+    for (const [aId, a] of Object.entries(state.armies)) {
+      if (a.nationId === id) delete state.armies[aId];
+    }
+  }
+  const dead = state.nations[id];
+  if (dead) {
+    dead.reserves = [];
+    dead.gold = 0;
+    dead.reparationsPayingTurns = 0;
+    dead.reparationsTargetId = null;
+    dead.activeProject = null;
+    dead.completedProjects = [];
+  }
+  if (conquerorId) {
+    for (const t of Object.values(state.tiles)) {
+      if (t.ownerNationId === id) {
+        t.ownerNationId = conquerorId;
+        if (t.redoubt?.nationId === id) t.redoubt.nationId = conquerorId;
+      }
+    }
+    for (const f of Object.values(state.facilities ?? {})) {
+      if (f.nationId === id) {
+        f.nationId = conquerorId;
+        f.queue = [];
+        f.readyUnitTypeId = null;
+        f.construction = null;
+      }
+    }
+  }
+}

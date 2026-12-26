@@ -1,0 +1,1292 @@
+import { armyOf } from '../core/systems/armyCommand.js';
+import { getCityProvinceTileKeys } from '../core/systems/provinces.js';
+import { ArtilleryFacility, City, GameState, HexCoord, TerrainType } from '../core/types.js';
+import { NATIONS } from '../data/nations.js';
+import { UNIT_TYPES } from '../data/units.js';
+import { HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/coords.js';
+import { getUnitAt } from '../core/hex/pathfinding.js';
+import { Camera } from './camera.js';
+import { drawMiniatureArmy } from './unitArt.js';
+import { areAtWar, getRelation } from '../core/systems/diplomacy.js';
+import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.js';
+
+export interface FloatingEffect {
+  coord: HexCoord;
+  text: string;
+  color: string;
+  createdAt: number;
+  durationMs: number;
+  offsetY?: number;
+}
+
+export interface SmokePuff {
+  worldX: number;
+  worldY: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  createdAt: number;
+  durationMs: number;
+}
+
+export interface UnitMotionOverride {
+  worldX: number;
+  worldY: number;
+  facing: 1 | -1;
+  bob: number;
+}
+
+export interface CaptureRipple {
+  coord: HexCoord;
+  color: string;
+  createdAt: number;
+  durationMs: number;
+}
+
+export interface RenderSelection {
+  selectedUnitId: string | null;
+  selectedCityId: string | null;
+  selectedFacilityId?: string | null;
+  barrageUnitId?: string | null;
+  reachableHexes: Map<string, number>;
+  attackableUnitIds: Set<string>;
+  hoveredHex: HexCoord | null;
+  marchRoute?: HexCoord[];
+  hoverMovePath?: HexCoord[];
+  unitMotions?: Map<string, UnitMotionOverride>;
+  tileOwnerOverrides?: Map<string, string | null>;
+  captureRipples?: CaptureRipple[];
+  effects?: FloatingEffect[];
+  smokePuffs?: SmokePuff[];
+  showHexGrid?: boolean;
+}
+
+function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?: Map<string, string | null>): string | null {
+  if (overrides && overrides.has(tileKey)) {
+    return overrides.get(tileKey) ?? null;
+  }
+  return actualOwner;
+}
+
+/** Solgun, 19. yy kartografik atlas paleti */
+const TERRAIN_PALETTE: Record<TerrainType, { base: string; edge: string }> = {
+  plains: { base: '#c4c7a9', edge: '#b8bc9d' },
+  forest: { base: '#96a887', edge: '#899c7a' },
+  hill: { base: '#ccc0a2', edge: '#bfb292' },
+  mountain: { base: '#a59f94', edge: '#938d82' },
+  water: { base: '#6f90a6', edge: '#618298' },
+};
+
+const DIR_TO_EDGE: ReadonlyArray<[number, number]> = [
+  [0, 1], // (+1,  0) East
+  [5, 0], // (+1, -1) NE
+  [4, 5], // ( 0, -1) NW
+  [3, 4], // (-1,  0) West
+  [2, 3], // (-1, +1) SW
+  [1, 2], // ( 0, +1) SE
+];
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface VisibleBounds {
+  colMin: number;
+  colMax: number;
+  rowMin: number;
+  rowMax: number;
+}
+
+function getVisibleBounds(
+  state: GameState,
+  camera: Camera,
+  width: number,
+  height: number,
+  margin = 2
+): VisibleBounds {
+  const topLeft = camera.screenToWorld(0, 0, width, height);
+  const botRight = camera.screenToWorld(width, height, width, height);
+  const rowStep = camera.hexSize * 1.5;
+  const colStep = camera.hexSize * Math.sqrt(3);
+
+  return {
+    rowMin: Math.max(0, Math.floor(topLeft.y / rowStep) - margin),
+    rowMax: Math.min(state.rows - 1, Math.ceil(botRight.y / rowStep) + margin),
+    colMin: Math.max(0, Math.floor(topLeft.x / colStep) - margin),
+    colMax: Math.min(state.cols - 1, Math.ceil(botRight.x / colStep) + margin),
+  };
+}
+
+export function renderGame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: GameState,
+  camera: Camera,
+  sel: RenderSelection
+): void {
+  ctx.clearRect(0, 0, width, height);
+
+  // Koyu harita masası arkaplanı
+  const bg = ctx.createRadialGradient(width / 2, height / 2, 80, width / 2, height / 2, Math.max(width, height) * 0.78);
+  bg.addColorStop(0, '#223142');
+  bg.addColorStop(1, '#101824');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const hexRadius = camera.hexSize * camera.zoom;
+  const provinceId=sel.hoveredHex && state.tiles[hexKey(sel.hoveredHex)]?.cityId;
+  const province=new Set(provinceId ? getCityProvinceTileKeys(state,provinceId) : []);
+  const bounds = getVisibleBounds(state, camera, width, height, 2);
+  const showDetail = camera.zoom >= 0.36;
+  const showGrid = sel.showHexGrid !== false && camera.zoom >= 0.42;
+
+  const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
+  // 1) Yalnızca ekranda görünen arazi hex'leri — O(görünür) tarama (16.640 hex'te 60 FPS!)
+  for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+    for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+      const coord = offsetToAxial(col, row);
+      const tileKey = hexKey(coord);
+      const tile = state.tiles[tileKey];
+      if (!tile) continue;
+
+      const pos = camera.hexToScreen(tile.coord, width, height);
+      const pal = TERRAIN_PALETTE[tile.terrain];
+      drawHexPath(ctx, pos.x, pos.y, hexRadius + 0.7);
+      ctx.fillStyle = pal.base;
+      ctx.fill();
+
+      // Ülke hakimiyet boyası (dağlar dahil!)
+      const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
+      if (tileOwner && tile.terrain !== 'water') {
+        const nation = NATIONS[tileOwner];
+        if (nation) {
+          ctx.fillStyle = hexToRgba(nation.color, 0.14);
+          ctx.fill();
+        }
+      }
+
+      // Arazi detayları (çok uzaklaşınca LOD ile sadeleştir)
+      if (showDetail || tile.terrain === 'mountain') {
+        drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, tile.coord.q * 7 + tile.coord.r * 13);
+      }
+
+      // Solgun altıgen kılavuzu
+      if (showGrid) {
+        drawHexPath(ctx, pos.x, pos.y, hexRadius);
+        ctx.strokeStyle = tile.terrain === 'water' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(30, 41, 59, 0.11)';
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+
+      if(province.has(tileKey)){
+        drawHexPath(ctx,pos.x,pos.y,hexRadius);ctx.fillStyle='rgba(255,204,71,.22)';ctx.fill();
+      }
+      if(tile.redoubt)visibleForts.push({tile,pos});
+      // Hareket menzili vurgusu
+      if (sel.reachableHexes.has(tileKey)) {
+        drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+        ctx.fill();
+      }
+    }
+  }
+
+  // 2) Yuvarlaklaştırılmış Kıyı Şeridi, Kenar Nehirleri & Ülke Sınırları (yalnızca görünür alan)
+  drawSmoothBordersAndCoasts(ctx, state, camera, width, height, hexRadius, bounds, sel.tileOwnerOverrides);
+
+  // 2a) Harita üstü kartografik ülke isimleri (şehir merkezlerinden hızlı hesap)
+  drawNationWatermarks(ctx, state, camera, width, height);
+
+  // 2b) Yeni fethedilen arazi dalga efekti (at/asker bastığı an parlar)
+  if (sel.captureRipples && sel.captureRipples.length > 0) {
+    const now = performance.now();
+    ctx.save();
+    for (const rip of sel.captureRipples) {
+      const elapsed = now - rip.createdAt;
+      if (elapsed > rip.durationMs) continue;
+      const t = elapsed / rip.durationMs;
+      const p = camera.hexToScreen(rip.coord, width, height);
+      drawHexPath(ctx, p.x, p.y, hexRadius * (0.45 + t * 0.55));
+      ctx.fillStyle = hexToRgba(rip.color, (1 - t) * 0.32);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(rip.color, (1 - t) * 0.85);
+      ctx.lineWidth = Math.max(1.5, 2.8 * camera.zoom * (1 - t * 0.5));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 3) Hover çerçevesi (ince ve zarif)
+  if (sel.hoveredHex && state.tiles[hexKey(sel.hoveredHex)]) {
+    const hp = camera.hexToScreen(sel.hoveredHex, width, height);
+    drawHexPath(ctx, hp.x, hp.y, hexRadius * 0.94);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+
+  // 4) Seçili birimin ikmal hattı (kesikli lojistik yolu)
+  if (sel.selectedUnitId) {
+    const selectedUnit = state.units[sel.selectedUnitId];
+    if (selectedUnit && selectedUnit.supplyPath.length > 1) {
+      ctx.save();
+      ctx.setLineDash([7 * camera.zoom, 5 * camera.zoom]);
+      ctx.lineWidth = Math.max(2.4, 3.5 * camera.zoom);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle =
+        selectedUnit.supplyStatus === 'green'
+          ? '#22c55e'
+          : selectedUnit.supplyStatus === 'yellow'
+            ? '#eab308'
+            : '#ef4444';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 3;
+      ctx.beginPath();
+      selectedUnit.supplyPath.forEach((coord, idx) => {
+        const p = camera.hexToScreen(coord, width, height);
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  if(sel.marchRoute && sel.marchRoute.length>1){
+    ctx.save();
+    ctx.strokeStyle='#ffe294';ctx.lineWidth=3;ctx.setLineDash([8,5]);
+    ctx.shadowColor='#120e08';ctx.shadowBlur=4;
+    ctx.beginPath();
+    for(const [index,c] of sel.marchRoute.entries()){
+      const p=camera.hexToScreen(c,width,height);
+      if(index)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 5) Yürüyüş rotası önizleme çizgisi (fareyle hareket edilecek karenin üzerine gelince)
+  if (sel.hoverMovePath && sel.hoverMovePath.length > 1) {
+    ctx.save();
+    ctx.setLineDash([5 * camera.zoom, 5 * camera.zoom]);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+    ctx.lineWidth = Math.max(2.2, 3 * camera.zoom);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    sel.hoverMovePath.forEach((c, idx) => {
+      const p = camera.hexToScreen(c, width, height);
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+
+    // Ara karelerde fethedilecek adım noktaları
+    ctx.setLineDash([]);
+    for (let i = 1; i < sel.hoverMovePath.length; i++) {
+      const p = camera.hexToScreen(sel.hoverMovePath[i], width, height);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(3, 4.2 * camera.zoom), 0, Math.PI * 2);
+      ctx.fillStyle = i === sel.hoverMovePath.length - 1 ? '#facc15' : 'rgba(254, 240, 138, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5b) Saldırı önizleme oku
+  if (sel.selectedUnitId && sel.hoveredHex) {
+    const atk = state.units[sel.selectedUnitId];
+    const target = getUnitAt(state, sel.hoveredHex);
+    const hoverCityId = state.tiles[hexKey(sel.hoveredHex)]?.cityId;
+    if (atk && target && sel.attackableUnitIds.has(target.id)) {
+      const from = camera.hexToScreen(atk.coord, width, height);
+      const to = camera.hexToScreen(target.coord, width, height);
+      drawAttackArrow(ctx, from.x, from.y, to.x, to.y, camera.zoom);
+    } else if (atk && !target && hoverCityId && sel.attackableUnitIds.has(`city:${hoverCityId}`)) {
+      const from = camera.hexToScreen(atk.coord, width, height);
+      const to = camera.hexToScreen(sel.hoveredHex, width, height);
+      drawAttackArrow(ctx, from.x, from.y, to.x, to.y, camera.zoom);
+    }
+  }
+
+  // 5c) Ağır Bombardıman menzil vurgusu (Seviye IV Topçu özel yeteneği aktifse)
+  if (sel.barrageUnitId && state.units[sel.barrageUnitId]) {
+    const bu = state.units[sel.barrageUnitId];
+    const bRange = UNIT_TYPES[bu.typeId]?.range ?? 3;
+    ctx.save();
+    for (const tile of Object.values(state.tiles)) {
+      const d = hexDistance(bu.coord, tile.coord);
+      if (d < 1 || d > bRange) continue;
+      const p = camera.hexToScreen(tile.coord, width, height);
+      drawHexPath(ctx, p.x, p.y, hexRadius * 0.92);
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  for(const {tile,pos} of visibleForts){
+      if(tile.redoubt){
+        ctx.save();ctx.fillStyle='#241c12';ctx.strokeStyle='#ffdb8a';ctx.lineWidth=2;
+        drawHexPath(ctx,pos.x,pos.y,hexRadius*.69);ctx.fill();ctx.stroke();
+        ctx.font='bold '+Math.max(9,hexRadius*.55)+'px Georgia';ctx.textAlign='center';ctx.fillStyle='#ffdb8a';
+        ctx.fillText('♜',pos.x,pos.y+hexRadius*.15);
+        healthStrip(ctx,pos.x,pos.y+hexRadius*.33,hexRadius*.84,tile.redoubt.hp/tile.redoubt.maxHp);
+        ctx.font='bold '+Math.max(9,hexRadius*.34)+'px Georgia';
+        ctx.lineWidth=3;ctx.strokeStyle='#140f0a';
+        const badge='★'+tile.redoubt.level;
+        ctx.strokeText(badge,pos.x,pos.y-hexRadius*.33);
+        ctx.fillText(badge,pos.x,pos.y-hexRadius*.33);
+        if(tile.redoubt.name && hexRadius>=20){
+          const y=pos.y+hexRadius*.76;
+          ctx.strokeText(tile.redoubt.name,pos.x,y,hexRadius*2.5);
+          ctx.fillText(tile.redoubt.name,pos.x,y,hexRadius*2.5);
+        }
+        ctx.restore();
+      }
+  }
+  // 6) Şehirler ve Limanlar (Kale HP + Tersane + Deniz Ablukası göstergeli)
+  for (const city of Object.values(state.cities)) {
+    const hasUnitOnCity = Boolean(getUnitAt(state, city.coord));
+    drawCity(ctx, state, city, camera, width, height, sel.selectedCityId === city.id, hasUnitOnCity);
+  }
+
+  // 6a) Bağımsız Harita Topçu Üretim Tesisleri (§2.1)
+  for (const fac of Object.values(state.facilities ?? {})) {
+    const hasUnitOnFac = Boolean(getUnitAt(state, fac.coord));
+    drawArtilleryFacility(ctx, fac, camera, width, height, sel.selectedFacilityId === fac.id, hasUnitOnFac);
+  }
+
+  // 6b) Yürüyüş tozu & barut dumanı partikülleri
+  if (sel.smokePuffs && sel.smokePuffs.length > 0) {
+    const now = performance.now();
+    ctx.save();
+    for (const puff of sel.smokePuffs) {
+      const elapsed = now - puff.createdAt;
+      if (elapsed > puff.durationMs) continue;
+      const t = elapsed / puff.durationMs;
+      const wx = puff.worldX + puff.vx * t;
+      const wy = puff.worldY + puff.vy * t;
+      const sp = camera.worldToScreen(wx, wy, width, height);
+      ctx.globalAlpha = Math.max(0, (1 - t) * 0.72);
+      ctx.fillStyle = puff.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, puff.radius * (0.7 + t * 0.9) * camera.zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 7) Gerçek Napolyon Minyatür Orduları (Y sırasına göre derinlik sıralı + yürüyüş animasyonlu!)
+  const sortedUnits = Object.values(state.units).sort((a, b) => {
+    const ma = sel.unitMotions?.get(a.id);
+    const mb = sel.unitMotions?.get(b.id);
+    const ya = ma ? ma.worldY : a.coord.r * 60;
+    const yb = mb ? mb.worldY : b.coord.r * 60;
+    return ya - yb;
+  });
+
+  const group=sel.selectedUnitId && armyOf(state,sel.selectedUnitId);
+  if(group && group.commanderUnitId && state.units[group.commanderUnitId]){
+    const leader=camera.hexToScreen(state.units[group.commanderUnitId].coord,width,height);
+    ctx.save();ctx.strokeStyle='#ffd479';ctx.lineWidth=2;
+    for(const id of [group.commanderUnitId,...group.memberUnitIds]){
+      if(!state.units[id])continue;
+      const p=camera.hexToScreen(state.units[id].coord,width,height);
+      ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(leader.x,leader.y);ctx.lineTo(p.x,p.y);ctx.stroke();
+      ctx.setLineDash([]);drawHexPath(ctx,p.x,p.y,hexRadius*.96);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for (const unit of sortedUnits) {
+    const motion = sel.unitMotions?.get(unit.id);
+    let pos: { x: number; y: number };
+    if (motion) {
+      pos = camera.worldToScreen(motion.worldX, motion.worldY, width, height);
+    } else {
+      const tile = state.tiles[hexKey(unit.coord)];
+      const onCity = Boolean(tile?.cityId);
+      const basePos = camera.hexToScreen(unit.coord, width, height);
+      pos = onCity ? { x: basePos.x + hexRadius * 0.24, y: basePos.y + hexRadius * 0.1 } : basePos;
+    }
+
+    drawMiniatureArmy(
+      ctx,
+      unit,
+      unit.nationId === state.playerNationId,
+      areAtWar(state, state.playerNationId, unit.nationId),
+      pos.x,
+      pos.y,
+      camera.zoom * 1.05,
+      sel.selectedUnitId === unit.id,
+      sel.attackableUnitIds.has(unit.id),
+      motion?.facing,
+      motion?.bob ?? 0, state
+    );
+  }
+
+  if(group && group.commanderUnitId && state.units[group.commanderUnitId]){
+    const p=camera.hexToScreen(state.units[group.commanderUnitId].coord,width,height);
+    ctx.save();ctx.translate(p.x,p.y-hexRadius*.8);ctx.beginPath();
+    ctx.arc(0,0,10,0,Math.PI*2);ctx.fillStyle='#0b121e';ctx.fill();
+    ctx.strokeStyle=ctx.fillStyle='#f4d58d';ctx.lineWidth=2;ctx.stroke();
+    ctx.font='15px Georgia';ctx.textAlign='center';ctx.fillText('★',0,5);ctx.restore();
+  }
+  if(sel.marchRoute && sel.marchRoute.length>1){
+    const flag=camera.hexToScreen(sel.marchRoute[sel.marchRoute.length-1],width,height);
+    ctx.save();ctx.translate(flag.x+hexRadius*.38,flag.y-hexRadius*.4);
+    ctx.strokeStyle='#211609';ctx.lineWidth=4;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(0,4);ctx.lineTo(0,-23);ctx.stroke();
+    ctx.strokeStyle='#ffe294';ctx.lineWidth=2;ctx.stroke();
+    ctx.strokeStyle='#211609';ctx.fillStyle='#ffca48';
+    ctx.beginPath();ctx.moveTo(0,-23);ctx.lineTo(18,-16);ctx.lineTo(0,-10);ctx.closePath();ctx.stroke();ctx.fill();
+    ctx.restore();
+  }
+  // 8) Yüzen savaş & karşı ateş hasar metinleri
+  if (sel.effects && sel.effects.length > 0) {
+    const now = performance.now();
+    ctx.save();
+    for (const fx of sel.effects) {
+      const elapsed = now - fx.createdAt;
+      if (elapsed > fx.durationMs) continue;
+      const progress = elapsed / fx.durationMs;
+      const pos = camera.hexToScreen(fx.coord, width, height);
+      const y = pos.y - 26 - progress * 36 + (fx.offsetY ?? 0);
+
+      ctx.globalAlpha = Math.max(0, 1 - progress * progress);
+      ctx.font = '800 14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(10, 15, 28, 0.95)';
+      ctx.strokeText(fx.text, pos.x, y);
+      ctx.fillStyle = fx.color;
+      ctx.fillText(fx.text, pos.x, y);
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * Altıgen kenar segmentlerini birleştirip Chaikin köşe yumuşatma + Quadratic Bezier ile
+ * hafif yuvarlak, gerçek kartografik ülke sınırları ve kıyı çizgileri çizer.
+ */
+function drawSmoothBordersAndCoasts(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: Camera,
+  width: number,
+  height: number,
+  hexRadius: number,
+  bounds: VisibleBounds,
+  tileOwnerOverrides?: Map<string, string | null>
+): void {
+  const provinceEdges=new Path2D();
+  const coastSegments: Array<[Point, Point]> = [];
+  const riverSegments: Array<[Point, Point]> = [];
+  const nationSegments = new Map<string, Array<[Point, Point]>>();
+  const frontlineSegments: Array<[Point, Point]> = [];
+
+  for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+    for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+      const coord = offsetToAxial(col, row);
+      const tKey = hexKey(coord);
+      const tile = state.tiles[tKey];
+      if (!tile || tile.terrain === 'water') continue;
+
+      const pos = camera.hexToScreen(tile.coord, width, height);
+      const verts = getHexVertices(pos.x, pos.y, hexRadius);
+      const myOwner = effectiveOwner(tKey, tile.ownerNationId, tileOwnerOverrides);
+
+      for (let dirIdx = 0; dirIdx < 6; dirIdx++) {
+        const d = HEX_DIRECTIONS[dirIdx];
+        const nKey = hexKey({ q: tile.coord.q + d.q, r: tile.coord.r + d.r });
+        const neighbor = state.tiles[nKey];
+        const [v1, v2] = DIR_TO_EDGE[dirIdx];
+        const seg: [Point, Point] = [verts[v1], verts[v2]];
+
+        if (neighbor?.terrain === 'water') {
+          coastSegments.push(seg);
+        }
+
+        if (dirIdx < 3 && tile.riverEdges.includes(dirIdx)) {
+          riverSegments.push(seg);
+        }
+
+        const neighborOwner = neighbor
+          ? effectiveOwner(nKey, neighbor.ownerNationId, tileOwnerOverrides)
+          : null;
+
+        if(dirIdx<3 && neighbor && neighbor.terrain!=='water' && neighborOwner===myOwner &&
+            tile.provinceCityId!==neighbor.provinceCityId){
+          provinceEdges.moveTo(seg[0].x,seg[0].y);
+          provinceEdges.lineTo(seg[1].x,seg[1].y);
+        }
+        if (myOwner && neighbor && neighbor.terrain !== 'water' && neighborOwner !== myOwner) {
+          const list = nationSegments.get(myOwner) ?? [];
+          list.push(seg);
+          nationSegments.set(myOwner, list);
+
+          if (
+            myOwner === state.playerNationId &&
+            neighborOwner &&
+            areAtWar(state, state.playerNationId, neighborOwner)
+          ) {
+            frontlineSegments.push(seg);
+          }
+        }
+      }
+    }
+  }
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  ctx.lineWidth=Math.min(1.15,Math.max(.65,camera.zoom));
+  ctx.strokeStyle='rgba(255,240,201,.49)';
+  ctx.stroke(provinceEdges);
+  // Yumuşak kıyı çizgisi
+  const coastChains = chainSegments(coastSegments);
+  for (const chain of coastChains) {
+    const smooth = chaikinSmooth(chain.points, chain.closed, 2);
+    traceSmoothPath(ctx, smooth, chain.closed);
+    ctx.strokeStyle = 'rgba(235, 244, 248, 0.52)';
+    ctx.lineWidth = Math.max(2, 3.6 * camera.zoom);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(65, 95, 118, 0.45)';
+    ctx.lineWidth = Math.max(1, 1.3 * camera.zoom);
+    ctx.stroke();
+  }
+
+  // Altıgen sınırlarından akan akıcı nehirler (Chaikin yumuşatmalı)
+  if (riverSegments.length > 0) {
+    const riverChains = chainSegments(riverSegments);
+    for (const chain of riverChains) {
+      const smooth = chaikinSmooth(chain.points, chain.closed, 2);
+      // Kıyı yatağı gölgesi
+      traceSmoothPath(ctx, smooth, chain.closed);
+      ctx.strokeStyle = 'rgba(37, 82, 115, 0.78)';
+      ctx.lineWidth = Math.max(2.6, 5.2 * camera.zoom);
+      ctx.stroke();
+
+      // Ana nehir akışı
+      traceSmoothPath(ctx, smooth, chain.closed);
+      ctx.strokeStyle = 'rgba(104, 174, 212, 0.92)';
+      ctx.lineWidth = Math.max(1.6, 3.2 * camera.zoom);
+      ctx.stroke();
+
+      // Parlak su yansıması
+      traceSmoothPath(ctx, smooth, chain.closed);
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.42)';
+      ctx.lineWidth = Math.max(0.8, 1.1 * camera.zoom);
+      ctx.stroke();
+    }
+  }
+
+  // Yumuşak, hafif yuvarlak ülke sınır çizgileri
+  for (const [nationId, segs] of nationSegments.entries()) {
+    const nation = NATIONS[nationId];
+    if (!nation) continue;
+    const isWarEnemy = areAtWar(state, state.playerNationId, nationId);
+    const chains = chainSegments(segs);
+    for (const chain of chains) {
+      const smooth = chaikinSmooth(chain.points, chain.closed, 2);
+
+      // İç yumuşak gölge/bant (savaştığımız ülkenin sınırı hafif kırmızı parıltılı!)
+      traceSmoothPath(ctx, smooth, chain.closed);
+      ctx.strokeStyle = isWarEnemy ? 'rgba(239, 68, 68, 0.38)' : hexToRgba(nation.color, 0.24);
+      ctx.lineWidth = Math.max(4, (isWarEnemy ? 8.5 : 7.2) * camera.zoom);
+      ctx.stroke();
+
+      traceSmoothPath(ctx, smooth, chain.closed);
+      ctx.strokeStyle = isWarEnemy ? '#dc2626' : hexToRgba(nation.color, 0.85);
+      ctx.lineWidth = Math.max(1.8, (isWarEnemy ? 2.8 : 2.3) * camera.zoom);
+      ctx.stroke();
+    }
+  }
+
+  // Aktif cephe hattı (oyuncu ile savaştığı düşman arasındaki kesikli ateşli sınır)
+  if (frontlineSegments.length > 0) {
+    const frontChains = chainSegments(frontlineSegments);
+    ctx.setLineDash([7 * camera.zoom, 5 * camera.zoom]);
+    for (const chain of frontChains) {
+      const smooth = chaikinSmooth(chain.points, chain.closed, 2);
+      traceSmoothPath(ctx, smooth, chain.closed);
+      ctx.strokeStyle = '#ff3b3b';
+      ctx.lineWidth = Math.max(3, 4.2 * camera.zoom);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+function pointKey(p: Point): string {
+  return `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
+}
+
+function chainSegments(segments: Array<[Point, Point]>): Array<{ points: Point[]; closed: boolean }> {
+  // Kenarları uç noktalarına göre adjacency list olarak bağla
+  const unused = segments.map((s) => ({ a: s[0], b: s[1], used: false }));
+  const adj = new Map<string, number[]>();
+
+  unused.forEach((seg, idx) => {
+    const ka = pointKey(seg.a);
+    const kb = pointKey(seg.b);
+    if (!adj.has(ka)) adj.set(ka, []);
+    if (!adj.has(kb)) adj.set(kb, []);
+    adj.get(ka)!.push(idx);
+    adj.get(kb)!.push(idx);
+  });
+
+  const chains: Array<{ points: Point[]; closed: boolean }> = [];
+
+  for (let i = 0; i < unused.length; i++) {
+    if (unused[i].used) continue;
+    unused[i].used = true;
+    const pts: Point[] = [unused[i].a, unused[i].b];
+
+    // İleriye doğru uzat
+    let extending = true;
+    while (extending) {
+      extending = false;
+      const tail = pts[pts.length - 1];
+      const candidates = adj.get(pointKey(tail)) ?? [];
+      for (const idx of candidates) {
+        if (unused[idx].used) continue;
+        unused[idx].used = true;
+        const nextPt = pointKey(unused[idx].a) === pointKey(tail) ? unused[idx].b : unused[idx].a;
+        pts.push(nextPt);
+        extending = true;
+        break;
+      }
+    }
+
+    // Geriye doğru uzat
+    extending = true;
+    while (extending) {
+      extending = false;
+      const head = pts[0];
+      const candidates = adj.get(pointKey(head)) ?? [];
+      for (const idx of candidates) {
+        if (unused[idx].used) continue;
+        unused[idx].used = true;
+        const prevPt = pointKey(unused[idx].a) === pointKey(head) ? unused[idx].b : unused[idx].a;
+        pts.unshift(prevPt);
+        extending = true;
+        break;
+      }
+    }
+
+    const closed = pts.length > 3 && pointKey(pts[0]) === pointKey(pts[pts.length - 1]);
+    if (closed) pts.pop();
+    chains.push({ points: pts, closed });
+  }
+
+  return chains;
+}
+
+/** Chaikin köşe yuvarlatma: keskin 120° altıgen zikzaklarını akıcı eğriye dönüştürür */
+function chaikinSmooth(points: Point[], closed: boolean, iterations: number): Point[] {
+  let pts = points;
+  for (let it = 0; it < iterations; it++) {
+    if (pts.length < 3) break;
+    const next: Point[] = [];
+    if (!closed) next.push(pts[0]);
+
+    const limit = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < limit; i++) {
+      const p0 = pts[i];
+      const p1 = pts[(i + 1) % pts.length];
+      next.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
+      next.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
+    }
+
+    if (!closed) next.push(pts[pts.length - 1]);
+    pts = next;
+  }
+  return pts;
+}
+
+function traceSmoothPath(ctx: CanvasRenderingContext2D, pts: Point[], closed: boolean): void {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  if (closed) ctx.closePath();
+}
+
+let minimapCacheCanvas: HTMLCanvasElement | null = null;
+let minimapCacheKey = '';
+
+export function renderMinimap(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  state: GameState,
+  camera: Camera,
+  viewportW: number,
+  viewportH: number
+): void {
+  // Statik arazi + ülke renklerini önbellekte tut (16.640 hex'i her karede tekrar çizme!)
+  const citySig = Object.values(state.cities)
+    .map((c) => `${c.id}:${c.nationId}`)
+    .join(',');
+  const cacheKey = `${state.cols}x${state.rows}|t${state.turn}|l${state.logs.length}|${citySig}`;
+
+  if (!minimapCacheCanvas || minimapCacheCanvas.width !== w || minimapCacheCanvas.height !== h || minimapCacheKey !== cacheKey) {
+    minimapCacheCanvas = document.createElement('canvas');
+    minimapCacheCanvas.width = w;
+    minimapCacheCanvas.height = h;
+    const mctx = minimapCacheCanvas.getContext('2d')!;
+    mctx.fillStyle = TERRAIN_PALETTE.water.edge;
+    mctx.fillRect(0, 0, w, h);
+
+    const cellW = w / (state.cols + 0.5);
+    const cellH = h / state.rows;
+
+    for (let row = 0; row < state.rows; row++) {
+      for (let col = 0; col < state.cols; col++) {
+        const coord = offsetToAxial(col, row);
+        const tile = state.tiles[hexKey(coord)];
+        if (!tile || tile.terrain === 'water') continue;
+
+        const x = (col + (row & 1 ? 0.5 : 0)) * cellW;
+        const y = row * cellH;
+
+        let color = TERRAIN_PALETTE[tile.terrain].base;
+        if (tile.ownerNationId) {
+          color = NATIONS[tile.ownerNationId]?.color ?? color;
+        }
+        mctx.fillStyle = color;
+        mctx.fillRect(x, y, Math.ceil(cellW), Math.ceil(cellH));
+      }
+    }
+
+    // Şehir noktaları
+    for (const city of Object.values(state.cities)) {
+      const col = city.coord.q + ((city.coord.r - (city.coord.r & 1)) >> 1);
+      const row = city.coord.r;
+      const x = (col + (row & 1 ? 0.5 : 0)) * cellW;
+      const y = row * cellH;
+      mctx.fillStyle = city.isCapital ? '#facc15' : '#f8fafc';
+      mctx.fillRect(x - 1, y - 1, 3, 3);
+    }
+
+    minimapCacheKey = cacheKey;
+  }
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(minimapCacheCanvas, 0, 0);
+
+  const cellW = w / (state.cols + 0.5);
+  const cellH = h / state.rows;
+
+  for (const u of Object.values(state.units)) {
+    const col = u.coord.q + ((u.coord.r - (u.coord.r & 1)) >> 1);
+    const row = u.coord.r;
+    const x = (col + (row & 1 ? 0.5 : 0) + 0.5) * cellW;
+    const y = (row + 0.5) * cellH;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = u.nationId === state.playerNationId ? '#93c5fd' : '#fca5a5';
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+
+  const topLeft = camera.screenToWorld(0, 0, viewportW, viewportH);
+  const botRight = camera.screenToWorld(viewportW, viewportH, viewportW, viewportH);
+  const maxWorldX = camera.hexSize * Math.sqrt(3) * (state.cols + 0.5);
+  const maxWorldY = camera.hexSize * 1.5 * state.rows;
+
+  const rx = (topLeft.x / maxWorldX) * w;
+  const ry = (topLeft.y / maxWorldY) * h;
+  const rw = ((botRight.x - topLeft.x) / maxWorldX) * w;
+  const rh = ((botRight.y - topLeft.y) / maxWorldY) * h;
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(rx, ry, rw, rh);
+}
+
+function drawNationWatermarks(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: Camera,
+  width: number,
+  height: number
+): void {
+  // Her devletin başkentini bul (uzak koloniler / Kuzey Afrika gibi eksklavlar etiketi denize çekmesin)
+  const capitals = new Map<string, { q: number; r: number }>();
+  for (const city of Object.values(state.cities)) {
+    if (city.isCapital) capitals.set(city.nationId, city.coord);
+  }
+
+  const sums = new Map<string, { sx: number; sy: number; weight: number }>();
+  for (const city of Object.values(state.cities)) {
+    const cap = capitals.get(city.nationId);
+    if (cap && !city.isCapital) {
+      const dist = Math.max(
+        Math.abs(city.coord.q - cap.q),
+        Math.abs(city.coord.r - cap.r),
+        Math.abs(city.coord.q + city.coord.r - (cap.q + cap.r))
+      );
+      if (dist > Math.round(state.cols * 0.22)) continue; // Uzak eyalet/eksklav filigran merkezini bozmasın
+    }
+    const pos = camera.hexToScreen(city.coord, width, height);
+    const cur = sums.get(city.nationId) ?? { sx: 0, sy: 0, weight: 0 };
+    const w = city.isCapital ? 3 : 1;
+    cur.sx += pos.x * w;
+    cur.sy += pos.y * w;
+    cur.weight += w;
+    sums.set(city.nationId, cur);
+  }
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const [nationId, info] of sums.entries()) {
+    const nation = NATIONS[nationId];
+    if (!nation) continue;
+    const cx = info.sx / info.weight;
+    const cy = info.sy / info.weight;
+    if (cx < -200 || cx > width + 200 || cy < -100 || cy > height + 100) continue;
+
+    const fontSize = Math.max(13, Math.min(34, 24 * Math.max(0.55, camera.zoom)));
+    ctx.font = `700 ${fontSize}px "Palatino Linotype", Georgia, serif`;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillText(nation.name.toUpperCase(), cx + 1, cy + 1);
+    ctx.fillStyle = hexToRgba(nation.color, 0.45);
+    ctx.fillText(nation.name.toUpperCase(), cx, cy);
+
+    if (nationId !== state.playerNationId) {
+      const rel = getRelation(state, state.playerNationId, nationId);
+      if (rel?.atWar) {
+        const tag = '⚔ SAVAŞTA';
+        ctx.font = `800 ${Math.max(10, 12 * Math.max(0.7, camera.zoom))}px "Segoe UI", sans-serif`;
+        const tw = ctx.measureText(tag).width + 12;
+        const ty = cy + fontSize * 0.85;
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(cx - tw / 2, ty - 9, tw, 18, 999);
+        ctx.fill();
+        ctx.strokeStyle = '#fecaca';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(tag, cx, ty);
+      } else if (rel?.tradePact) {
+        const tag = '🤝 TİCARET';
+        ctx.font = `700 ${Math.max(9.5, 11 * Math.max(0.7, camera.zoom))}px "Segoe UI", sans-serif`;
+        const tw = ctx.measureText(tag).width + 10;
+        const ty = cy + fontSize * 0.85;
+        ctx.fillStyle = 'rgba(21, 128, 61, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(cx - tw / 2, ty - 8, tw, 16, 999);
+        ctx.fill();
+        ctx.fillStyle = '#dcfce7';
+        ctx.fillText(tag, cx, ty);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawAttackArrow(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  zoom: number
+): void {
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const head = 11 * zoom;
+  ctx.save();
+  ctx.strokeStyle = '#ef4444';
+  ctx.fillStyle = '#ef4444';
+  ctx.lineWidth = Math.max(2.5, 3.4 * zoom);
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 4;
+
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2 - Math.cos(angle) * head * 0.7, y2 - Math.sin(angle) * head * 0.7);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
+  ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCity(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  city: City,
+  camera: Camera,
+  width: number,
+  height: number,
+  isSelected: boolean,
+  hasUnitOnCity: boolean
+): void {
+  const pos = camera.hexToScreen(city.coord, width, height);
+  const r = camera.hexSize * camera.zoom;
+  if (pos.x < -r * 3 || pos.x > width + r * 3 || pos.y < -r * 3 || pos.y > height + r * 3) {
+    return;
+  }
+  const nation = NATIONS[city.nationId];
+  const cx = hasUnitOnCity ? pos.x - r * 0.28 : pos.x;
+  const cy = hasUnitOnCity ? pos.y - r * 0.18 : pos.y;
+  const w = r * 0.72;
+  const h = r * 0.54;
+
+  ctx.save();
+
+  if (isSelected) {
+    drawHexPath(ctx, pos.x, pos.y, r * 0.92);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  if (city.buildings.includes('star_fort')) {
+    drawHexPath(ctx, cx, cy + h * 0.05, r * 0.56);
+    ctx.strokeStyle = '#c9a24d';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Kale gölgesi
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + h * 0.54, w * 0.56, h * 0.18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Taş kale silueti
+  const left = cx - w / 2;
+  const top = cy - h / 2;
+  const toothW = w / 5;
+  const toothH = h * 0.28;
+
+  ctx.beginPath();
+  ctx.moveTo(left, top + h);
+  ctx.lineTo(left, top);
+  ctx.lineTo(left + toothW, top);
+  ctx.lineTo(left + toothW, top + toothH);
+  ctx.lineTo(left + toothW * 2, top + toothH);
+  ctx.lineTo(left + toothW * 2, top);
+  ctx.lineTo(left + toothW * 3, top);
+  ctx.lineTo(left + toothW * 3, top + toothH);
+  ctx.lineTo(left + toothW * 4, top + toothH);
+  ctx.lineTo(left + toothW * 4, top);
+  ctx.lineTo(left + w, top);
+  ctx.lineTo(left + w, top + h);
+  ctx.closePath();
+
+  ctx.fillStyle = '#efe7d6';
+  ctx.fill();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = Math.max(1.5, 2 * camera.zoom);
+  ctx.stroke();
+
+  // Kapı kemeri
+  ctx.fillStyle = nation?.color ?? '#334155';
+  ctx.beginPath();
+  ctx.arc(cx, top + h, w * 0.2, Math.PI, 0);
+  ctx.fill();
+
+  // Şehir bayrağı
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, top);
+  ctx.lineTo(cx, top - h * 0.58);
+  ctx.stroke();
+
+  ctx.fillStyle = nation?.color ?? '#475569';
+  ctx.beginPath();
+  ctx.moveTo(cx, top - h * 0.58);
+  ctx.lineTo(cx + w * 0.45, top - h * 0.42);
+  ctx.lineTo(cx, top - h * 0.24);
+  ctx.closePath();
+  ctx.fill();
+
+  if (city.isCapital) {
+    ctx.fillStyle = '#eab308';
+    ctx.font = `bold ${Math.max(11, 13 * camera.zoom)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('★', cx - w * 0.54, top - 2);
+  }
+  if (city.isPort) {
+    const blockaded = isPortBlockaded(state, city);
+    ctx.fillStyle = blockaded ? '#ef4444' : '#0284c7';
+    ctx.font = `bold ${Math.max(10, 12.5 * camera.zoom)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(blockaded ? '⛔' : `⚓${city.shipyardLevel ? city.shipyardLevel : ''}`, cx + w * 0.68, top);
+  }
+
+  // Şehir sur / savunma dayanıklılık mini çubuğu (düşman şehirlerde veya hasarlı dost şehirlerde görünür)
+  {
+    const maxF = computeCityFortMaxHp(state, city);
+    const curF = city.fortHp ?? maxF;
+    const showWall = maxF > 0 && (curF < maxF || (city.nationId !== state.playerNationId && curF > 0));
+    if (showWall) {
+      const fw = 26 * camera.zoom;
+      const fy = top - h * 0.25;
+      ctx.fillStyle = 'rgba(15,23,42,0.85)';
+      ctx.fillRect(cx - fw / 2 - 1, fy - 1, fw + 2, 4.5 * camera.zoom + 2);
+      ctx.fillStyle = curF === 0 ? '#ef4444' : curF < maxF * 0.5 ? '#f97316' : '#eab308';
+      ctx.fillRect(cx - fw / 2, fy, fw * (curF / maxF), 4.5 * camera.zoom);
+    }
+  }
+
+  // Şehir isim bandı (uzak zoomda 72 şehir birbirine girmesin diye sadece başkent/seçili isimler)
+  if (camera.zoom >= 0.42 || city.isCapital || isSelected) {
+    const occLabel = city.occupationTurns > 0 ? ` (${city.occupationTurns}t)` : '';
+    const fortIcon = city.buildings.includes('star_fort') ? '🛡 ' : '';
+    const riotIcon = city.satisfaction < 30 ? ' 🔥' : '';
+    const label = `${fortIcon}${city.name}${occLabel}${riotIcon}`;
+    ctx.font = `700 ${Math.max(9, 10.5 * camera.zoom)}px "Segoe UI", sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const ly = pos.y + r * 0.78;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(pos.x - textW / 2 - 5, ly - 9 * camera.zoom, textW + 10, 14 * camera.zoom, 4);
+    ctx.fill();
+    ctx.strokeStyle = city.isCapital ? '#d4af37' : (nation?.color ?? '#64748b');
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, pos.x, ly - 2 * camera.zoom);
+  }
+
+  ctx.restore();
+}
+
+function getHexVertices(cx: number, cy: number, radius: number): Point[] {
+  const pts: Point[] = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i - 30);
+    pts.push({ x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) });
+  }
+  return pts;
+}
+
+function drawHexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number): void {
+  const verts = getHexVertices(cx, cy, radius);
+  ctx.beginPath();
+  verts.forEach((p, i) => {
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.closePath();
+}
+
+function drawTerrainDetail(
+  ctx: CanvasRenderingContext2D,
+  terrain: TerrainType,
+  cx: number,
+  cy: number,
+  r: number,
+  seed: number
+): void {
+  ctx.save();
+  if (terrain === 'forest') {
+    const offsets = [
+      { dx: -0.24, dy: -0.04, s: 0.2 },
+      { dx: 0.22, dy: 0.05, s: 0.19 },
+      { dx: 0.0, dy: -0.22, s: 0.22 },
+    ];
+    for (const o of offsets) {
+      const tx = cx + o.dx * r;
+      const ty = cy + o.dy * r;
+      ctx.fillStyle = 'rgba(56, 82, 52, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - r * o.s);
+      ctx.lineTo(tx - r * o.s * 0.72, ty + r * o.s * 0.78);
+      ctx.lineTo(tx + r * o.s * 0.72, ty + r * o.s * 0.78);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (terrain === 'hill') {
+    ctx.strokeStyle = 'rgba(104, 88, 56, 0.35)';
+    ctx.lineWidth = Math.max(1.2, r * 0.04);
+    ctx.beginPath();
+    ctx.arc(cx, cy + r * 0.22, r * 0.35, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.04, cy + r * 0.3, r * 0.2, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+  } else if (terrain === 'mountain') {
+    // 3 zirveli gölgeli sıra dağ (atlas tarzı)
+    const peaks = [
+      { ox: -0.26, oy: 0.08, w: 0.34, h: 0.42, snow: 0.25 },
+      { ox: 0.28, oy: 0.1, w: 0.32, h: 0.38, snow: 0.22 },
+      { ox: 0.0, oy: 0.0, w: 0.46, h: 0.56, snow: 0.36 },
+    ];
+    for (const pk of peaks) {
+      const px = cx + pk.ox * r;
+      const py = cy + pk.oy * r;
+      const topY = py - pk.h * r;
+      const botY = py + 0.28 * r;
+
+      // Aydınlık batı yamacı
+      ctx.fillStyle = '#7e766b';
+      ctx.beginPath();
+      ctx.moveTo(px, topY);
+      ctx.lineTo(px - pk.w * r, botY);
+      ctx.lineTo(px, botY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Gölgeli doğu yamacı
+      ctx.fillStyle = '#5a534a';
+      ctx.beginPath();
+      ctx.moveTo(px, topY);
+      ctx.lineTo(px, botY);
+      ctx.lineTo(px + pk.w * r, botY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Karlı zirve
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(px, topY);
+      ctx.lineTo(px - pk.w * r * pk.snow, topY + (botY - topY) * pk.snow);
+      ctx.lineTo(px, topY + (botY - topY) * pk.snow * 1.15);
+      ctx.lineTo(px + pk.w * r * pk.snow, topY + (botY - topY) * pk.snow);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (terrain === 'water' && Math.abs(seed) % 2 === 0) {
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.26, cy);
+    ctx.quadraticCurveTo(cx, cy - r * 0.1, cx + r * 0.26, cy);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function healthStrip(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,hp:number){
+  ctx.fillStyle='#0b121e';ctx.fillRect(x-w/2-1,y-1,w+2,5);
+  ctx.fillStyle=hp>.55?'#22c55e':hp>.25?'#f59e0b':'#ef4444';
+  ctx.fillRect(x-w/2,y,w*Math.max(0,Math.min(hp,1)),3);
+}
+
+function drawArtilleryFacility(
+  ctx: CanvasRenderingContext2D,
+  fac: ArtilleryFacility,
+  camera: Camera,
+  width: number,
+  height: number,
+  isSelected: boolean,
+  hasUnitOnHex: boolean
+): void {
+  const pos = camera.hexToScreen(fac.coord, width, height);
+  const r = camera.hexSize * camera.zoom;
+  if (pos.x < -r * 3 || pos.x > width + r * 3 || pos.y < -r * 3 || pos.y > height + r * 3) {
+    return;
+  }
+  const nation = NATIONS[fac.nationId];
+  const cx = hasUnitOnHex ? pos.x - r * 0.3 : pos.x;
+  const cy = hasUnitOnHex ? pos.y - r * 0.18 : pos.y;
+  const s = camera.zoom;
+
+  ctx.save();
+  if (isSelected) {
+    drawHexPath(ctx, pos.x, pos.y, r * 0.92);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 9 * s, 15 * s, 6 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = fac.level >= 3 ? '#475569' : '#78350f';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = Math.max(1.2, 1.6 * s);
+  ctx.beginPath();
+  ctx.roundRect(cx - 12 * s, cy - 6 * s, 24 * s, 14 * s, 2 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(cx + 5 * s, cy - 19 * s, 5 * s, 15 * s);
+  ctx.strokeRect(cx + 5 * s, cy - 19 * s, 5 * s, 15 * s);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+  ctx.beginPath();
+  ctx.arc(cx + 8 * s, cy - 22 * s, 3 * s, 0, Math.PI * 2);
+  ctx.arc(cx + 11 * s, cy - 25 * s, 3.8 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = nation?.color ?? '#64748b';
+  ctx.fillRect(cx - 12 * s, cy - 6 * s, 24 * s, 3.8 * s);
+
+  ctx.fillStyle = '#facc15';
+  ctx.font = `bold ${Math.max(8, 9.5 * s)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`💣${fac.level}`, cx - 2 * s, cy + 2 * s);
+
+  if (fac.construction || fac.queue.length > 0 || fac.readyUnitTypeId) {
+    const tag = fac.construction
+      ? `🏗${fac.construction.turnsRemaining}t`
+      : fac.readyUnitTypeId
+        ? '✔HAZIR'
+        : `⚙${fac.queue[0].turnsRemaining}t`;
+    ctx.font = `800 ${Math.max(7.5, 8.5 * s)}px "Segoe UI", sans-serif`;
+    const tw = ctx.measureText(tag).width + 6;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(cx - tw / 2, cy + 10 * s, tw, 11 * s, 3);
+    ctx.fill();
+    ctx.fillStyle = fac.readyUnitTypeId ? '#4ade80' : '#fbbf24';
+    ctx.fillText(tag, cx, cy + 15.5 * s);
+  }
+  healthStrip(ctx,cx,cy-16*s,23*s,fac.hp/fac.maxHp);
+
+  ctx.restore();
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16);
+  const g = parseInt(clean.substring(2, 4), 16);
+  const b = parseInt(clean.substring(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
