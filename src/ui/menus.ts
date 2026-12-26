@@ -329,7 +329,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
           <div class="setup-grid"><section><div class="subhead">1. Senaryo Haritası</div>
           <div class="scenario-grid">
             <button data-pick-sc="grand_europe" class="btn card-btn ${mv.selectedScenario === 'grand_europe' ? 'active' : ''}">
-              <div class="card-btn-top"><strong>🌍 Büyük Avrupa Fethi (1806)</strong><span>10 devlet · 1806</span></div>
+              <div class="card-btn-top"><strong>🌍 Büyük Avrupa Fethi (1806)</strong><span>11 devlet · 1806</span></div>
               <div class="card-btn-sub">6 Büyük Güç + İspanya, İtalya, Ren Konfederasyonu ve İsveç — Tarihi Generaller dahil!</div>
             </button>
             <button data-pick-sc="rhine_1806" class="btn card-btn ${mv.selectedScenario === 'rhine_1806' ? 'active' : ''}">
