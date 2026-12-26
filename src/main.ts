@@ -279,7 +279,18 @@ let selectedPeaceDemands = new Set<string>();
 let cityTab: CityTab = 'manage';
 let diplomacyTab: DiplomacyTab = 'embassy';
 let diplomacyTargetId = '';
-let logCollapsed = false;
+let logCollapsed = true;
+
+const ONBOARDING_DONE_KEY = 'dvb_onboarding_done';
+let onboardingDismissed = (() => {
+  try {
+    return localStorage.getItem(ONBOARDING_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+let onboardingCityVisited = false;
+let onboardingUnitMoved = false;
 
 let activeMarches: MarchAnimation[] = [];
 let effects: FloatingEffect[] = [];
@@ -833,8 +844,49 @@ function draw(): void {
       diplomacyTab,
       diplomacyTargetId,
       logCollapsed,
+      onboarding: {
+        dismissed: onboardingDismissed,
+        cityVisited: onboardingCityVisited || Boolean(selectedCityId && engine.state.cities[selectedCityId]?.nationId === engine.state.playerNationId),
+        unitMoved: onboardingUnitMoved,
+      },
     },
     {
+      onFocusUnit: (unitId) => {
+        const u = engine.state.units[unitId];
+        if (!u) return;
+        selectedUnitId = u.id;
+        selectedCityId = null;
+        selectedFacilityId = null;
+        selectedEmptyHex = null;
+        menuOpen = false;
+        barrageUnitId = null;
+        choosingMarch = false;
+        camera.centerOn(u.coord);
+        recomputeSelection();
+        draw();
+      },
+      onFocusCity: (cityId) => {
+        const c = engine.state.cities[cityId];
+        if (!c) return;
+        onboardingCityVisited = true;
+        selectedCityId = c.id;
+        selectedUnitId = null;
+        selectedFacilityId = null;
+        selectedEmptyHex = null;
+        menuOpen = false;
+        barrageUnitId = null;
+        choosingMarch = false;
+        camera.centerOn(c.coord);
+        recomputeSelection();
+        draw();
+      },
+      onDismissOnboarding: () => {
+        onboardingDismissed = true;
+        try {
+          localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+        } catch {}
+        draw();
+      },
       onAutoMarch:cancel=>{
         if(!selectedUnitId)return;
         menuOpen=false;barrageUnitId=null;
@@ -1584,6 +1636,7 @@ window.addEventListener('mouseup', (e) => {
 
   if (selectedUnitId && engine.state.units[selectedUnitId]?.nationId === engine.state.playerNationId) {
     if (clickedUnit && attackableUnitIds.has(clickedUnit.id)) {
+      onboardingUnitMoved = true;
       engine.attackUnit(selectedUnitId, clickedUnit.id);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
       recomputeSelection();
@@ -1591,6 +1644,7 @@ window.addEventListener('mouseup', (e) => {
       return;
     }
     if (!clickedUnit && tile.cityId && attackableUnitIds.has(`city:${tile.cityId}`)) {
+      onboardingUnitMoved = true;
       engine.attackCity(selectedUnitId, tile.cityId);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
       recomputeSelection();
@@ -1599,8 +1653,10 @@ window.addEventListener('mouseup', (e) => {
     }
     if (!clickedUnit && reachableHexes.has(key)) {
       if(previewMarch(engine,selectedUnitId,clickedHex,()=>{
+        onboardingUnitMoved = true;
         enqueueVisualEvents(engine.drainVisualEvents(),0);recomputeSelection();draw();
       }))return;
+      onboardingUnitMoved = true;
       engine.moveUnit(selectedUnitId, clickedHex);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
       menuOpen = true;

@@ -77,6 +77,12 @@ export interface HexMenuContext {
   attackableUnitIds: Set<string>;
 }
 
+export interface OnboardingState {
+  dismissed: boolean;
+  cityVisited: boolean;
+  unitMoved: boolean;
+}
+
 export interface UIViewState {
   selectedUnitId: string | null;
   marchStatus:string;
@@ -95,10 +101,14 @@ export interface UIViewState {
   diplomacyTab: DiplomacyTab;
   diplomacyTargetId: string;
   logCollapsed: boolean;
+  onboarding: OnboardingState;
 }
 
 export interface HUDCallbacks {
   onHelp:()=>void;
+  onFocusUnit: (unitId: string) => void;
+  onFocusCity: (cityId: string) => void;
+  onDismissOnboarding: () => void;
   onAutoMarch:(cancel:boolean)=>void;
   onCouncil:(unitId?:string,action?:'reserve'|'dismiss')=>void;
   onRallyArmy:(armyId:string)=>void;
@@ -217,8 +227,12 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     <button id="btn-tech" class="${canUnlockAny?'research-idle':''}">📘 Teknoloji</button>
     <button id="btn-diplomacy">🕊 Diplomasi ${state.pendingOffer?'✉':wars||''}</button>
     <button id="btn-end-turn" class="btn-primary" ${state.winnerNationId||state.activeEvent||state.pendingOffer||state.pendingCrisis?'disabled':''}>▶ TURU BİTİR</button>
-    <button id="btn-reinforce-mode" title="Takviye · ${REINFORCE_LABEL[reinforceMode]}">✚</button>
-    <button id="btn-quicksave" title="Kaydet">💾</button><button id="btn-menu" title="Menü">☰</button><button id="btn-help" title="Yardım">?</button></div>`;
+    <div class="top-util-group">
+      <button id="btn-reinforce-mode" title="Otomatik Takviye · ${REINFORCE_LABEL[reinforceMode]}">✚</button>
+      <button id="btn-quicksave" title="Hızlı Kaydet">💾</button>
+      <button id="btn-help" title="Nasıl Oynanır? / Rehber">?</button>
+      <button id="btn-menu" title="Menü ve Ayarlar">☰</button>
+    </div></div>`;
   function nHunger(){return food.hunger.hunger?'<b class="alert-dot">! '+food.hunger.hunger+'</b>':'';}
   document.getElementById('btn-help')!.onclick=cb.onHelp;
   document.getElementById('btn-reinforce-mode')?.addEventListener('click', () => {
@@ -231,15 +245,16 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
   document.getElementById('council-open')?.addEventListener('click',()=>cb.onCouncil());
   document.getElementById('btn-end-turn')?.addEventListener('click', cb.onEndTurn);
 
-  legendEl.innerHTML = `
-    <span class="leg-item"><i class="dot friendly"></i> Ordun</span>
-    <span class="leg-item"><i class="dot enemy"></i> Düşman</span>
-    <span class="leg-item">🏰 Şehir</span>
-    <span class="leg-item">⚓ Tersane</span>
-    <span class="leg-item">🏭 Topçu Tesisi</span>
-    <span class="leg-sep">|</span>
-    <span class="leg-hint">${ui.barrageUnitId ? '💥 AĞIR BOMBARDIMAN HEDEFİ SEÇİN (Esc: İptal)' : 'Boş arazide Topçu Tesisi kurabilirsiniz • Space: Tur'}</span>
-  `;
+  if (ui.barrageUnitId) {
+    legendEl.classList.remove('hidden');
+    legendEl.innerHTML = `<span class="leg-hint leg-mode-alert">💥 AĞIR BOMBARDIMAN HEDEFİ SEÇİN · İptal için Esc</span>`;
+  } else if (ui.choosingMarch) {
+    legendEl.classList.remove('hidden');
+    legendEl.innerHTML = `<span class="leg-hint leg-mode-info">🧭 OTOMATİK YÜRÜYÜŞ HEDEFİ SEÇİN · Haritada bir kareye tıkla (Esc: İptal)</span>`;
+  } else {
+    legendEl.classList.add('hidden');
+    legendEl.innerHTML = '';
+  }
 
   renderTileInspector(inspectorEl, state, ui.hoveredHex);
 
@@ -315,8 +330,8 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
 
   logEl.classList.toggle('collapsed', ui.logCollapsed);
   logEl.innerHTML = `
-    <div class="log-header">
-      <span class="subhead" style="margin:0">📜 Harekat Günlüğü</span>
+    <div id="log-header-bar" class="log-header" title="Harekat günlüğünü aç/kapat">
+      <span class="subhead" style="margin:0">📜 Günlük <span class="log-count">${state.logs.length}</span></span>
       <button id="btn-toggle-log" class="icon-btn">${ui.logCollapsed ? '▲' : '▼'}</button>
     </div>
     ${
@@ -333,7 +348,186 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
         </ul>`
     }
   `;
-  document.getElementById('btn-toggle-log')?.addEventListener('click', cb.onToggleLog);
+  document.getElementById('log-header-bar')?.addEventListener('click', cb.onToggleLog);
+
+  renderNextActionDock(state, ui, canUnlockAny, cb);
+  renderOnboardingCard(state, ui, canUnlockAny, cb);
+}
+
+function getIdlePlayerUnits(state: GameState) {
+  return Object.values(state.units).filter(
+    (u) =>
+      u.nationId === state.playerNationId &&
+      u.mpLeft >= 1 &&
+      !u.hasAttacked &&
+      u.routedTurns === 0 &&
+      !u.upgradingTo &&
+      !u.autoMarchTarget
+  );
+}
+
+function renderNextActionDock(
+  state: GameState,
+  ui: UIViewState,
+  canUnlockAny: boolean,
+  cb: HUDCallbacks
+): void {
+  const dock = document.getElementById('next-action-dock');
+  if (!dock) return;
+
+  if (state.winnerNationId || state.activeEvent || state.activeNationId !== state.playerNationId) {
+    dock.classList.add('hidden');
+    return;
+  }
+
+  const idleUnits = getIdlePlayerUnits(state);
+  let kind: 'crisis' | 'offer' | 'tech' | 'unit' | 'end' = 'end';
+  let icon = '▶';
+  let title = 'TURU BİTİR';
+  let sub = 'Tüm işler hazır · Space';
+
+  if (state.pendingCrisis) {
+    kind = 'crisis';
+    icon = '⚠';
+    title = 'Kriz Bekliyor';
+    sub = 'Divan kararını ver';
+  } else if (state.pendingOffer) {
+    kind = 'offer';
+    icon = '✉';
+    title = 'Diplomatik Teklif';
+    sub = 'Yanıtlamak için tıkla';
+  } else if (canUnlockAny) {
+    kind = 'tech';
+    icon = '📘';
+    title = 'Araştırma Seç';
+    sub = 'Boşta bilim puanı var';
+  } else if (idleUnits.length > 0) {
+    kind = 'unit';
+    icon = '⚔';
+    title = `Ordu Bekliyor (${idleUnits.length})`;
+    sub = 'Sıradaki birliğe git';
+  }
+
+  dock.classList.remove('hidden');
+  dock.innerHTML = `
+    <button id="btn-smart-next" class="smart-next-btn kind-${kind}" title="${sub}">
+      <span class="sn-icon">${icon}</span>
+      <span class="sn-text">
+        <strong>${title}</strong>
+        <small>${sub}</small>
+      </span>
+    </button>
+  `;
+
+  document.getElementById('btn-smart-next')?.addEventListener('click', () => {
+    if (kind === 'crisis') {
+      cb.onCouncil();
+    } else if (kind === 'offer') {
+      cb.onToggleDiplomacyModal();
+    } else if (kind === 'tech') {
+      cb.onToggleTechModal();
+    } else if (kind === 'unit' && idleUnits.length > 0) {
+      const idx = ui.selectedUnitId ? idleUnits.findIndex((u) => u.id === ui.selectedUnitId) : -1;
+      const next = idleUnits[(idx + 1) % idleUnits.length];
+      cb.onFocusUnit(next.id);
+    } else {
+      cb.onEndTurn();
+    }
+  });
+}
+
+function renderOnboardingCard(
+  state: GameState,
+  ui: UIViewState,
+  canUnlockAny: boolean,
+  cb: HUDCallbacks
+): void {
+  const card = document.getElementById('onboarding-card');
+  if (!card) return;
+
+  const player = state.nations[state.playerNationId];
+  const techDone = Boolean(player.activeResearch) || !canUnlockAny;
+  const turnDone = state.turn >= 2;
+  const allDone = ui.onboarding.cityVisited && ui.onboarding.unitMoved && techDone && turnDone;
+
+  if (ui.onboarding.dismissed || allDone || state.turn > 4 || state.winnerNationId) {
+    card.classList.add('hidden');
+    return;
+  }
+
+  const steps = [
+    {
+      id: 'city',
+      done: ui.onboarding.cityVisited,
+      label: 'Bir şehrine tıkla',
+      hint: 'Asker bas & bina kur',
+    },
+    {
+      id: 'unit',
+      done: ui.onboarding.unitMoved,
+      label: 'Bir ordunu hareket ettir',
+      hint: 'Birliğe tıkla → yeşil kareye tıkla',
+    },
+    {
+      id: 'tech',
+      done: techDone,
+      label: 'Bir teknoloji seç',
+      hint: 'Üstteki Teknoloji ekranından',
+    },
+    {
+      id: 'turn',
+      done: turnDone,
+      label: 'İlk turunu bitir',
+      hint: 'Turu Bitir butonuna bas',
+    },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+
+  card.classList.remove('hidden');
+  card.innerHTML = `
+    <div class="ob-head">
+      <div>
+        <strong>🧭 İlk Sefer Rehberi</strong>
+        <span class="ob-progress">${doneCount}/4</span>
+      </div>
+      <button id="btn-ob-dismiss" class="icon-btn mini" title="Rehberi kapat">✕</button>
+    </div>
+    <div class="ob-list">
+      ${steps
+        .map(
+          (s) => `
+        <button class="ob-step ${s.done ? 'done' : ''}" data-ob-step="${s.id}" ${s.done ? 'disabled' : ''}>
+          <span class="ob-check">${s.done ? '✓' : '○'}</span>
+          <span class="ob-body">
+            <strong>${s.label}</strong>
+            <small>${s.hint}</small>
+          </span>
+        </button>
+      `
+        )
+        .join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-ob-dismiss')?.addEventListener('click', cb.onDismissOnboarding);
+  card.querySelectorAll<HTMLButtonElement>('button[data-ob-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const step = btn.dataset.obStep;
+      if (step === 'city') {
+        const cap =
+          Object.values(state.cities).find((c) => c.nationId === state.playerNationId && c.isCapital) ??
+          Object.values(state.cities).find((c) => c.nationId === state.playerNationId);
+        if (cap) cb.onFocusCity(cap.id);
+      } else if (step === 'unit') {
+        const idle = getIdlePlayerUnits(state)[0] ?? Object.values(state.units).find((u) => u.nationId === state.playerNationId);
+        if (idle) cb.onFocusUnit(idle.id);
+      } else if (step === 'tech') {
+        cb.onToggleTechModal();
+      } else if (step === 'turn') {
+        cb.onEndTurn();
+      }
+    });
+  });
 }
 
 function renderTileInspector(el: HTMLElement, state: GameState, hovered: HexCoord | null): void {
@@ -563,27 +757,35 @@ function renderUnitPanel(
     </div>
 
     <span id="army-badge"></span>
-    ${isMine?`<div class="auto-march">
+
+    <div class="stat-grid-4">
+      <div class="mini-stat" title="Saldırı gücü"><span>⚔ Saldırı</span><strong>${effAtk}${atkDelta > 0 ? ` <small class="stat-boost">+${atkDelta}</small>` : ''}</strong></div>
+      <div class="mini-stat" title="Savunma gücü"><span>🛡 Savunma</span><strong>${effDef}${defDelta > 0 ? ` <small class="stat-boost">+${defDelta}</small>` : ''}</strong></div>
+      <div class="mini-stat" title="${u.homeMp ? 'İç hat bonusu (+1 hareket) aktif' : 'Kalan / Maksimum hareket puanı'}"><span>🥾 Hareket</span><strong>${u.mpLeft.toFixed(1)}/${u.maxMp + Number(!!u.homeMp)}</strong></div>
+      <div class="mini-stat supply-${u.supplyStatus}" title="İkmal durumu: ${{ green: 'Tam ikmal', yellow: 'Kısıtlı ikmal', red: 'İkmal kesik!' }[u.supplyStatus]}"><span>📦 İkmal</span><strong>${u.supplyStock}/3</strong></div>
+    </div>
+
+    ${
+      isMine && u.routedTurns === 0 && !u.upgradingTo && def.unitClass !== 'naval'
+        ? `
+      <div class="subhead">Formasyon</div>
+      <div class="stance-grid">
+        <button data-stance="line" class="btn small ${u.stance === 'line' ? 'active' : ''}" title="Dengeli ateş ve savunma">Hat</button>
+        ${
+          def.canSquare
+            ? `<button data-stance="square" class="btn small ${u.stance === 'square' ? 'active' : ''}" title="Süvariye güçlü savunma (%44 hasar azaltma), topçudan +%35 hasar">Kare</button>`
+            : ''
+        }
+        <button data-stance="march" class="btn small ${u.stance === 'march' ? 'active' : ''}" title="+1 Hareket, düşük savunma">Yürüyüş</button>
+      </div>
+    `
+        : ''
+    }
+
+    ${isMine?`<div class="auto-march" style="margin-top:8px">
       ${marchStatus?`<strong>⚑ ${marchStatus}</strong><button id="cancel-march" class="btn small full-btn">✕ Yürüyüşü İptal Et</button>`:
-        `<button id="send-march" class="btn small full-btn" aria-pressed="${choosingMarch}">${choosingMarch?'Haritada hedef seç · Vazgeç':'🧭 Hedefe Gönder'}</button>`}
+        `<button id="send-march" class="btn small full-btn" aria-pressed="${choosingMarch}">${choosingMarch?'Haritada hedef seç · Vazgeç':'🧭 Otomatik Hedefe Gönder'}</button>`}
     </div>`:''}
-    <div class="meter-label">Hareket · ${u.mpLeft}/${u.maxMp+Number(!!u.homeMp)}${u.homeMp?" · İç hat +1":""}</div><progress max="${u.maxMp+Number(!!u.homeMp)}" value="${u.mpLeft}"></progress>
-    <div class="meter-label">İkmal · ${{green:'Tam',yellow:'Kısıtlı',red:'Kesik'}[u.supplyStatus]}</div><progress class="${u.supplyStatus}" max="3" value="${u.supplyStock}"></progress>
-    <div class="meter-group">
-      <div class="meter-label"><span>Tecrübe (${rank.label})</span><strong>${nextRank ? `${u.xp}/${nextRank.minXp} → ${nextRank.label}` : 'MAX MUHAFIZ'}</strong></div>
-      <div class="meter-track" style="height:5px"><div class="meter-fill xp" style="width:${xpProgPct}%"></div></div>
-    </div>
-
-    <div class="stat-grid-3">
-      <div class="mini-stat"><span>Saldırı</span><strong>${effAtk}${atkDelta > 0 ? ` <small class="stat-boost">(+${atkDelta})</small>` : ''}</strong></div>
-      <div class="mini-stat"><span>Savunma</span><strong>${effDef}${defDelta > 0 ? ` <small class="stat-boost">(+${defDelta})</small>` : ''}</strong></div>
-      <div class="mini-stat"><span>Hareket</span><strong>${u.mpLeft.toFixed(1)}/${u.maxMp+Number(!!u.homeMp)}${u.homeMp?" · İç hat +1":""}${assignedGen?.mpBonus ? ` <small class="stat-boost">(+${assignedGen.mpBonus})</small>` : ''}</strong></div>
-    </div>
-
-    <div class="kv">
-      <span>İkmal Stoku:</span>
-      <span class="pip-row">${pips} <strong>${u.supplyStock}/3</strong></span>
-    </div>
 
     ${
       isMine && def.specialAbility === 'heavy_bombardment' && u.routedTurns === 0 && !u.upgradingTo
@@ -602,53 +804,6 @@ function renderUnitPanel(
     }
 
     ${
-      isMine && upgradeInfo && upgradeTargetDef
-        ? `
-      <div class="upgrade-unit-card">
-        <div class="card-btn-top">
-          <strong>⬆ Modernizasyon → ${upgradeTargetDef.name}</strong>
-          <span>${upgradeInfo.goldCost}A • ${upgradeInfo.industryCost}S</span>
-        </div>
-        <div class="upgrade-diff-row">
-          <span>HP ${def.maxHp}→<b>${upgradeTargetDef.maxHp}</b></span>
-          <span>⚔ ${def.attack}→<b>${upgradeTargetDef.attack}</b></span>
-          <span>🛡 ${def.defense}→<b>${upgradeTargetDef.defense}</b></span>
-        </div>
-        <button id="btn-unit-upgrade" class="btn small full-btn ${upgradeInfo.canUpgrade ? 'primary' : ''}" ${upgradeInfo.canUpgrade ? '' : 'disabled'}>
-          ${upgradeInfo.canUpgrade ? '⬆ Modernize Et (1 Tur • XP/General Korunur)' : `🔒 ${upgradeInfo.reason}`}
-        </button>
-      </div>
-    `
-        : ''
-    }
-
-    ${isMine?'<div class="action-row"><button id="command-army">⚔ Ordu yönetimi</button><button id="unit-reserve">Yedeğe al</button><button class="btn-danger" id="unit-dismiss">Terhis</button></div>':''}
-    ${renderUnitGeneralSection(state, u.id, isMine)}
-
-    ${
-      !isMine
-        ? `<div class="enemy-hint">Düşman birliği. Saldırmak için önce kendi <strong>Mavi</strong> birliğine tıkla, sonra kırmızı halkalı hedefi seç.</div>`
-        : ''
-    }
-
-    ${
-      isMine && u.routedTurns === 0 && !u.upgradingTo && def.unitClass !== 'naval'
-        ? `
-      <div class="subhead">Formasyon / Duruş</div>
-      <div class="stance-grid">
-        <button data-stance="line" class="btn small ${u.stance === 'line' ? 'active' : ''}" title="Dengeli ateş ve savunma">Hat</button>
-        ${
-          def.canSquare
-            ? `<button data-stance="square" class="btn small ${u.stance === 'square' ? 'active' : ''}" title="Süvariye güçlü savunma (%44 hasar azaltma), topçudan +%35 hasar">Kare</button>`
-            : ''
-        }
-        <button data-stance="march" class="btn small ${u.stance === 'march' ? 'active' : ''}" title="+1 Hareket, düşük savunma">Yürüyüş</button>
-      </div>
-    `
-        : ''
-    }
-
-    ${
       cityUnder
         ? `<button id="btn-switch-city" class="btn small full-btn" style="margin-top:8px">🏰 Altındaki Şehri Yönet (${cityUnder.name})</button>`
         : ''
@@ -657,6 +812,56 @@ function renderUnitPanel(
       facUnder
         ? `<button id="btn-switch-fac" class="btn small full-btn" style="margin-top:6px">🏭 Topçu Tesisini Yönet (${facUnder.name})</button>`
         : ''
+    }
+
+    ${renderUnitGeneralSection(state, u.id, isMine)}
+
+    ${
+      !isMine
+        ? `<div class="enemy-hint">Düşman birliği. Saldırmak için önce kendi <strong>Mavi</strong> birliğine tıkla, sonra kırmızı halkalı hedefi seç.</div>`
+        : `
+      <details class="unit-collapsible" ${upgradeInfo?.canUpgrade ? 'open' : ''}>
+        <summary>
+          <span>⚙ İleri Komutlar & Modernizasyon</span>
+          ${upgradeInfo?.canUpgrade ? '<span class="mini-ready-pill">⬆ Hazır</span>' : ''}
+        </summary>
+        <div class="unit-collapsible-body">
+          <div class="meter-group" style="margin-top:2px">
+            <div class="meter-label"><span>Tecrübe (${rank.label})</span><strong>${nextRank ? `${u.xp}/${nextRank.minXp} → ${nextRank.label}` : 'MAX MUHAFIZ'}</strong></div>
+            <div class="meter-track" style="height:5px"><div class="meter-fill xp" style="width:${xpProgPct}%"></div></div>
+          </div>
+          <div class="kv" style="margin-top:4px">
+            <span>İkmal Durumu:</span>
+            <span class="pip-row">${pips} <strong>${{ green: 'Tam', yellow: 'Kısıtlı', red: 'Kesik' }[u.supplyStatus]}</strong></span>
+          </div>
+          ${
+            upgradeInfo && upgradeTargetDef
+              ? `
+            <div class="upgrade-unit-card">
+              <div class="card-btn-top">
+                <strong>⬆ Modernizasyon → ${upgradeTargetDef.name}</strong>
+                <span>${upgradeInfo.goldCost}A • ${upgradeInfo.industryCost}S</span>
+              </div>
+              <div class="upgrade-diff-row">
+                <span>HP ${def.maxHp}→<b>${upgradeTargetDef.maxHp}</b></span>
+                <span>⚔ ${def.attack}→<b>${upgradeTargetDef.attack}</b></span>
+                <span>🛡 ${def.defense}→<b>${upgradeTargetDef.defense}</b></span>
+              </div>
+              <button id="btn-unit-upgrade" class="btn small full-btn ${upgradeInfo.canUpgrade ? 'primary' : ''}" ${upgradeInfo.canUpgrade ? '' : 'disabled'}>
+                ${upgradeInfo.canUpgrade ? '⬆ Modernize Et (1 Tur • XP/General Korunur)' : `🔒 ${upgradeInfo.reason}`}
+              </button>
+            </div>
+          `
+              : ''
+          }
+          <div class="action-row" style="margin-top:8px">
+            <button id="command-army">⚔ Ordu Yönetimi</button>
+            <button id="unit-reserve">Yedeğe Al</button>
+            <button class="btn-danger" id="unit-dismiss">Terhis</button>
+          </div>
+        </div>
+      </details>
+    `
     }
 
     ${
@@ -810,9 +1015,19 @@ function renderUnitGeneralSection(state: GameState, unitId: string, isMine: bool
   const pool = getNationGenerals(u.nationId,state);
   if (pool.length === 0) return '';
 
+  const readyGenCount = pool.filter((g) => {
+    const rt = nation.generalStates?.[g.id];
+    const cdLeft = Math.max(0, (rt?.availableTurn ?? 0) - state.turn, (rt?.unassignedTurn ?? -2) + 2 - state.turn);
+    return !busyGenIds.has(g.id) && !rt?.fallen && cdLeft === 0;
+  }).length;
+
   return `
-    <div class="subhead">🎖 Komutan / General Ata (${unitDef.name})</div>
-    <div class="general-pick-list">
+    <details class="unit-collapsible">
+      <summary>
+        <span>🎖 Komutan / General Ata</span>
+        <span class="mini-count-pill">${readyGenCount} hazır</span>
+      </summary>
+      <div class="general-pick-list" style="margin-top:6px">
       ${pool
         .map((g) => {
           const isBusy = busyGenIds.has(g.id);
@@ -850,6 +1065,7 @@ function renderUnitGeneralSection(state: GameState, unitId: string, isMine: bool
         })
         .join('')}
     </div>
+    </details>
   `;
 }
 
