@@ -9,7 +9,7 @@ import {
   getCityUpgradeCost,
   isPortBlockaded,
 } from '../core/systems/economy.js';
-import { calculateCityFoodOutput, activeUnitFood } from '../core/systems/food.js';
+import { calculateCityFoodOutput, activeUnitFood, computeNationFoodReport } from '../core/systems/food.js';
 import {
   canQueueNavalAtCity,
   canRecruitLandUnitAtCity,
@@ -17,17 +17,17 @@ import {
   getEffectiveUnitCost,
   getEliteCapacityStatus,
 } from '../core/systems/production.js';
-import { buildingLevel, buildingProject, buildingYield, cityDefense, cityDefensePercent } from '../core/systems/buildingLevels.js';
-import { facilityCity, facilitySlots, infrastructure } from '../core/systems/citySlots.js';
-import { hasAnyTech } from '../core/systems/tech.js';
+import { buildingLevel, buildingProject, buildingYield, cityDefensePercent } from '../core/systems/buildingLevels.js';
+import { facilitySlots, infrastructure } from '../core/systems/citySlots.js';
+import { computeResearchRate } from '../core/systems/tech.js';
 import { BuildingId, CitySpecializationId, GameState, TaxLevel } from '../core/types.js';
 import { NATIONS } from '../data/nations.js';
 import { UNIT_TYPES } from '../data/units.js';
 import { BUILDINGS, TAX_POLICIES } from '../data/buildings.js';
-import { TECHNOLOGIES } from '../data/technologies.js';
-import { CITY_SPECIALIZATIONS, COMBAT_V4, ECONOMY_V4, SHIPYARD_TIERS } from '../data/balanceV4.js';
+import { CITY_SPECIALIZATIONS, COMBAT_V4, SHIPYARD_TIERS } from '../data/balanceV4.js';
 import { getUnitAt } from '../core/hex/pathfinding.js';
-import { art, heading, meter, repaint, signed } from './divan.js';
+import { repaint } from './divan.js';
+import { D2_MOTIF, d2Icon, ensureDivanSprite } from './divanSprite.js';
 
 export type CityTab = 'manage' | 'build' | 'recruit' | 'shipyard';
 
@@ -49,45 +49,134 @@ export interface CityPanelCallbacks {
   onCycleCity: (dir: -1 | 1) => void;
 }
 
-const ROMAN_TIER: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const LINE_HTML = `<div class="d2-line">${D2_MOTIF}</div>`;
 
+type SpriteSheet = 'places' | 'men' | 'ships' | 'new' | 'gold' | 'icons';
+const SHEET_GRID: Record<SpriteSheet, [number, number]> = {
+  places: [2, 2],
+  men: [4, 2],
+  ships: [2, 4],
+  new: [4, 4],
+  gold: [2, 2],
+  icons: [4, 4],
+};
+
+function d2Art(sheet: SpriteSheet, index: number, cl = ''): string {
+  const [cols, rows] = SHEET_GRID[sheet];
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  const bx = cols > 1 ? (col * 100) / (cols - 1) : 0;
+  const by = rows > 1 ? (row * 100) / (rows - 1) : 0;
+  return `<span class="d2-pic ${sheet} ${cl}" style="background-size:${100 * cols}% ${100 * rows}%;background-position:${bx}% ${by}%" aria-hidden="true"></span>`;
+}
+
+const d2Tiny = (id: number, cl = '') => d2Art('icons', id, cl);
+const fmt = (n: number) => Math.round(n).toLocaleString('tr-TR');
+const fmtDec = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+const gain = (n: number, pct = false) =>
+  `<span class="${n < 0 ? 'red' : 'mint'}">${n < 0 ? '−' : '+'}${pct ? '%' : ''}${fmtDec(Math.abs(n))}</span>`;
+const infoRow = (ic: string, label: string, val: string) =>
+  `<div class="d2-infoRow"><span>${ic ? d2Icon(ic, 16) : ''}${label}</span><strong>${val}</strong></div>`;
+
+// Local UI state for City Divan II
+let buildSubTab: 'built' | 'new' | 'infra' = 'built';
 let buildFilter = 'Tümü';
 let recruitFilter = 'Tümü';
-let selectedBuilding = '';
+let selectedBuilding: BuildingId | '' = '';
 let selectedUnit = 'line_infantry';
 let selectedShip = 'corvette';
 
-function getBuildingCategory(id: BuildingId): 'Ekonomi' | 'Tarım' | 'Askerî' | 'Bilim' {
+const BUILDING_SPRITE: Record<BuildingId, { sheet: SpriteSheet; pic: number; goldPic?: number }> = {
+  market: { sheet: 'places', pic: 0, goldPic: 0 },
+  barracks: { sheet: 'places', pic: 1, goldPic: 1 },
+  star_fort: { sheet: 'places', pic: 3, goldPic: 3 },
+  cavalry_academy: { sheet: 'new', pic: 0 },
+  foundry: { sheet: 'new', pic: 1 },
+  academy: { sheet: 'new', pic: 2 },
+  war_academy: { sheet: 'new', pic: 3 },
+  hospital: { sheet: 'new', pic: 4 },
+  factory: { sheet: 'new', pic: 5 },
+  bank: { sheet: 'new', pic: 6 },
+  university: { sheet: 'new', pic: 7 },
+  farm: { sheet: 'new', pic: 8 },
+  advanced_farm: { sheet: 'new', pic: 9 },
+  irrigation: { sheet: 'new', pic: 10 },
+  food_processing: { sheet: 'new', pic: 11 },
+  logistics_center: { sheet: 'new', pic: 12 },
+  rail_station: { sheet: 'new', pic: 13 },
+  granary: { sheet: 'new', pic: 14 },
+  central_warehouse: { sheet: 'new', pic: 15 },
+};
+
+const SPEC_ICON: Record<CitySpecializationId, number> = {
+  trade_hub: 6,
+  industry_hub: 7,
+  military_hub: 8,
+  science_hub: 9,
+  fortress_city: 10,
+  naval_base: 11,
+  agriculture_hub: 12,
+};
+
+function getBuildingCategory(id: BuildingId): 'Ekonomi' | 'Tarım' | 'Askerî' | 'Bilim' | 'Altyapı' {
+  if (infrastructure.includes(id)) return 'Altyapı';
   if (BUILDINGS[id]?.isAgricultural) return 'Tarım';
-  if (['academy', 'university'].includes(id)) return 'Bilim';
-  if (['barracks', 'cavalry_academy', 'war_academy', 'logistics_center', 'hospital', 'star_fort'].includes(id)) {
-    return 'Askerî';
-  }
+  if (['academy', 'university', 'war_academy'].includes(id)) return 'Bilim';
+  if (['barracks', 'cavalry_academy', 'hospital', 'star_fort'].includes(id)) return 'Askerî';
   return 'Ekonomi';
 }
 
 function getBuildingShortEffect(id: BuildingId, level = 1): string {
-  const y = buildingYield(id, level);
+  const y = buildingYield(id, Math.max(1, level));
   const parts: string[] = [];
-  if (y.gold > 0) parts.push(`+${y.gold} Altın`);
-  if (y.food > 0) parts.push(`+${y.food} Erzak`);
-  if (y.foodPercent > 0) parts.push(`+%${y.foodPercent} Erzak`);
-  if (y.storage > 0) parts.push(`+${y.storage} Depo`);
-  if (y.industry > 0) parts.push(`+${y.industry} Sanayi`);
-  if (y.science > 0) parts.push(`+${y.science} Bilim`);
-  if (y.manpower > 0) parts.push(`+${y.manpower} İş gücü`);
-  if (id === 'rail_station') parts.push('+2 hex ikmal');
-  if (id === 'logistics_center') parts.push('+1 hex ikmal');
+  if (y.gold > 0) parts.push(`+${y.gold} altın`);
+  if (y.food > 0) parts.push(`+${y.food} erzak`);
+  if (y.foodPercent > 0) parts.push(`+%${y.foodPercent} erzak`);
+  if (y.storage > 0) parts.push(`+${y.storage} depo`);
+  if (y.industry > 0) parts.push(`+${y.industry} sanayi`);
+  if (y.science > 0) parts.push(`+${y.science} bilim`);
+  if (y.manpower > 0) parts.push(`+${y.manpower} iş gücü`);
+  if (id === 'rail_station') parts.push('+2 ikmal');
+  if (id === 'logistics_center') parts.push('+1 ikmal');
   return parts.length > 0 ? parts.join(' · ') : BUILDINGS[id]?.description ?? '';
 }
 
-function getUnitPic(id: string): string {
-  if (/militia/.test(id)) return 'militia';
-  if (/guard/.test(id)) return 'guard';
-  if (/heavy|cuirass/.test(id)) return 'heavy';
-  if (UNIT_TYPES[id]?.unitClass === 'cavalry') return 'light';
-  if (/skirm|sharp|marks|jaeger/.test(id)) return 'skirmisher';
-  return 'soldier';
+function getUnitSpriteIndex(id: string): number {
+  const def = UNIT_TYPES[id];
+  if (/militia/.test(id)) return 0;
+  if (def?.unitClass === 'depot') return 3;
+  if (def?.unitClass === 'skirmisher') return 2;
+  if (def?.unitClass === 'cavalry') {
+    if (/lancer|imperial|guard_cavalry|elite_cavalry/.test(id) || def.isElite) return 7;
+    if (/heavy|armored|cuirass/.test(id)) return 5;
+    return 4;
+  }
+  if (def?.isElite || /guard|hassa/.test(id)) return 6;
+  return 1;
+}
+
+function getUnitCategory(id: string): 'Piyade' | 'Avcı' | 'Süvari' | 'İkmal' | 'Elit' {
+  const def = UNIT_TYPES[id];
+  if (def?.isElite) return 'Elit';
+  if (def?.unitClass === 'depot') return 'İkmal';
+  if (def?.unitClass === 'cavalry') return 'Süvari';
+  if (def?.unitClass === 'skirmisher') return 'Avcı';
+  return 'Piyade';
+}
+
+function getShipSpriteIndex(id: string): number {
+  const map: Record<string, number> = {
+    corvette: 0,
+    ship_of_the_line: 1,
+    frigate: 2,
+    grand_ship_of_line: 3,
+    steam_frigate: 4,
+    steam_battleship: 5,
+    armored_cruiser: 6,
+    ironclad: 7,
+  };
+  return map[id] ?? 0;
 }
 
 export function renderModernCityPanel(
@@ -97,778 +186,666 @@ export function renderModernCityPanel(
   activeTab: CityTab,
   cb: CityPanelCallbacks
 ): void {
+  ensureDivanSprite();
   const city = state.cities[cityId];
   if (!city) {
+    panel.classList.remove('d2-city-overlay');
     panel.classList.add('hidden');
     return;
   }
 
-  const effectiveTab: CityTab = !city.isPort && activeTab === 'shipyard' ? 'manage' : activeTab;
   const nation = NATIONS[city.nationId];
   const isMine = city.nationId === state.playerNationId;
-  const myCityCount = Object.values(state.cities).filter((c) => c.nationId === state.playerNationId).length;
-  const unitOnCity = getUnitAt(state, city.coord);
-  const out = calculateCityOutput(city, state);
-  const foodOut = Math.round(calculateCityFoodOutput(state, city) * 10) / 10;
-  const blockaded = isPortBlockaded(state, city);
-
-  const satColor = city.satisfaction >= 60 ? '#86efac' : city.satisfaction >= 30 ? '#fde047' : '#fca5a5';
-  const satSign = out.satisfactionDelta >= 0 ? '+' : '';
-  const supplyRange =
-    (city.occupationTurns === 0 ? 5 : city.isPort ? 4 : 3) +
-    (city.buildings.includes('rail_station') ? 2 : 0) +
-    (city.buildings.includes('logistics_center') ? 1 : 0) +
-    (hasAnyTech(state, city.nationId, ['log_supply_convoys', 'supply_convoys']) ? 1 : 0) +
-    (hasAnyTech(state, city.nationId, ['log_railroads', 'early_railroads']) ? 1 : 0) +
-    (hasAnyTech(state, city.nationId, ['log_modern_logistics']) ? 1 : 0) +
-    (hasAnyTech(state, city.nationId, ['au_danube_logistics']) ? 1 : 0);
-
-  const upgCost = getCityUpgradeCost(city);
+  const unitHere = getUnitAt(state, city.coord);
   const fortMax = computeCityFortMaxHp(state, city);
   const fortHp = city.fortHp ?? fortMax;
   const defPct = cityDefensePercent(city, fortMax > 0 && fortHp > 0);
-  const nav = isMine && myCityCount > 1;
-  const tabs: string[][] = [
-    ['manage', 'Yönetim', 'building'],
-    ['build', 'Binalar', 'bricks'],
-    ['recruit', 'Asker Üret', 'swords'],
-  ];
-  if (city.isPort) tabs.push(['shipyard', 'Tersane', 'ship']);
+  const pop = city.population ?? 0;
 
-  const usedSlotCount = countCityRegularBuildings(city, state, true);
-  const facCount = facilitySlots(city, state);
-  const growth = computeCityPopulationGrowthRate(state, city);
-  const maxPop = city.maxPopulation ?? 100000;
-  const curPop = city.population ?? 40000;
-  const lvlTitle = CITY_LEVELS_V5[city.level as keyof typeof CITY_LEVELS_V5]?.title ?? 'Şehir';
-
-  const slotBoxes = Array.from({ length: Math.max(city.maxSlots, usedSlotCount) }, (_, i) =>
-    `<span class="cv-slot-box ${i < usedSlotCount ? 'filled' : ''}">${i < usedSlotCount ? '■' : '□'}</span>`
-  ).join('');
-
-  panel.classList.remove('hidden');
-  panel.innerHTML = `<div class="divan city-d cv-root">
-    ${heading('Şehir Divanı', 'c', effectiveTab, isMine ? tabs : [])}
-
-    <div class="cv-header" style="--art:url(${art(city.isPort ? 'port' : 'town')})">
-      <div class="cv-head-left">
-        <div class="cv-title-row">
-          ${nav ? '<button id="city-prev" class="cv-nav-btn" aria-label="Önceki şehir">‹</button>' : ''}
-          <h1 class="cv-city-name">${city.name}</h1>
-          ${nav ? '<button id="city-next" class="cv-nav-btn" aria-label="Sonraki şehir">›</button>' : ''}
-          <span class="cv-pill gold">Sv.${city.level} · ${lvlTitle}</span>
-          ${city.isCapital ? '<span class="cv-pill gold">★ Başkent</span>' : ''}
-          ${city.isPort ? `<span class="cv-pill info">⚓ Liman (Tersane Sv.${city.shipyardLevel ?? 0})</span>` : ''}
-          ${city.specialization ? `<span class="cv-pill good">${CITY_SPECIALIZATIONS[city.specialization].icon} ${CITY_SPECIALIZATIONS[city.specialization].name}</span>` : ''}
-          ${blockaded ? '<span class="cv-pill bad">⛔ Abluka (-%40 Altın)</span>' : ''}
-        </div>
-        <div class="cv-sub-row">
-          <span>${nation.name}</span>
-          <span>🛡 Şehir Savunması <b>+%${defPct}</b></span>
-          <span>📦 İkmal Menzili <b>${supplyRange} kare</b></span>
-          <span>👥 Nüfus <b>${curPop.toLocaleString('tr-TR')}</b> / ${maxPop.toLocaleString('tr-TR')} (<b class="${growth >= 0 ? 'good' : 'bad'}">${growth >= 0 ? '+' : ''}%${(growth * 100).toFixed(1)}/tur</b>)</span>
-          ${unitOnCity ? `<button id="btn-switch-unit" class="cv-inline-btn">🎖 Garnizon: ${UNIT_TYPES[unitOnCity.typeId].name}</button>` : ''}
-        </div>
-      </div>
-      <div class="cv-head-right">
-        <div class="cv-slot-summary">
-          <div class="cv-slot-label">Genel Alan: <b>${usedSlotCount} / ${city.maxSlots}</b> ${slotBoxes}${city.isCapital&&city.level<6?' · Başkent +1':''}</div>
-          ${(city.shipyardLevel ?? 0) > 0 || city.shipyardConstruction ? '<div class="cv-slot-note">⚓ Tersane 1 alan kullanıyor</div>' : ''}
-          ${facCount > 0 ? `<div class="cv-slot-note">💣 ${facCount} Topçu Tesisi ${facCount} alan kullanıyor</div>` : ''}
-          <div class="cv-infra-row">
-            ${(['rail_station', 'granary', 'logistics_center'] as const)
-              .map((k, i) => {
-                const has = city.buildings.some((b) => b === k || (i === 1 && b === 'central_warehouse'));
-                const lbl = ['Demiryolu', 'Ambar', 'Lojistik'][i];
-                return `<span class="cv-infra-tag ${has ? 'on' : ''}">${has ? '✓' : '○'} ${lbl}</span>`;
-              })
-              .join('')}
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="cv-kpi-bar">
-      <div class="cv-kpi"><span>💰 Altın</span><b class="good">${signed(out.gold)}</b><small>Bakım -${out.buildingUpkeep}</small></div>
-      <div class="cv-kpi"><span>🌾 Erzak</span><b class="good">+${foodOut}</b><small>Şehir üretimi</small></div>
-      <div class="cv-kpi"><span>👥 İş Gücü</span><b>${signed(out.manpower)}</b><small>Tur başı</small></div>
-      <div class="cv-kpi"><span>⚙ Sanayi</span><b>${signed(out.industry)}</b><small>Tur başı</small></div>
-      <div class="cv-kpi"><span>📚 Bilim</span><b class="info">${signed(out.science)}</b><small>${out.science === 0 ? 'Akademi kur' : 'Tur başı'}</small></div>
-      <div class="cv-kpi wide">
-        <div class="cv-kpi-top">
-          <span>${out.riotRisk ? '🔥 İsyan Riski' : '😊 Memnuniyet'}</span>
-          <b style="color:${satColor}">%${city.satisfaction} (${satSign}${out.satisfactionDelta}/t)</b>
-        </div>
-        ${meter(city.satisfaction)}
-      </div>
-    </div>
-
-    ${
-      !isMine
-        ? '<div class="frame cv-enemy-box"><h3>Düşman / Yabancı Şehir</h3><p>Bu şehri yönetebilmek için savaşta birliklerinle ele geçirmen gerekir.</p></div>'
-        : effectiveTab === 'manage'
-          ? renderManageTab(state, cityId, upgCost, fortHp, fortMax)
-          : effectiveTab === 'build'
-            ? renderBuildTab(state, cityId)
-            : effectiveTab === 'recruit'
-              ? renderRecruitTab(state, cityId)
-              : renderShipyardTab(state, cityId, blockaded)
-    }
-  </div>`;
-
-  panel.querySelector('#c-close')?.addEventListener('click', cb.onCloseCity);
-  panel.querySelectorAll<HTMLButtonElement>('[data-bfilter],[data-rfilter],[data-card],[data-army],[data-ship]').forEach((btn) => {
-    btn.onclick = () => {
-      const d = btn.dataset;
-      if (d.bfilter) {
-        buildFilter = d.bfilter;
-        selectedBuilding = '';
-      }
-      if (d.rfilter) {
-        recruitFilter = d.rfilter;
-      }
-      if (d.card) selectedBuilding = d.card;
-      if (d.army) selectedUnit = d.army;
-      if (d.ship) selectedShip = d.ship;
-      repaint(panel, () => renderModernCityPanel(panel, state, cityId, activeTab, cb));
-    };
-  });
-
-  document.getElementById('city-prev')?.addEventListener('click', () => cb.onCycleCity(-1));
-  document.getElementById('city-next')?.addEventListener('click', () => cb.onCycleCity(1));
-  document.getElementById('btn-switch-unit')?.addEventListener('click', () => {
-    if (unitOnCity) cb.onSelectUnit(unitOnCity.id);
-  });
-  document.getElementById('btn-upgrade-city')?.addEventListener('click', () => cb.onUpgradeCity(city.id));
-  document.getElementById('btn-repair-fort')?.addEventListener('click', () => cb.onRepairFort(city.id));
-  document.getElementById('btn-auto-dev')?.addEventListener('click', cb.onToggleAutoDevelop);
-  document.getElementById('btn-upgrade-shipyard')?.addEventListener('click', () => cb.onUpgradeShipyard(city.id));
-
-  panel.querySelectorAll<HTMLButtonElement>('button[data-ctab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (btn.dataset.science) {
-        buildFilter = 'Bilim';
-        selectedBuilding = btn.dataset.science;
-      }
-      cb.onSetCityTab(btn.dataset.ctab as CityTab);
-    });
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-tax]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onSetTax(city.id, btn.dataset.tax as TaxLevel));
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-alltax]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onSetAllTax(btn.dataset.alltax as TaxLevel));
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-spec]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onSetSpecialization(city.id, btn.dataset.spec as CitySpecializationId));
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-build]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onBuild(city.id, btn.dataset.build as BuildingId));
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-demolish]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onDemolish(city.id, btn.dataset.demolish as BuildingId));
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-recruit]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onRecruit(city.id, btn.dataset.recruit!));
-  });
-  panel.querySelectorAll<HTMLButtonElement>('button[data-qnaval]').forEach((btn) => {
-    btn.addEventListener('click', () => cb.onQueueNaval(city.id, btn.dataset.qnaval!));
-  });
-}
-
-function renderManageTab(
-  state: GameState,
-  cityId: string,
-  upgCost: ReturnType<typeof getCityUpgradeCost>,
-  fortHp: number,
-  fortMax: number
-): string {
-  const city = state.cities[cityId];
-  const player = state.nations[state.playerNationId];
-  const check = canUpgradeCityLevel(state, city.id);
-  const fortMissing = Math.max(0, fortMax - fortHp);
-  const repairChunk = Math.min(25, fortMissing);
-  const repairGold = Math.ceil((repairChunk / 20) * COMBAT_V4.fortRepairGoldPer20Hp);
-  const repairInd = Math.ceil((repairChunk / 20) * COMBAT_V4.fortRepairIndustryPer20Hp);
-  const canRepair = fortMissing > 0 && player.gold >= repairGold && player.industry >= repairInd;
-
-  const scienceId =
-    city.buildings.includes('academy') &&
-    !city.buildings.includes('university') &&
-    player.unlockedTechs.includes('sci_universities')
-      ? 'university'
-      : 'academy';
-
-  const curPop = city.population ?? 40000;
-  const maxPop = city.maxPopulation ?? 100000;
-
-  return `<div class="cv-grid-2">
-    <section class="frame scroll-d cv-col">
-      <div class="cv-section-head">
-        <h2>🏛 Şehir Seviyesi Yükseltme</h2>
-        <button data-ctab="build" data-science="${scienceId}" class="cv-mini-btn">📚 ${BUILDINGS[scienceId].name} Kur</button>
-      </div>
-
-      ${
-        city.levelUpgrade
-          ? `<div class="cv-active-job">🏗 <b>Sv.${city.levelUpgrade.targetLevel}</b> yükseltmesi sürüyor — <b>${city.levelUpgrade.turnsRemaining} tur kaldı</b></div>`
-          : upgCost
-            ? `<div class="cv-upgrade-card">
-                <div class="cv-upgrade-top">
-                  <div>
-                    <strong>Seviye ${city.level} → Seviye ${upgCost.nextLevel} (${upgCost.title})</strong>
-                    <div class="cv-muted">+${ECONOMY_V4.goldPerCityLevel} temel altın · +${cityDefense[upgCost.nextLevel] - cityDefense[city.level]}% savunma · Binalar Sv.${upgCost.nextLevel}’e kadar çıkabilir · Süre: ${state.scenarioScale === 'short' ? Math.ceil(upgCost.turns * 0.6) : upgCost.turns} tur</div>
-                  </div>
-                  <button id="btn-upgrade-city" class="cta cv-cta-compact" ${check.ok ? '' : 'disabled'}>
-                    Yükselt (${upgCost.gold}A / ${upgCost.industry}S)
-                  </button>
-                </div>
-                <div class="cv-req-list">
-                  ${[
-                    [player.era >= upgCost.requiredEra, `Çağ ${upgCost.requiredEra}`],
-                    [curPop >= upgCost.requiredPop, `${upgCost.requiredPop.toLocaleString('tr-TR')} nüfus`],
-                    [player.gold >= upgCost.gold, `${upgCost.gold} altın`],
-                    [player.industry >= upgCost.industry, `${upgCost.industry} sanayi`],
-                  ]
-                    .map(([ok, txt]) => `<span class="cv-req ${ok ? 'ok' : 'no'}">${ok ? '✓' : '✕'} ${txt}</span>`)
-                    .join('')}
-                </div>
-                ${check.ok ? '' : `<div class="cv-warn-text">${check.reason}</div>`}
-              </div>`
-            : '<div class="cv-active-job">★ Bu şehir azami seviyede (Sv.7 İmparatorluk Merkezi).</div>'
-      }
-
-      <div class="cv-pop-card">
-        <div class="cv-kpi-top">
-          <span>👥 Nüfus Kapasitesi</span>
-          <b>${curPop.toLocaleString('tr-TR')} / ${maxPop.toLocaleString('tr-TR')}</b>
-        </div>
-        ${meter((100 * curPop) / Math.max(1, maxPop))}
-      </div>
-
-      ${
-        fortMax > 0
-          ? `<div class="cv-pop-card">
-              <div class="cv-kpi-top"><span>🛡 Şehir Surları</span><b>${fortHp} / ${fortMax} HP</b></div>
-              ${meter((100 * fortHp) / fortMax)}
-              ${
-                fortMissing > 0
-                  ? `<button id="btn-repair-fort" class="cv-mini-btn" style="margin-top:8px" ${canRepair ? '' : 'disabled'}>🔧 Onar (+${repairChunk} HP · ${repairGold}A / ${repairInd}S)</button>`
-                  : ''
-              }
-            </div>`
-          : ''
-      }
-
-      <div class="cv-section-head" style="margin-top:12px">
-        <h2>⭐ Şehir Uzmanlığı</h2>
-        <span class="cv-muted">${city.level < 3 ? 'Seviye 3’te açılır (slot yemez)' : '1 adet seçilir, slot yemez'}</span>
-      </div>
-      <div class="cv-spec-grid">
-        ${(Object.keys(CITY_SPECIALIZATIONS) as CitySpecializationId[])
-          .map((sid) => {
-            const sp = CITY_SPECIALIZATIONS[sid];
-            const active = city.specialization === sid;
-            const allowed = city.level >= 3 && (!sp.requiresPort || city.isPort);
-            return `<button data-spec="${sid}" class="cv-spec-card ${active ? 'active' : ''}" ${allowed ? '' : 'disabled'}>
-              <div class="cv-spec-head"><span>${sp.icon} ${sp.name}</span>${active ? '<b class="good">Seçili</b>' : ''}</div>
-              <small>${sp.summary}${sp.requiresPort && !city.isPort ? ' (Liman gerekir)' : ''}</small>
-            </button>`;
-          })
-          .join('')}
-      </div>
-    </section>
-
-    <section class="frame scroll-d cv-col">
-      <div class="cv-section-head">
-        <h2>💰 Vergi Politikası</h2>
-        <button data-alltax="${city.taxLevel}" class="cv-mini-btn">Tüm Şehirlere Uygula</button>
-      </div>
-      <p class="cv-help">Düşük vergi nüfusu hızla büyütür (şehir seviyesi atlamak için ideal); savaş vergisi acil altın sağlar.</p>
-
-      <div class="cv-tax-table">
-        <div class="cv-tax-row head">
-          <span>Politika</span><span>Altın</span><span>Memn.</span><span>Sanayi</span><span>Nüfus/t</span>
-        </div>
-        ${(Object.keys(TAX_POLICIES) as TaxLevel[])
-          .map((t) => {
-            const p = TAX_POLICIES[t];
-            const current = city.taxLevel === t;
-            const simGold = calculateCityOutput({ ...city, taxLevel: t }, state).gold;
-            const simGrowth = computeCityPopulationGrowthRate(state, { ...city, taxLevel: t }) * 100;
-            return `<button class="cv-tax-row ${current ? 'active' : ''}" data-tax="${t}" aria-pressed="${current}">
-              <span>${current ? '◉' : '○'} <b>${p.label}</b></span>
-              <b>${simGold}</b>
-              <b class="${p.satisfactionDelta < 0 ? 'bad' : 'good'}">${signed(p.satisfactionDelta)}</b>
-              <span>%${Math.round(p.industryMultiplier * 100)}</span>
-              <b class="${simGrowth < 0 ? 'bad' : 'good'}">${simGrowth >= 0 ? '+' : ''}%${simGrowth.toFixed(1)}</b>
-            </button>`;
-          })
-          .join('')}
-      </div>
-
-      <div class="cv-auto-box">
+  // Enemy or neutral city -> clean compact side card (does not cover the map)
+  if (!isMine) {
+    panel.classList.remove('d2-city-overlay');
+    panel.classList.remove('hidden');
+    const out = calculateCityOutput(city, state);
+    panel.innerHTML = `
+      <div class="panel-title-row">
         <div>
-          <strong>⚙ Otomatik Şehir Geliştirme</strong>
-          <div class="cv-muted">Açıkken hazine uygunsa boş şehirlerde temel binalar otomatik başlatılır.</div>
+          <h3>🏰 ${city.name}</h3>
+          <div class="panel-sub" style="color:${nation.accentColor}">${nation.name} • Seviye ${city.level}${city.isCapital ? ' • Başkent' : ''}</div>
         </div>
-        <button id="btn-auto-dev" class="cv-mini-btn ${player.autoDevelopCities ? 'on' : ''}" aria-pressed="${!!player.autoDevelopCities}">
-          ${player.autoDevelopCities ? '● Açık' : '○ Kapalı'}
-        </button>
+        <button id="d2-close-enemy" class="icon-btn mini" title="Kapat">✕</button>
       </div>
-    </section>
-  </div>`;
-}
+      <div class="stat-grid-4">
+        <div class="mini-stat"><span>👥 Nüfus</span><strong>${fmt(pop)}</strong></div>
+        <div class="mini-stat"><span>🛡 Savunma</span><strong>+%${defPct}</strong></div>
+        <div class="mini-stat"><span>🧱 Sur</span><strong>${fortHp}/${fortMax}</strong></div>
+        <div class="mini-stat"><span>💰 Gelir</span><strong>+${out.gold}</strong></div>
+      </div>
+      <div class="enemy-hint">Düşman şehri. Ele geçirmek için kendi kara birliğini seçip şehre saldır veya üzerine yürü.</div>
+      ${unitHere ? `<button id="d2-sel-garrison" class="btn small full-btn" style="margin-top:8px">⚔ Garnizonu İncele (${UNIT_TYPES[unitHere.typeId]?.name})</button>` : ''}
+    `;
+    panel.querySelector('#d2-close-enemy')?.addEventListener('click', cb.onCloseCity);
+    panel.querySelector('#d2-sel-garrison')?.addEventListener('click', () => {
+      if (unitHere) cb.onSelectUnit(unitHere.id);
+    });
+    return;
+  }
 
-function renderBuildTab(state: GameState, cityId: string): string {
-  const city = state.cities[cityId];
-  const nation = state.nations[city.nationId];
-  const job = city.construction;
+  // Own city -> Fullscreen Şehir Divanı II
+  const player = state.nations[state.playerNationId];
+  const sum = player.lastSummary;
+  const foodRep = computeNationFoodReport(state, state.playerNationId);
+  const researchRate = computeResearchRate(state, state.playerNationId);
+  const out = calculateCityOutput(city, state);
+  const cityFood = calculateCityFoodOutput(state, city);
+  const growthRate = computeCityPopulationGrowthRate(state, city);
+  const levelTitle = CITY_LEVELS_V5[city.level as keyof typeof CITY_LEVELS_V5]?.title ?? 'Şehir';
+  const usedSlots = countCityRegularBuildings(city, state, true) + facilitySlots(city, state);
+  const maxSlots = city.maxSlots;
+  const supplyRange = 5 + (city.buildings.includes('logistics_center') ? 1 : 0) + (city.buildings.includes('rail_station') ? 2 : 0);
+  const blockaded = city.isPort && isPortBlockaded(state, city);
+  const garrisonCount = unitHere && unitHere.nationId === state.playerNationId ? 1 : 0;
 
-  const availableNew = Object.values(BUILDINGS).filter(
-    (b) =>
-      b.id !== 'star_fort' &&
-      !city.buildings.includes(b.id) &&
-      (buildFilter === 'Tümü' || getBuildingCategory(b.id) === buildFilter)
+  const allBuildingIds = Object.keys(BUILDINGS) as BuildingId[];
+  const builtIds = allBuildingIds.filter((id) => buildingLevel(city, id) > 0);
+  const newRegularIds = allBuildingIds.filter((id) => !infrastructure.includes(id) && buildingLevel(city, id) === 0);
+  const infraIds = allBuildingIds.filter((id) => infrastructure.includes(id));
+
+  const landUnits = Object.values(UNIT_TYPES).filter(
+    (u) =>
+      u.unitClass !== 'naval' &&
+      u.unitClass !== 'artillery' &&
+      u.id !== 'homeland_militia' &&
+      (!u.nationId || u.nationId === state.playerNationId)
+  );
+  const navalUnits = Object.values(UNIT_TYPES).filter(
+    (u) => u.unitClass === 'naval' && (!u.nationId || u.nationId === state.playerNationId)
   );
 
-  const installedBldg = city.buildings.find((id) => id === selectedBuilding);
-  const activeDef = installedBldg
-    ? BUILDINGS[installedBldg]
-    : availableNew.find((v) => v.id === selectedBuilding) ??
-      (city.buildings[0] ? BUILDINGS[city.buildings[0]] : availableNew[0]);
+  // Ensure sensible default selection
+  if (activeTab === 'build') {
+    const curPool =
+      buildSubTab === 'built' ? builtIds : buildSubTab === 'new' ? newRegularIds : infraIds;
+    if (!selectedBuilding || !curPool.includes(selectedBuilding)) {
+      selectedBuilding = curPool[0] ?? allBuildingIds[0];
+    }
+  }
+  if (activeTab === 'recruit' && !landUnits.some((u) => u.id === selectedUnit)) {
+    selectedUnit = landUnits[0]?.id ?? 'line_infantry';
+  }
+  if (activeTab === 'shipyard' && !navalUnits.some((u) => u.id === selectedShip)) {
+    selectedShip = navalUnits[0]?.id ?? 'corvette';
+  }
 
-  const renderDetail = (): string => {
-    if (!activeDef) return '<div class="cv-muted">İncelemek için soldan bir bina seçin.</div>';
-    const isInstalled = city.buildings.includes(activeDef.id);
-    const check = canConstructBuilding(state, city, activeDef.id);
-    const proj = buildingProject(city, activeDef.id, state.scenarioScale);
-    const atMax = proj.level >= city.level;
-    const isBuildingThis = Boolean(
-      job && (job.buildingId === activeDef.id || BUILDINGS[job.buildingId]?.replacesBuildingId === activeDef.id)
-    );
-    const curY = buildingYield(activeDef.id, Math.max(1, proj.level));
-    const nextY = buildingYield(activeDef.id, atMax ? proj.level : proj.target);
-    const yieldLabels: Array<[keyof typeof curY, string]> = [
-      ['gold', '💰 Altın / tur'],
-      ['food', '🌾 Erzak / tur'],
-      ['foodPercent', '🌾 Tarım Verimi (%)'],
-      ['storage', '🏚 Depo Kapasitesi'],
-      ['industry', '⚙ Sanayi / tur'],
-      ['science', '📚 Bilim / tur'],
-      ['manpower', '👥 İş Gücü / tur'],
-    ];
-    const rows = yieldLabels
-      .filter(([k]) => nextY[k] > 0)
-      .map(
-        ([k, lbl]) =>
-          `<div class="cv-stat-line"><span>${lbl}</span><b class="good">${
-            isInstalled && !atMax && curY[k] !== nextY[k] ? `+${curY[k]} → +${nextY[k]}` : `+${nextY[k]}`
-          }</b></div>`
-      )
+  const tabsDef: Array<{ id: CityTab; icon: string; label: string; disabled?: boolean }> = [
+    { id: 'manage', icon: 'landmark', label: 'Yönetim' },
+    { id: 'build', icon: 'castle', label: 'Binalar' },
+    { id: 'recruit', icon: 'swords', label: 'Asker Üret' },
+    { id: 'shipyard', icon: 'anchor', label: 'Tersane', disabled: !city.isPort },
+  ];
+
+  // Top resource strip
+  const topResources = [
+    { icon: 0, label: 'Altın', val: fmt(player.gold), net: sum.netGold },
+    { icon: 1, label: 'Erzak', val: `${Math.round(foodRep.stock)}/${Math.round(foodRep.storageCapacity)}`, net: foodRep.netFood },
+    { icon: 2, label: 'İş gücü', val: fmt(player.manpower), net: sum.manpowerIncome },
+    { icon: 3, label: 'Sanayi', val: fmt(player.industry), net: sum.industryIncome },
+    { icon: 4, label: 'Bilim', val: `+${researchRate}`, net: sum.scienceIncome },
+    { icon: 5, label: 'Memnuniyet', val: `%${Math.round(city.satisfaction)}`, net: out.satisfactionDelta },
+  ];
+
+  // Main column body by tab
+  let mainTitle = 'Yönetim';
+  let mainAux = '';
+  let mainSubNav = '';
+  let mainContent = '';
+  let rightDetail = '';
+
+  if (activeTab === 'manage') {
+    mainTitle = 'Yönetim';
+    mainAux = `<button id="d2-auto-dev" class="d2-subtle" title="Boşta kalan şehirlerde otomatik bina geliştirme">
+      ${d2Icon('cog', 16)} Otomatik gelişim <b class="d2-switch ${player.autoDevelopCities ? 'on' : ''}"></b>
+    </button>`;
+
+    const taxLevels: TaxLevel[] = ['low', 'balanced', 'war', 'emergency'];
+    const taxRows = taxLevels
+      .map((tl) => {
+        const tp = TAX_POLICIES[tl];
+        const previewCity = { ...city, taxLevel: tl };
+        const previewOut = calculateCityOutput(previewCity, state);
+        const previewGrowth = computeCityPopulationGrowthRate(state, previewCity);
+        const active = city.taxLevel === tl;
+        return `
+          <button data-d2-tax="${tl}" class="${active ? 'active' : ''}">
+            <span>${d2Icon(active ? 'circle-dot' : 'circle-dashed', 15)} ${tp.label}</span>
+            <span>${previewOut.gold}</span>
+            ${gain(tp.satisfactionDelta)}
+            <span>%${Math.round(tp.industryMultiplier * 100)}</span>
+            ${gain(previewGrowth * 100, true)}
+          </button>`;
+      })
       .join('');
 
-    const isInfra = infrastructure.includes(activeDef.id);
-    return `
-      <div class="cv-detail-head">
-        <span class="cv-detail-icon">${activeDef.shortIcon}</span>
+    const specButtons = (Object.keys(CITY_SPECIALIZATIONS) as CitySpecializationId[])
+      .map((sid) => {
+        const sp = CITY_SPECIALIZATIONS[sid];
+        const active = city.specialization === sid;
+        return `<button data-d2-spec="${sid}" class="${active ? 'active' : ''}" title="${sp.summary}">
+          ${d2Tiny(SPEC_ICON[sid] ?? 6)} ${sp.name}
+        </button>`;
+      })
+      .join('');
+
+    mainContent = `
+      <div class="d2-panorama">
         <div>
-          <h2>${activeDef.name}</h2>
-          <div class="cv-detail-tags">
-            <span class="cv-pill ${isInfra ? 'info' : 'gold'}">${isInfra ? 'Altyapı · Slot Yemez' : 'Genel Bina · 1 Slot'}</span>
-            <span class="cv-pill">${getBuildingCategory(activeDef.id)}</span>
-            ${isInstalled ? `<span class="cv-pill good">Kurulu: Sv.${proj.level} / ${city.level}</span>` : '<span class="cv-pill">Yeni Kurulum</span>'}
-          </div>
+          <small>${nation.name}</small>
+          <h2>${city.name}</h2>
+          <span>${city.isCapital ? 'Başkent' : city.isPort ? 'Liman Şehri' : 'Eyalet Şehri'} · ${levelTitle} (Sv.${city.level})</span>
         </div>
       </div>
-      <p class="cv-detail-desc">${activeDef.description}</p>
-      <div class="cv-detail-stats">
-        ${rows}
-        <div class="cv-stat-line"><span>💸 Bakım</span><b>${activeDef.upkeep} Altın / tur</b></div>
-        ${!atMax && !isBuildingThis ? `<div class="cv-stat-line"><span>⏱ İnşaat Süresi</span><b>${proj.turns} tur</b></div>` : ''}
-        ${
-          activeDef.requiredTechId
-            ? `<div class="cv-stat-line"><span>📘 Teknoloji Şartı</span><b class="${
-                nation.unlockedTechs.includes(activeDef.requiredTechId) ? 'good' : 'bad'
-              }">${TECHNOLOGIES[activeDef.requiredTechId]?.name ?? activeDef.requiredTechId}</b></div>`
-            : ''
-        }
+      <div class="d2-groupTitle">Vergi politikası <i></i><button id="d2-tax-all" class="d2-subtle">Tüm şehirlere uygula</button></div>
+      <div class="d2-tax">
+        <div><span>Politika</span><span>Altın</span><span>Memnuniyet</span><span>Sanayi</span><span>Nüfus</span></div>
+        ${taxRows}
       </div>
-      ${check.ok ? '' : `<div class="cv-warn-text">${isBuildingThis ? '🏗 Bu binanın inşaatı zaten sürüyor.' : `🔒 ${check.reason}`}</div>`}
-      <div class="cv-detail-actions">
+      <div class="d2-groupTitle">Şehir uzmanlığı <i></i></div>
+      <div class="d2-specs">${specButtons}</div>
+    `;
+
+    // Right column: City level growth + Fort repair
+    const upgCheck = canUpgradeCityLevel(state, city.id);
+    const upgCost = getCityUpgradeCost(city);
+    const fortDamaged = fortHp < fortMax;
+    const repairChunk = Math.min(20, Math.max(0, fortMax - fortHp));
+    const repairGold = Math.ceil((repairChunk / 20) * COMBAT_V4.fortRepairGoldPer20Hp);
+    const repairInd = Math.ceil((repairChunk / 20) * COMBAT_V4.fortRepairIndustryPer20Hp);
+    const activeSpecDef = city.specialization ? CITY_SPECIALIZATIONS[city.specialization] : null;
+    rightDetail = `
+      <div class="d2-artwork">${d2Tiny(13)}</div>
+      <div class="d2-name">
+        <div class="d2-eyebrow">Seviye ${city.level} / 7</div>
+        <h2>Şehir Gelişimi</h2>
+        <p>${activeSpecDef ? `${activeSpecDef.name} · ${activeSpecDef.summary}` : 'Uzmanlık seçilmedi — soldan bir uzmanlık belirleyebilirsin.'}</p>
+      </div>
+      ${LINE_HTML}
+      <div class="d2-facts">
+        ${infoRow('users', 'Nüfus', fmt(pop))}
+        ${infoRow('chart-no-axes-combined', 'Büyüme / tur', gain(growthRate * 100, true))}
+        ${infoRow('coins', 'Şehir geliri', `+${out.gold} altın · +${out.industry} sanayi`)}
+        ${infoRow('wheat', 'Erzak üretimi', `+${fmtDec(cityFood)} / tur`)}
+        ${infoRow('castle', 'Surlar', `${fortHp} / ${fortMax}`)}
+        ${infoRow('layout-grid', 'Şehir alanı', `${usedSlots} / ${maxSlots}`)}
+      </div>
+      <div class="d2-action">
         ${
-          !atMax && !isBuildingThis
-            ? `<button class="cta" data-build="${activeDef.id}" ${check.ok ? '' : 'disabled'}>
-                ${isInstalled ? `⬆ Sv.${proj.target}’e Yükselt` : '🏗 İnşa Et'} · ${proj.gold} Altın / ${proj.industry} Sanayi
-              </button>`
-            : atMax
-              ? `<div class="cv-active-job">✓ Bu bina şehir seviyesinin (Sv.${city.level}) azami kademesinde.</div>`
-              : ''
+          upgCost
+            ? `
+          <div class="d2-costTitle">Seviye ${city.level + 1} yükseltme maliyeti</div>
+          <div class="d2-prices">
+            <span class="${player.gold < upgCost.gold ? 'red' : ''}">${d2Tiny(0)} ${upgCost.gold}<small>Altın</small></span>
+            <span class="${player.industry < upgCost.industry ? 'red' : ''}">${d2Tiny(3)} ${upgCost.industry}<small>Sanayi</small></span>
+          </div>
+          <button id="d2-upgrade-city" class="d2-primary ${upgCheck.ok ? '' : 'unavailable'}" ${upgCheck.ok ? '' : 'disabled'}>
+            ${d2Icon(upgCheck.ok ? 'chevrons-up' : 'lock-keyhole', 18)}
+            ${upgCheck.ok ? `Seviye ${city.level + 1}’ye Yükselt` : upgCheck.reason ?? 'Yükseltilemez'}
+          </button>`
+            : `<button class="d2-primary unavailable" disabled>${d2Icon('badge-check', 18)} En Yüksek Şehir Seviyesi</button>`
         }
         ${
-          isInstalled && !isBuildingThis
-            ? `<button class="cv-danger-btn" data-demolish="${activeDef.id}">🗑 Binayı Kaldır (+${Math.round(activeDef.goldCost * 0.25)} Altın iade)</button>`
+          fortDamaged
+            ? `<button id="d2-repair-fort" class="d2-rim" style="width:100%;margin-top:8px">
+                ${d2Icon('hammer', 16)} Surları Onar (${repairGold} Altın · ${repairInd} Sanayi)
+              </button>`
             : ''
         }
       </div>
     `;
-  };
+  } else if (activeTab === 'build') {
+    mainTitle = 'Binalar';
+    const pips = Array.from({ length: maxSlots }, (_, k) => `<i class="${k < usedSlots ? 'full' : ''}"></i>`).join('');
+    mainAux = `<span class="d2-subtle" title="Normal binalar şehir alanı kullanır; Altyapı binaları alan harcamaz.">
+      Şehir alanı <span class="d2-pip">${pips}</span> ${usedSlots}/${maxSlots}
+    </span>`;
 
-  const renderNewGroup = (isInfraGroup: boolean): string => {
-    const list = availableNew.filter((v) => infrastructure.includes(v.id) === isInfraGroup);
-    if (list.length === 0) return '<div class="cv-muted">Bu grupta kurulabilecek yeni bina kalmadı.</div>';
-    return `<div class="cv-bldg-grid">${list
-      .map((v) => {
-        const proj = buildingProject(city, v.id, state.scenarioScale);
-        const chk = canConstructBuilding(state, city, v.id);
-        const techLocked = Boolean(v.requiredTechId && !nation.unlockedTechs.includes(v.requiredTechId));
-        return `<button class="cv-bldg-card ${activeDef?.id === v.id ? 'selected' : ''} ${techLocked ? 'locked' : ''}" data-card="${v.id}">
-          <div class="cv-bldg-top">
-            <span class="cv-bldg-ico">${v.shortIcon}</span>
-            <strong>${v.name}</strong>
-            <span class="cv-cost-tag">${proj.gold}A / ${proj.industry}S</span>
-          </div>
-          <div class="cv-bldg-eff">${getBuildingShortEffect(v.id, 1)}</div>
-          <div class="cv-bldg-foot ${chk.ok ? 'good' : 'bad'}">
-            ${
-              techLocked
-                ? `🔒 ${TECHNOLOGIES[v.requiredTechId!]?.name}`
-                : chk.ok
-                  ? `✓ İnşa edilebilir (${proj.turns}t)`
-                  : chk.reason.includes('alanları dolu')
-                    ? `🔒 Alan dolu (${countCityRegularBuildings(city, state, true)}/${city.maxSlots})`
-                    : `✕ ${chk.reason}`
-            }
-          </div>
-        </button>`;
-      })
-      .join('')}</div>`;
-  };
-
-  const cityFacilities = Object.values(state.facilities ?? {}).filter((f) => {
-    if (f.nationId !== city.nationId) return false;
-    const home =
-      f.homeCityId && state.cities[f.homeCityId]?.nationId === f.nationId
-        ? f.homeCityId
-        : facilityCity(state, f.nationId, f.coord)?.id;
-    return home === city.id;
-  });
-  const hasShipyardSlot = (city.shipyardLevel ?? 0) > 0 || Boolean(city.shipyardConstruction);
-  const totalInstalled = city.buildings.length + (hasShipyardSlot ? 1 : 0) + cityFacilities.length;
-
-  return `<div class="cv-grid-build">
-    <section class="frame scroll-d cv-col">
+    mainSubNav = `
+      <div class="d2-subtabs">
+        <button data-d2-bsub="built" class="${buildSubTab === 'built' ? 'on' : ''}">Kurulu <small>${builtIds.length}</small></button>
+        <button data-d2-bsub="new" class="${buildSubTab === 'new' ? 'on' : ''}">Yeni inşaat <small>${newRegularIds.length}</small></button>
+        <button data-d2-bsub="infra" class="${buildSubTab === 'infra' ? 'on' : ''}">Altyapı <small>${infraIds.length}</small></button>
+      </div>
       ${
-        job
-          ? `<div class="cv-active-job">🏗 Şantiye: <b>${BUILDINGS[job.buildingId].name} (Sv.${job.targetLevel ?? 1})</b> — <b>${job.turnsRemaining} tur kaldı</b></div>`
-          : ''
-      }
-
-      <div class="cv-section-head">
-        <h2>✅ Kurulu Binalar ve Tesisler (${totalInstalled})</h2>
-        <span class="cv-muted">Binalar en fazla şehir seviyesine (Sv.${city.level}) kadar yükselir</span>
-      </div>
-      <div class="cv-installed-grid">
-        ${
-          totalInstalled === 0
-            ? '<div class="cv-muted">Henüz kurulu bina veya tesis yok.</div>'
-            : [
-                ...city.buildings.map((id) => {
-                  const def = BUILDINGS[id];
-                  const lvl = buildingLevel(city, id);
-                  const next = buildingProject(city, id, state.scenarioScale);
-                  const upg = canConstructBuilding(state, city, id);
-                  const isInf = infrastructure.includes(id);
-                  return `<div class="cv-inst-card ${activeDef?.id === id ? 'selected' : ''}">
-                    <button class="cv-inst-main" data-card="${id}">
-                      <div class="cv-bldg-top">
-                        <span class="cv-bldg-ico">${def.shortIcon}</span>
-                        <strong>${def.name}</strong>
-                        <span class="cv-lvl-badge">Sv.${lvl}/${city.level}</span>
-                      </div>
-                      <div class="cv-bldg-eff">${getBuildingShortEffect(id, lvl)}</div>
-                      <div class="cv-muted">${isInf ? 'Altyapı · 0 Slot' : 'Genel Bina · 1 Slot'}</div>
-                    </button>
-                    ${
-                      !job && lvl < city.level
-                        ? `<button class="cv-upg-mini" data-build="${id}" ${upg.ok ? '' : 'disabled'} title="${upg.reason}">⬆ Sv.${lvl + 1} (${next.gold}A/${next.industry}S)</button>`
-                        : ''
-                    }
-                  </div>`;
-                }),
-                ...(hasShipyardSlot
-                  ? [
-                      `<div class="cv-inst-card">
-                        <div class="cv-inst-main">
-                          <div class="cv-bldg-top">
-                            <span class="cv-bldg-ico">⚓</span>
-                            <strong>${
-                              (city.shipyardLevel ?? 0) > 0
-                                ? SHIPYARD_TIERS[(city.shipyardLevel as 1 | 2 | 3 | 4)]?.name ?? 'Tersane'
-                                : 'Tersane (İnşa Halinde)'
-                            }</strong>
-                            <span class="cv-lvl-badge">Sv.${city.shipyardLevel ?? 0}/4</span>
-                          </div>
-                          <div class="cv-bldg-eff">Savaş gemisi üretimi ve tamiri</div>
-                          <div class="cv-muted">Kıyı Tesisi · 1 Slot kullanır</div>
-                        </div>
-                        <button class="cv-upg-mini" data-ctab="shipyard">⚓ Tersane Sekmesine Git →</button>
-                      </div>`,
-                    ]
-                  : []),
-                ...cityFacilities.map(
-                  (fac) => `<div class="cv-inst-card">
-                    <div class="cv-inst-main">
-                      <div class="cv-bldg-top">
-                        <span class="cv-bldg-ico">🏭</span>
-                        <strong>${fac.name}</strong>
-                        <span class="cv-lvl-badge">Sv.${fac.level}/4</span>
-                      </div>
-                      <div class="cv-bldg-eff">Topçu üretimi · HP ${fac.hp}/${fac.maxHp}</div>
-                      <div class="cv-muted">Haritadaki Topçu Tesisi · 1 Slot kullanır</div>
-                    </div>
-                  </div>`
-                ),
-              ].join('')
-        }
-      </div>
-
-      <div class="cv-section-head" style="margin-top:12px">
-        <h2>➕ Yeni Bina İnşa Et</h2>
-        <div class="cv-filter-row">
-          ${['Tümü', 'Ekonomi', 'Tarım', 'Askerî', 'Bilim']
-            .map((f) => `<button class="cv-chip ${buildFilter === f ? 'active' : ''}" data-bfilter="${f}">${f}</button>`)
-            .join('')}
-        </div>
-      </div>
-
-      <h3 class="cv-sublabel">Genel Binalar · Şehir Slotu Kullanır (${countCityRegularBuildings(city, state, true)}/${city.maxSlots})</h3>
-      ${renderNewGroup(false)}
-
-      <h3 class="cv-sublabel" style="margin-top:10px">Altyapı Binaları · Slot Kullanmaz (Demiryolu / Ambar / Lojistik)</h3>
-      ${renderNewGroup(true)}
-    </section>
-
-    <section class="frame scroll-d cv-col cv-detail-pane">
-      ${renderDetail()}
-    </section>
-  </div>`;
-}
-
-function renderRecruitTab(state: GameState, cityId: string): string {
-  const city = state.cities[cityId];
-  const nation = city.nationId;
-  const allUnits = Object.values(UNIT_TYPES)
-    .filter(
-      (u) =>
-        !u.isHomelandMilitia &&
-        !['artillery_foundry', 'shipyard'].includes(u.productionFacility ?? '') &&
-        !['artillery', 'naval'].includes(u.unitClass) &&
-        (!u.nationId || u.nationId === nation)
-    )
-    .sort((a, b) => a.tier - b.tier || a.goldCost - b.goldCost);
-
-  const matchFilter = (u: (typeof allUnits)[number]): boolean => {
-    if (recruitFilter === 'Tümü') return true;
-    if (recruitFilter === 'Elit') return Boolean(u.nationId);
-    if (recruitFilter === 'Piyade') return u.unitClass === 'infantry';
-    if (recruitFilter === 'Avcı') return u.unitClass === 'skirmisher';
-    if (recruitFilter === 'Süvari') return u.unitClass === 'cavalry';
-    if (recruitFilter === 'İkmal') return u.unitClass === 'depot';
-    return true;
-  };
-
-  const filtered = allUnits.filter(matchFilter);
-  const readyList = filtered.filter((u) => canRecruitLandUnitAtCity(state, city, u.id).ok);
-  const lockedList = filtered.filter((u) => !canRecruitLandUnitAtCity(state, city, u.id).ok);
-  const d = filtered.find((u) => u.id === selectedUnit) ?? readyList[0] ?? filtered[0] ?? allUnits[0];
-  const elite = getEliteCapacityStatus(state, nation);
-  const cost = getEffectiveUnitCost(state, nation, d.id, city);
-  const foodUpkeep = activeUnitFood(d, nation,state);
-  const check = canRecruitLandUnitAtCity(state, city, d.id);
-
-  const renderUnitBtn = (u: (typeof allUnits)[number], ok: boolean, reason: string): string => {
-    const c = getEffectiveUnitCost(state, nation, u.id, city);
-    return `<button class="cv-unit-row ${u.id === d.id ? 'selected' : ''} ${ok ? '' : 'locked'}" data-army="${u.id}">
-      <img alt="" src="${art(getUnitPic(u.id))}">
-      <div class="cv-unit-mid">
-        <strong>${u.nationId ? '⭐ ' : ''}${u.name} <span class="cv-tier-tag">Sv.${ROMAN_TIER[u.tier]}</span></strong>
-        <small class="${ok ? 'good' : 'bad'}">${ok ? `💰 ${c.gold}A · 👥 ${c.manpower} İG · 🌾 ${c.food} Erzak` : `🔒 ${reason}`}</small>
-      </div>
-      <div class="cv-unit-mini-stats">⚔${u.attack} · 🛡${u.defense}</div>
-    </button>`;
-  };
-
-  const maxHpRef = Math.max(1, ...allUnits.map((u) => u.maxHp));
-  const maxAtkRef = Math.max(1, ...allUnits.map((u) => u.attack));
-  const maxDefRef = Math.max(1, ...allUnits.map((u) => u.defense));
-  const maxMpRef = Math.max(1, ...allUnits.map((u) => u.maxMp));
-
-  return `<div class="cv-grid-build">
-    <section class="frame scroll-d cv-col">
-      <div class="cv-section-head">
-        <h2>⚔ Kara Birliği Üret</h2>
-        <div class="cv-filter-row">
-          ${['Tümü', 'Piyade', 'Avcı', 'Süvari', 'İkmal', 'Elit']
-            .map((f) => `<button class="cv-chip ${recruitFilter === f ? 'active' : ''}" data-rfilter="${f}">${f}</button>`)
-            .join('')}
-        </div>
-      </div>
-
-      <h3 class="cv-sublabel">✅ Şu An Üretilebilir (${readyList.length})</h3>
-      <div class="cv-unit-list">
-        ${readyList.length > 0 ? readyList.map((u) => renderUnitBtn(u, true, '')).join('') : '<div class="cv-muted">Bu filtrede şu an üretilebilir birlik yok.</div>'}
-      </div>
-
-      ${
-        lockedList.length > 0
-          ? `<h3 class="cv-sublabel" style="margin-top:10px">🔒 Kilitli veya Kaynak Yetersiz (${lockedList.length})</h3>
-             <div class="cv-unit-list">${lockedList
-               .map((u) => {
-                 const r = canRecruitLandUnitAtCity(state, city, u.id);
-                 return renderUnitBtn(u, false, r.reason);
-               })
-               .join('')}</div>`
-          : ''
-      }
-      <div class="cv-muted" style="margin-top:8px">💡 Not: Topçular haritadaki <b>Topçu Tesislerinde</b>, savaş gemileri <b>Tersane</b> sekmesinde üretilir.</div>
-    </section>
-
-    <section class="frame scroll-d cv-col cv-detail-pane">
-      <div class="cv-detail-head">
-        <img class="cv-unit-portrait" alt="" src="${art(getUnitPic(d.id))}">
-        <div>
-          <h2>${d.nationId ? '⭐ ' : ''}${d.name}</h2>
-          <div class="cv-detail-tags">
-            <span class="cv-pill gold">Kademe ${ROMAN_TIER[d.tier] ?? d.tier}</span>
-            ${d.isElite ? `<span class="cv-pill info">Elit Kapasite: ${elite.current}/${elite.cap}</span>` : ''}
-            ${d.canSquare ? '<span class="cv-pill">Kare Düzeni</span>' : ''}
-          </div>
-        </div>
-      </div>
-
-      <div class="cv-stat-bars">
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>❤ Can</span><b>${d.maxHp}</b></div>${meter((100 * d.maxHp) / maxHpRef)}</div>
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>⚔ Saldırı</span><b>${d.attack}</b></div>${meter((100 * d.attack) / maxAtkRef)}</div>
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>🛡 Savunma</span><b>${d.defense}</b></div>${meter((100 * d.defense) / maxDefRef)}</div>
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>🥾 Hareket</span><b>${d.maxMp}</b></div>${meter((100 * d.maxMp) / maxMpRef)}</div>
-      </div>
-
-      <div class="cv-detail-stats">
-        <div class="cv-stat-line"><span>💰 Basım Maliyeti</span><b>${cost.gold} Altın · ${cost.manpower} İş Gücü · ${cost.industry} Sanayi</b></div>
-        <div class="cv-stat-line"><span>🌾 Eğitim Erzağı (Tek Sefer)</span><b>${cost.food} Erzak</b></div>
-        <div class="cv-stat-line"><span>Erzak tüketimi</span><b>🌾 ${foodUpkeep} erzak / tur</b></div>
-      </div>
-
-      ${check.ok ? '' : `<div class="cv-warn-text">🔒 ${check.reason}</div>`}
-      <div class="cv-detail-actions">
-        <button class="cta" data-recruit="${d.id}" ${check.ok ? '' : 'disabled'}>
-          ⚔ Askere Al · ${cost.gold}A / ${cost.manpower} İG / ${cost.industry}S / ${cost.food} Erzak
-        </button>
-      </div>
-    </section>
-  </div>`;
-}
-
-function renderShipyardTab(state: GameState, cityId: string, blockaded: boolean): string {
-  const city = state.cities[cityId];
-  const nationId = city.nationId;
-  const yardLevel = city.shipyardLevel ?? 0;
-  const upg = canUpgradeShipyard(state, city);
-  const queue = city.navalQueue ?? [];
-  const navalUnits = Object.values(UNIT_TYPES)
-    .filter((u) => u.productionFacility === 'shipyard' && (!u.nationId || u.nationId === nationId))
-    .sort((a, b) => a.tier - b.tier || a.goldCost - b.goldCost);
-
-  const activeShip = navalUnits.find((u) => u.id === selectedShip) ?? navalUnits[0];
-  const shipCost = getEffectiveUnitCost(state, nationId, activeShip.id, city);
-  const shipCheck = canQueueNavalAtCity(state, city, activeShip.id);
-  const shipFood = activeUnitFood(activeShip, nationId,state);
-
-  return `<div class="cv-grid-build">
-    <section class="frame scroll-d cv-col">
-      ${blockaded ? '<div class="cv-warn-text">⛔ Düşman donanması limanı ablukaya aldı (-%40 Altın)!</div>' : ''}
-      <div class="cv-upgrade-card">
-        <div class="cv-upgrade-top">
-          <div>
-            <strong>⚓ ${yardLevel > 0 ? SHIPYARD_TIERS[yardLevel as 1 | 2 | 3 | 4].name : 'Tersane Henüz Kurulmadı'}</strong>
-            <div class="cv-muted">Tersane Seviyesi: Sv.${yardLevel}/4 · Şehir slotundan 1 alan kullanır.</div>
-          </div>
-          ${
-            city.shipyardConstruction
-              ? `<span class="cv-pill gold">🏗 Sv.${city.shipyardConstruction.targetLevel} (${city.shipyardConstruction.turnsRemaining}t)</span>`
-              : yardLevel < 4
-                ? `<button id="btn-upgrade-shipyard" class="cta cv-cta-compact" ${upg.ok ? '' : 'disabled'}>
-                    ${upg.ok ? `⬆ Sv.${upg.nextLevel} (${upg.goldCost}A/${upg.industryCost}S)` : `🔒 ${upg.reason}`}
-                  </button>`
-                : '<span class="cv-pill good">★ Azami (Sv.4)</span>'
-          }
-        </div>
-      </div>
-
-      ${
-        city.readyNavalUnitTypeId
-          ? `<div class="cv-active-job">⛵ <b>${UNIT_TYPES[city.readyNavalUnitTypeId]?.name}</b> hazır — boş deniz karesi bekleniyor.</div>`
-          : ''
-      }
-      ${
-        queue.length > 0
-          ? `<div class="cv-pop-card">
-              <div class="cv-kpi-top"><span>📋 Tersane Kuyruğu</span><b>${queue.length}/3</b></div>
-              ${queue
-                .map((q, i) => `<div class="cv-stat-line"><span>${i + 1}. ${UNIT_TYPES[q.unitTypeId]?.name ?? q.unitTypeId}</span><b>${q.turnsRemaining}/${q.totalTurns} tur</b></div>`)
+        buildSubTab === 'new'
+          ? `<div class="d2-filters">
+              ${['Tümü', 'Ekonomi', 'Tarım', 'Askerî', 'Bilim']
+                .map((f) => `<button data-d2-bfilter="${f}" class="${buildFilter === f ? 'on' : ''}">${f}</button>`)
                 .join('')}
             </div>`
           : ''
       }
+    `;
 
-      <h3 class="cv-sublabel">⛵ Savaş Gemileri</h3>
-      <div class="cv-unit-list">
-        ${navalUnits
-          .map((d) => {
-            const chk = canQueueNavalAtCity(state, city, d.id);
-            const c = getEffectiveUnitCost(state, nationId, d.id, city);
-            return `<button class="cv-unit-row ${d.id === activeShip.id ? 'selected' : ''} ${chk.ok ? '' : 'locked'}" data-ship="${d.id}">
-              <img alt="" src="${art('ship')}">
-              <div class="cv-unit-mid">
-                <strong>${d.nationId ? '⭐ ' : ''}${d.name} <span class="cv-tier-tag">Sv.${ROMAN_TIER[d.tier]}</span></strong>
-                <small class="${chk.ok ? 'good' : 'bad'}">${chk.ok ? `💰 ${c.gold}A · ⚙ ${c.industry}S · ⏱ ${c.buildTurns}t` : `🔒 ${chk.reason}`}</small>
-              </div>
-              <div class="cv-unit-mini-stats">⚔${d.attack} · 🛡${d.defense}</div>
-            </button>`;
-          })
-          .join('')}
-      </div>
-    </section>
+    const rawPool = buildSubTab === 'built' ? builtIds : buildSubTab === 'new' ? newRegularIds : infraIds;
+    const filteredPool =
+      buildSubTab === 'new' && buildFilter !== 'Tümü'
+        ? rawPool.filter((id) => getBuildingCategory(id) === buildFilter)
+        : rawPool;
 
-    <section class="frame scroll-d cv-col cv-detail-pane">
-      <div class="cv-detail-head">
-        <img class="cv-unit-portrait" alt="" src="${art('ship')}">
-        <div>
-          <h2>${activeShip.nationId ? '⭐ ' : ''}${activeShip.name}</h2>
-          <div class="cv-detail-tags">
-            <span class="cv-pill gold">Kademe ${ROMAN_TIER[activeShip.tier]}</span>
-            <span class="cv-pill info">Tersane Sv.${activeShip.minFacilityLevel ?? 1}+</span>
-          </div>
+    if (filteredPool.length > 0 && (!selectedBuilding || !filteredPool.includes(selectedBuilding))) {
+      selectedBuilding = filteredPool[0];
+    }
+
+    mainContent =
+      filteredPool.length === 0
+        ? `<p style="color:#9eb0a8;padding:12px 0">Bu grupta bina yok.</p>`
+        : `<div class="d2-tiles ${filteredPool.length > 4 || buildSubTab === 'new' ? 'many' : ''}">
+            ${filteredPool
+              .map((id) => {
+                const def = BUILDINGS[id];
+                const lv = buildingLevel(city, id);
+                const sp = BUILDING_SPRITE[id] ?? { sheet: 'new' as SpriteSheet, pic: 0 };
+                const check = canConstructBuilding(state, city, id);
+                const proj = buildingProject(city, id, state.scenarioScale);
+                const blocked = !check.ok && lv === 0;
+                const isSel = selectedBuilding === id;
+                return `
+                  <button data-d2-bpick="${id}" class="d2-card ${blocked ? 'dim' : ''} ${isSel ? 'selected' : ''}" title="${def.name}${!check.ok && check.reason ? ' · ' + check.reason : ''}">
+                    <span class="d2-thumb">${d2Art(sp.sheet, sp.pic)}</span>
+                    ${lv > 0 ? `<span class="d2-ribbon" title="Seviye ${lv}">${ROMAN[lv] || lv}</span>` : ''}
+                    <span class="d2-cardText">
+                      <strong>${def.name}</strong>
+                      <span class="d2-caption">${getBuildingShortEffect(id, lv || 1)}</span>
+                    </span>
+                    ${blocked ? `<span class="d2-locked">${d2Icon('lock-keyhole', 15)}</span>` : ''}
+                    ${lv === 0 ? `<span class="d2-badge">${d2Tiny(0)}${proj.gold} ${d2Tiny(3)}${proj.industry}</span>` : ''}
+                    ${isSel ? `<i class="d2-mark">${d2Icon('check', 14)}</i>` : ''}
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>`;
+
+    // Right detail for selected building
+    const bId = selectedBuilding || filteredPool[0];
+    if (bId && BUILDINGS[bId]) {
+      const def = BUILDINGS[bId];
+      const lv = buildingLevel(city, bId);
+      const sp = BUILDING_SPRITE[bId] ?? { sheet: 'new' as SpriteSheet, pic: 0 };
+      const check = canConstructBuilding(state, city, bId);
+      const proj = buildingProject(city, bId, state.scenarioScale);
+      const artTop =
+        sp.goldPic !== undefined
+          ? d2Art('gold', sp.goldPic)
+          : `<span class="d2-previewPic">${d2Art(sp.sheet, sp.pic)}</span>`;
+      const isInfra = infrastructure.includes(bId);
+      const nextLv = lv + 1;
+      const canRemove = lv > 0 && !city.construction;
+
+      rightDetail = `
+        <div class="d2-artwork">${artTop}</div>
+        <div class="d2-name">
+          <div class="d2-eyebrow">${getBuildingCategory(bId)}${lv > 0 ? ` ◆ Seviye ${lv} / 7` : ''}</div>
+          <h2>${def.name}</h2>
+          <p>${def.description}</p>
         </div>
-      </div>
-      <div class="cv-stat-bars">
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>❤ Gövde Canı</span><b>${activeShip.maxHp}</b></div>${meter((100 * activeShip.maxHp) / 460)}</div>
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>⚔ Top Saldırısı</span><b>${activeShip.attack}</b></div>${meter((100 * activeShip.attack) / 100)}</div>
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>🛡 Zırh Savunması</span><b>${activeShip.defense}</b></div>${meter((100 * activeShip.defense) / 85)}</div>
-        <div class="cv-bar-item"><div class="cv-kpi-top"><span>⛵ Seyir Hızı</span><b>${activeShip.maxMp}</b></div>${meter((100 * activeShip.maxMp) / 6)}</div>
-      </div>
-      <div class="cv-detail-stats">
-        <div class="cv-stat-line"><span>💰 Üretim Maliyeti</span><b>${shipCost.gold}A · ${shipCost.manpower} İG · ${shipCost.industry}S</b></div>
-        <div class="cv-stat-line"><span>⏱ İnşa Süresi</span><b>${shipCost.buildTurns} tur</b></div>
-        <div class="cv-stat-line"><span>Erzak tüketimi</span><b>🌾 ${shipFood} erzak / tur</b></div>
-      </div>
-      ${shipCheck.ok ? '' : `<div class="cv-warn-text">🔒 ${shipCheck.reason}</div>`}
-      <div class="cv-detail-actions">
-        <button class="cta" data-qnaval="${activeShip.id}" ${shipCheck.ok ? '' : 'disabled'}>
-          ⚓ Kızağa Koy · ${shipCost.gold}A / ${shipCost.industry}S (${shipCost.buildTurns}t)
+        ${LINE_HTML}
+        <div class="d2-facts">
+          ${infoRow('sparkles', lv > 0 ? 'Mevcut etki' : 'Etki', getBuildingShortEffect(bId, lv || 1))}
+          ${lv > 0 && lv < 7 ? infoRow('chevrons-up', `Sv.${nextLv} etkisi`, getBuildingShortEffect(bId, nextLv)) : ''}
+          ${infoRow('layout-grid', 'Şehir alanı', isInfra ? 'Kullanmaz (Altyapı)' : '1 alan')}
+          ${lv < 7 ? infoRow('clock', 'İnşaat süresi', `${proj.turns} tur`) : ''}
+        </div>
+        <div class="d2-action">
+          ${
+            lv < 7
+              ? `
+            <div class="d2-costTitle">${lv > 0 ? `Seviye ${nextLv} yükseltme maliyeti` : 'İnşaat maliyeti'}</div>
+            <div class="d2-prices">
+              <span class="${player.gold < proj.gold ? 'red' : ''}">${d2Tiny(0)} ${proj.gold}<small>Altın</small></span>
+              <span class="${player.industry < proj.industry ? 'red' : ''}">${d2Tiny(3)} ${proj.industry}<small>Sanayi</small></span>
+            </div>
+            <button id="d2-build-go" class="d2-primary ${check.ok ? '' : 'unavailable'}" ${check.ok ? '' : 'disabled'}>
+              ${d2Icon(check.ok ? (lv > 0 ? 'chevrons-up' : 'hammer') : 'lock-keyhole', 18)}
+              ${check.ok ? (lv > 0 ? `Seviye ${nextLv}’ye Yükselt` : 'İnşa Et') : check.reason ?? 'İnşa Edilemez'}
+            </button>`
+              : `<button class="d2-primary unavailable" disabled>${d2Icon('badge-check', 18)} Azami Seviye (VII)</button>`
+          }
+          ${
+            canRemove
+              ? `<button id="d2-demolish-go" class="d2-remove">${d2Icon('trash-2', 15)} Binayı Kaldır</button>`
+              : ''
+          }
+        </div>
+      `;
+    }
+  } else if (activeTab === 'recruit') {
+    mainTitle = 'Kara Birlikleri';
+    const eliteSt = getEliteCapacityStatus(state, state.playerNationId);
+    mainAux = `<span class="d2-subtle" title="Elit birlik kapasitesi">${d2Icon('crown', 16)} Elit ${eliteSt.current}/${eliteSt.cap}</span>`;
+
+    mainSubNav = `<div class="d2-filters">
+      ${['Tümü', 'Piyade', 'Avcı', 'Süvari', 'İkmal', 'Elit']
+        .map((f) => `<button data-d2-rfilter="${f}" class="${recruitFilter === f ? 'on' : ''}">${f}</button>`)
+        .join('')}
+    </div>`;
+
+    const pool = landUnits.filter((u) => recruitFilter === 'Tümü' || getUnitCategory(u.id) === recruitFilter);
+    const avail = pool.filter((u) => canRecruitLandUnitAtCity(state, city, u.id).ok);
+    const locked = pool.filter((u) => !canRecruitLandUnitAtCity(state, city, u.id).ok);
+
+    if (pool.length > 0 && !pool.some((u) => u.id === selectedUnit)) {
+      selectedUnit = avail[0]?.id ?? pool[0].id;
+    }
+
+    const renderUnitCard = (u: (typeof landUnits)[number], mini: boolean) => {
+      const check = canRecruitLandUnitAtCity(state, city, u.id);
+      const isSel = selectedUnit === u.id;
+      const pic = getUnitSpriteIndex(u.id);
+      return `
+        <button data-d2-upick="${u.id}" class="d2-card ${mini ? 'mini' : ''} ${check.ok ? '' : 'dim'} ${isSel ? 'selected' : ''}" title="${u.name}${!check.ok && check.reason ? ' · ' + check.reason : ''}">
+          <span class="d2-thumb">${d2Art('men', pic)}</span>
+          <span class="d2-ribbon">${ROMAN[u.tier] || u.tier}</span>
+          <span class="d2-cardText">
+            <strong>${u.name}</strong>
+            <span class="d2-caption">${d2Icon('swords', 14)}${u.attack} <i></i> ${d2Icon('shield', 14)}${u.defense}</span>
+          </span>
+          ${!check.ok ? `<span class="d2-locked">${d2Icon('lock-keyhole', 15)}</span>` : ''}
+          ${isSel ? `<i class="d2-mark">${d2Icon('check', 14)}</i>` : ''}
         </button>
+      `;
+    };
+
+    mainContent = `
+      ${avail.length ? `<div class="d2-groupTitle">Askere alınabilir <span>${avail.length}</span><i></i></div><div class="d2-tiles troops">${avail.map((u) => renderUnitCard(u, false)).join('')}</div>` : ''}
+      ${locked.length ? `<div class="d2-groupTitle">Kilitli veya kaynak yetersiz <span>${locked.length}</span><i></i></div><div class="d2-tiles troops compact">${locked.map((u) => renderUnitCard(u, true)).join('')}</div>` : ''}
+    `;
+
+    const selDef = UNIT_TYPES[selectedUnit];
+    if (selDef) {
+      const check = canRecruitLandUnitAtCity(state, city, selDef.id);
+      const c = getEffectiveUnitCost(state, state.playerNationId, selDef.id);
+      const foodUse = activeUnitFood(selDef, state.playerNationId, state);
+      const startXp = city.specialization === 'military_hub' ? 15 : 0;
+      rightDetail = `
+        <div class="d2-artwork"><span class="d2-previewPic">${d2Art('men', getUnitSpriteIndex(selDef.id))}</span></div>
+        <div class="d2-name">
+          <div class="d2-eyebrow">${getUnitCategory(selDef.id)} ◆ Kademe ${ROMAN[selDef.tier] || selDef.tier}</div>
+          <h2>${selDef.name}</h2>
+          <p>${selDef.canSquare ? 'Kare Düzeni kurabilir' : selDef.unitClass === 'cavalry' ? 'Hızlı süvari manevrası' : selDef.unitClass === 'depot' ? 'Cephe ikmal hattını genişletir' : 'Standart muharebe birliği'}</p>
+        </div>
+        ${LINE_HTML}
+        <div class="d2-facts">
+          <div class="d2-stats">
+            <span>${d2Icon('heart', 16)} Can <b>${selDef.maxHp}</b></span>
+            <span>${d2Icon('swords', 16)} Saldırı <b>${selDef.attack}</b></span>
+            <span>${d2Icon('shield', 16)} Savunma <b>${selDef.defense}</b></span>
+            <span>${d2Icon('footprints', 16)} Hareket <b>${selDef.maxMp}</b></span>
+          </div>
+          ${infoRow('wheat', 'Erzak tüketimi', `${foodUse} / tur`)}
+          ${infoRow('flag', 'Başlangıç XP', String(startXp))}
+        </div>
+        <div class="d2-action">
+          <div class="d2-costTitle">Askere alma maliyeti</div>
+          <div class="d2-prices">
+            <span class="${player.gold < c.gold ? 'red' : ''}">${d2Tiny(0)} ${c.gold}<small>Altın</small></span>
+            <span class="${player.manpower < c.manpower ? 'red' : ''}">${d2Tiny(2)} ${c.manpower}<small>İş gücü</small></span>
+            ${c.industry > 0 ? `<span class="${player.industry < c.industry ? 'red' : ''}">${d2Tiny(3)} ${c.industry}<small>Sanayi</small></span>` : ''}
+          </div>
+          <button id="d2-recruit-go" class="d2-primary ${check.ok ? '' : 'unavailable'}" ${check.ok ? '' : 'disabled'}>
+            ${d2Icon(check.ok ? 'swords' : 'lock-keyhole', 18)}
+            ${check.ok ? 'Askere Al' : check.reason ?? 'Üretilemez'}
+          </button>
+        </div>
+      `;
+    }
+  } else if (activeTab === 'shipyard') {
+    mainTitle = 'Tersane';
+    const syLv = city.shipyardLevel ?? 0;
+    const syCheck = canUpgradeShipyard(state, city);
+    const nextSyLv = (syLv + 1) as 1 | 2 | 3 | 4;
+    const nextSyDef = syLv < 4 ? SHIPYARD_TIERS[nextSyLv] : null;
+    mainAux = `<button id="d2-sy-upgrade" class="d2-subtle" ${syCheck.ok ? '' : 'disabled'} title="${syCheck.ok && nextSyDef ? `Yükselt: ${nextSyDef.goldCost} Altın, ${nextSyDef.industryCost} Sanayi` : syCheck.reason ?? 'Azami tersane seviyesi'}">
+      ${d2Icon('anchor', 16)} Kıyı Tersanesi · Sv.${syLv}/4 ${syCheck.ok ? '⬆ Yükselt' : ''}
+    </button>`;
+
+    const avail = navalUnits.filter((u) => canQueueNavalAtCity(state, city, u.id).ok);
+    const locked = navalUnits.filter((u) => !canQueueNavalAtCity(state, city, u.id).ok);
+
+    const renderShipCard = (u: (typeof navalUnits)[number], mini: boolean) => {
+      const check = canQueueNavalAtCity(state, city, u.id);
+      const isSel = selectedShip === u.id;
+      return `
+        <button data-d2-spick="${u.id}" class="d2-card ${mini ? 'mini' : ''} ${check.ok ? '' : 'dim'} ${isSel ? 'selected' : ''}" title="${u.name}${!check.ok && check.reason ? ' · ' + check.reason : ''}">
+          <span class="d2-thumb">${d2Art('ships', getShipSpriteIndex(u.id))}</span>
+          <span class="d2-ribbon">${ROMAN[u.tier] || u.tier}</span>
+          <span class="d2-cardText">
+            <strong>${u.name}</strong>
+            <span class="d2-caption">${d2Icon('swords', 14)}${u.attack} <i></i> ${d2Icon('shield', 14)}${u.defense}</span>
+          </span>
+          ${!check.ok ? `<span class="d2-locked">${d2Icon('lock-keyhole', 15)}</span>` : ''}
+          ${isSel ? `<i class="d2-mark">${d2Icon('check', 14)}</i>` : ''}
+        </button>
+      `;
+    };
+
+    mainContent = `
+      ${blockaded ? `<div class="enemy-hint" style="margin-bottom:10px">⚓ Bu liman düşman ablukası altında — gemi üretimi ve ticaret geliri kısıtlı!</div>` : ''}
+      ${avail.length ? `<div class="d2-groupTitle">İnşa edilebilir <span>${avail.length}</span><i></i></div><div class="d2-tiles">${avail.map((u) => renderShipCard(u, false)).join('')}</div>` : ''}
+      ${locked.length ? `<div class="d2-groupTitle">Kilitli veya kaynak yetersiz <span>${locked.length}</span><i></i></div><div class="d2-tiles compact">${locked.map((u) => renderShipCard(u, true)).join('')}</div>` : ''}
+    `;
+
+    const selDef = UNIT_TYPES[selectedShip];
+    if (selDef) {
+      const check = canQueueNavalAtCity(state, city, selDef.id);
+      const c = getEffectiveUnitCost(state, state.playerNationId, selDef.id);
+      const buildTurns = selDef.buildTurns ?? 2;
+      rightDetail = `
+        <div class="d2-artwork"><span class="d2-previewPic">${d2Art('ships', getShipSpriteIndex(selDef.id))}</span></div>
+        <div class="d2-name">
+          <div class="d2-eyebrow">Savaş Gemisi ◆ Kademe ${ROMAN[selDef.tier] || selDef.tier}</div>
+          <h2>${selDef.name}</h2>
+          <p>Kıyı Tersanesi’nde kızağa konur ve tamamlandığında liman çevresinde denize iner.</p>
+        </div>
+        ${LINE_HTML}
+        <div class="d2-facts">
+          <div class="d2-stats">
+            <span>${d2Icon('heart', 16)} Gövde <b>${selDef.maxHp}</b></span>
+            <span>${d2Icon('swords', 16)} Ateş <b>${selDef.attack}</b></span>
+            <span>${d2Icon('shield', 16)} Zırh <b>${selDef.defense}</b></span>
+            <span>${d2Icon('wind', 16)} Hız <b>${selDef.maxMp}</b></span>
+          </div>
+          ${infoRow('clock', 'İnşaat süresi', `${buildTurns} tur`)}
+          ${infoRow('anchor', 'Gerekli tersane', `Sv.${selDef.tier}`)}
+        </div>
+        <div class="d2-action">
+          <div class="d2-costTitle">Kızağa koyma maliyeti</div>
+          <div class="d2-prices">
+            <span class="${player.gold < c.gold ? 'red' : ''}">${d2Tiny(0)} ${c.gold}<small>Altın</small></span>
+            <span class="${player.manpower < c.manpower ? 'red' : ''}">${d2Tiny(2)} ${c.manpower}<small>Mürettebat</small></span>
+            ${c.industry > 0 ? `<span class="${player.industry < c.industry ? 'red' : ''}">${d2Tiny(3)} ${c.industry}<small>Sanayi</small></span>` : ''}
+          </div>
+          <button id="d2-naval-go" class="d2-primary ${check.ok ? '' : 'unavailable'}" ${check.ok ? '' : 'disabled'}>
+            ${d2Icon(check.ok ? 'anchor' : 'lock-keyhole', 18)}
+            ${check.ok ? 'Kızağa Koy' : check.reason ?? 'İnşa Edilemez'}
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  // Bottom production queue strip
+  const queueItems: string[] = [];
+  if (city.construction) {
+    const bName = BUILDINGS[city.construction.buildingId]?.name ?? city.construction.buildingId;
+    queueItems.push(`🏗 ${bName} · ${city.construction.turnsRemaining} tur`);
+  }
+  if (city.navalQueue && city.navalQueue.length > 0) {
+    const firstShip = city.navalQueue[0];
+    const sName = UNIT_TYPES[firstShip.unitTypeId]?.name ?? firstShip.unitTypeId;
+    queueItems.push(`⚓ ${sName} · ${firstShip.turnsRemaining} tur${city.navalQueue.length > 1 ? ` (+${city.navalQueue.length - 1})` : ''}`);
+  }
+  const queueSummary = queueItems.length > 0 ? queueItems.join('  •  ') : 'Aktif inşaat yok';
+
+  const drawDivan = () => {
+    panel.classList.remove('hidden');
+    panel.classList.add('d2-city-overlay');
+    panel.innerHTML = `
+      <div class="d2-root">
+        <header class="d2-header">
+          <div class="d2-brand">${d2Tiny(15)} Şehir Divanı</div>
+          <div class="d2-resources">
+            ${topResources
+              .map(
+                (r) => `
+              <div class="d2-resource" title="${r.label} · Tur başına değişim">
+                ${d2Tiny(r.icon)}
+                <span><small>${r.label}</small><b>${r.val} ${gain(r.net)}</b></span>
+              </div>`
+              )
+              .join('')}
+          </div>
+          <div class="d2-tools">
+            <button id="d2-close" title="Haritaya Dön (Esc)" aria-label="Divanı kapat">${d2Icon('x', 24)}</button>
+          </div>
+        </header>
+
+        <aside class="d2-aside">
+          <div class="d2-identity">
+            ${d2Tiny(14, 'd2-crest')}
+            <div class="d2-city">
+              <button id="d2-prev-city" title="Önceki şehir">${d2Icon('chevron-left', 20)}</button>
+              <h2>${city.name}</h2>
+              <button id="d2-next-city" title="Sonraki şehir">${d2Icon('chevron-right', 20)}</button>
+            </div>
+            <div class="d2-lv">${city.isCapital ? 'Başkent' : nation.name} <i>◆</i> Seviye ${city.level}</div>
+          </div>
+
+          <nav class="d2-nav">
+            ${tabsDef
+              .map(
+                (t) => `
+              <button data-d2-tab="${t.id}" ${t.id === activeTab ? 'aria-current="page"' : ''} ${t.disabled ? 'disabled title="Bu şehirde kıyı yok"' : ''}>
+                ${d2Icon(t.icon, 20)} ${t.label} ${t.id === activeTab ? '<b>◆</b>' : ''}
+              </button>`
+              )
+              .join('')}
+          </nav>
+
+          <div class="d2-summary">
+            ${LINE_HTML}
+            ${infoRow('users', 'Nüfus', fmt(pop))}
+            ${infoRow('shield', 'Savunma', `+%${defPct}`)}
+            ${infoRow('package', 'İkmal', `${supplyRange} kare`)}
+            <button id="d2-garrison-btn" class="d2-garrison" ${garrisonCount ? '' : 'disabled'} title="${garrisonCount ? 'Garnizon birliğini seç' : 'Şehirde birlik yok'}">
+              ${d2Icon('flag', 16)} Garnizon <b>${garrisonCount}</b>
+            </button>
+          </div>
+
+          <div class="d2-turn">
+            <button id="d2-back-map" class="d2-rim">${d2Icon('arrow-left', 17)} Haritaya Dön</button>
+          </div>
+        </aside>
+
+        <main class="d2-main">
+          <div class="d2-title">
+            <h1>${mainTitle}</h1>
+            ${mainAux}
+          </div>
+          ${mainSubNav}
+          <div class="d2-scroll scroll-d">${mainContent}</div>
+          <div class="d2-queue">
+            <span class="d2-queueIcon">${d2Icon('hammer', 20)}</span>
+            <span>Üretim sırası <b>${queueItems.length}</b></span>
+            <span class="d2-jobs">${queueSummary}</span>
+          </div>
+        </main>
+
+        <section class="d2-details">
+          ${rightDetail}
+        </section>
       </div>
-    </section>
-  </div>`;
+    `;
+
+    // Bind events
+    panel.querySelector('#d2-close')?.addEventListener('click', cb.onCloseCity);
+    panel.querySelector('#d2-back-map')?.addEventListener('click', cb.onCloseCity);
+    panel.querySelector('#d2-prev-city')?.addEventListener('click', () => cb.onCycleCity(-1));
+    panel.querySelector('#d2-next-city')?.addEventListener('click', () => cb.onCycleCity(1));
+    panel.querySelector('#d2-garrison-btn')?.addEventListener('click', () => {
+      if (unitHere) cb.onSelectUnit(unitHere.id);
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-tab]').forEach((b) => {
+      b.addEventListener('click', () => cb.onSetCityTab(b.dataset.d2Tab as CityTab));
+    });
+
+    // Manage tab actions
+    panel.querySelector('#d2-auto-dev')?.addEventListener('click', cb.onToggleAutoDevelop);
+    panel.querySelector('#d2-tax-all')?.addEventListener('click', () => cb.onSetAllTax(city.taxLevel));
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-tax]').forEach((b) => {
+      b.addEventListener('click', () => cb.onSetTax(city.id, b.dataset.d2Tax as TaxLevel));
+    });
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-spec]').forEach((b) => {
+      b.addEventListener('click', () => cb.onSetSpecialization(city.id, b.dataset.d2Spec as CitySpecializationId));
+    });
+    panel.querySelector('#d2-upgrade-city')?.addEventListener('click', () => cb.onUpgradeCity(city.id));
+    panel.querySelector('#d2-repair-fort')?.addEventListener('click', () => cb.onRepairFort(city.id));
+
+    // Build tab actions
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-bsub]').forEach((b) => {
+      b.addEventListener('click', () => {
+        buildSubTab = b.dataset.d2Bsub as 'built' | 'new' | 'infra';
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-bfilter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        buildFilter = b.dataset.d2Bfilter || 'Tümü';
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-bpick]').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedBuilding = b.dataset.d2Bpick as BuildingId;
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
+    panel.querySelector('#d2-build-go')?.addEventListener('click', () => {
+      if (selectedBuilding) cb.onBuild(city.id, selectedBuilding);
+    });
+    panel.querySelector('#d2-demolish-go')?.addEventListener('click', () => {
+      if (selectedBuilding) cb.onDemolish(city.id, selectedBuilding);
+    });
+
+    // Recruit tab actions
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-rfilter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        recruitFilter = b.dataset.d2Rfilter || 'Tümü';
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-upick]').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedUnit = b.dataset.d2Upick || selectedUnit;
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
+    panel.querySelector('#d2-recruit-go')?.addEventListener('click', () => {
+      if (selectedUnit) cb.onRecruit(city.id, selectedUnit);
+    });
+
+    // Shipyard tab actions
+    panel.querySelector('#d2-sy-upgrade')?.addEventListener('click', () => cb.onUpgradeShipyard(city.id));
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-spick]').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedShip = b.dataset.d2Spick || selectedShip;
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
+    panel.querySelector('#d2-naval-go')?.addEventListener('click', () => {
+      if (selectedShip) cb.onQueueNaval(city.id, selectedShip);
+    });
+  };
+
+  repaint(panel, drawDivan);
 }

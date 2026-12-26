@@ -303,8 +303,10 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
 
   // Sağ komuta paneli (Birlik / Şehir / Bağımsız Topçu Tesisi)
   if (ui.selectedUnitId && state.units[ui.selectedUnitId]) {
+    panel.classList.remove('d2-city-overlay');
     renderUnitPanel(panel, state, ui.selectedUnitId, ui.combatPreview, ui.barrageUnitId === ui.selectedUnitId, cb,ui.marchStatus,ui.choosingMarch);
   } else if (ui.selectedFacilityId && state.facilities?.[ui.selectedFacilityId]) {
+    panel.classList.remove('d2-city-overlay');
     renderFacilityPanel(panel, state, ui.selectedFacilityId, cb);
   } else if (ui.selectedCityId && state.cities[ui.selectedCityId]) {
     renderModernCityPanel(panel, state, ui.selectedCityId, ui.cityTab, {
@@ -325,6 +327,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
       onCycleCity: cb.onCycleCity,
     });
   } else {
+    panel.classList.remove('d2-city-overlay');
     panel.classList.add('hidden');
   }
 
