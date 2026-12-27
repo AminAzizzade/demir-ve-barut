@@ -417,20 +417,78 @@
 .dv-legend .working .d2-i { color: #e4be76; }
 .dv-legend .done .d2-i { color: #9fc8f9; }
 
-/* National Doctrine 4-Column Tree */
+/* National Doctrine Cards (Current Era Showcase + 4-Era View) */
 .dv-doc-tree.single-era {
-  grid-template-columns: minmax(0, 420px);
+  grid-template-columns: 1fr;
 }
-.dv-doc-tree .dv-edict {
-  min-height: clamp(132px, 21vh, 210px);
-  flex: 1;
+.dv-doc-single-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding-top: 6px;
 }
-.dv-doc-tree .dv-edict .dv-painting .d2-pic.edicts {
+.dv-doc-col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dv-doc-card {
+  width: 100%;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  overflow: hidden;
+  border: 1px solid #78674399;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #162829 0%, #101d1f 100%);
+  text-align: left;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.dv-doc-card:hover {
+  border-color: #f1c275;
+}
+.dv-doc-card.selected {
+  border-color: #f1c275 !important;
+  box-shadow: inset 0 0 0 1px #edbb6b66, 0 0 18px #c7984e2e;
+  background: linear-gradient(180deg, #3c2f1d 0%, #201c16 100%) !important;
+}
+.dv-doc-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #0b1416;
+  border-bottom: 1px solid var(--d2-line);
+}
+.dv-doc-art .d2-pic.edicts {
   width: 100%;
   height: 100%;
-  aspect-ratio: auto;
-  top: 0;
 }
+.dv-doc-card.locked .dv-doc-art .d2-pic.edicts {
+  filter: saturate(0.55) brightness(0.75);
+}
+.dv-doc-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+}
+.dv-doc-info .dv-edTitle {
+  color: var(--d2-cream);
+  font-size: clamp(15px, 1.15vw, 21px);
+  max-width: none;
+}
+.dv-doc-info small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #b8c7c3;
+  font-size: 0.88em;
+}
+.dv-doc-card.ready .dv-edState { color: var(--d2-bright); }
+.dv-doc-card.working .dv-edState { color: var(--d2-gold); }
+.dv-doc-card.done .dv-edState { color: #9fc8f9; }
+.dv-doc-card.locked .dv-edState { color: #a4afa6; }
 
 .dv-edGrid {
   display: flex;
