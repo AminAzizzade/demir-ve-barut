@@ -50,7 +50,7 @@ const BRANCH_LUCIDE: Record<TechBranch, string> = {
   cavalry: 'swords',
   artillery: 'flame',
   naval: 'anchor',
-  command: 'award',
+  command: 'medal',
   industry: 'factory',
   economy: 'coins',
   logistics: 'truck',
@@ -243,7 +243,7 @@ export function renderModernTechModal(
         const doneN = list.filter(isDone).length;
         return `
           <button data-dv-branch="${br}" class="${!onlyReady && activeBranch === br ? 'chosen' : ''}">
-            ${d2Icon(BRANCH_LUCIDE[br], 17)} ${BRANCH_LABELS[br]} <small>${doneN}/${list.length}</small>
+            ${d2Icon(BRANCH_LUCIDE[br], 17)} ${BRANCH_LABELS[br].label} <small>${doneN}/${list.length}</small>
           </button>`;
       }).join('');
 
@@ -301,7 +301,7 @@ export function renderModernTechModal(
       ? UNIVERSAL_BRANCHES.map((br) => {
           const list = readyUniversal.filter((t) => t.branch === br);
           if (list.length === 0) return '';
-          return `<div class="dv-sub"><h3>${BRANCH_LABELS[br]}</h3><i></i></div><div class="dv-readygrid">${list.map((t, i) => renderNode(t, i)).join('')}</div>`;
+          return `<div class="dv-sub"><h3>${BRANCH_LABELS[br].label}</h3><i></i></div><div class="dv-readygrid">${list.map((t, i) => renderNode(t, i)).join('')}</div>`;
         }).join('') || '<p style="color:#a9b5af;padding:14px 0">Bu çağda hazır teknoloji yok.</p>'
       : `<div class="dv-tree">
           ${ERAS.map((era) => {
@@ -316,7 +316,7 @@ export function renderModernTechModal(
 
     mainBodyHtml = `
       <div class="dv-headline">
-        <h1>${onlyReady ? 'Hazır Teknolojiler' : BRANCH_LABELS[activeBranch]}</h1>
+        <h1>${onlyReady ? 'Hazır Teknolojiler' : BRANCH_LABELS[activeBranch].label}</h1>
         <div class="dv-options">
           <button id="dv-only-ready" class="d2-rim" style="${onlyReady ? 'background:#a9804044;border-color:#e4bf7d' : ''}">
             ${d2Icon(onlyReady ? 'circle-check' : 'list-filter', 16)} Sadece hazır <span class="dv-tag">${readyUniversal.length}</span>
@@ -375,7 +375,7 @@ export function renderModernTechModal(
     detailHtml = `
       ${techHeroArt(selected, Math.max(0, idxForArt))}
       <div class="dv-detailBody">
-        <div class="dv-eyebrow">Çağ ${ROMAN_ERA[selected.era]} ◆ ${selected.nationId ? 'Ulusal Doktrin' : BRANCH_LABELS[selected.branch]}</div>
+        <div class="dv-eyebrow">Çağ ${ROMAN_ERA[selected.era]} ◆ ${selected.nationId ? 'Ulusal Doktrin' : BRANCH_LABELS[selected.branch].label}</div>
         <h2>${selected.name}</h2>
         <div style="display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:.9em;color:${st === 'ready' ? '#8adcb1' : st === 'working' ? '#e4be76' : st === 'done' ? '#9fc8f9' : '#a4afa6'}">
           ${d2Icon(statusMeta[st].icon, 15)} ${statusMeta[st].label}

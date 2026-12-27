@@ -483,7 +483,10 @@
   flex: none;
   height: clamp(135px, 22vh, 250px);
 }
-.dv-detail > .dv-painting { mask-image: linear-gradient(black 62%, transparent); }
+.dv-detail > .dv-painting {
+  height: clamp(110px, 18vh, 200px);
+  mask-image: linear-gradient(black 62%, transparent);
+}
 .dv-painting .d2-pic { width: max(103cqw, 155cqh); aspect-ratio: 1.5; position: absolute; }
 .dv-painting .d2-pic.edicts,
 .dv-painting .d2-pic.ships { width: max(103cqw, 165cqh); aspect-ratio: 1.6; }
@@ -530,7 +533,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.45em;
-  min-height: 36px;
+  min-height: 31px;
   border-bottom: 1px solid #ddefd714;
   color: #bfcac3;
   text-align: left;
