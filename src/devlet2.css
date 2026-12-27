@@ -9,10 +9,15 @@
 
 #tech-modal.dv-modal,
 #diplomacy-modal.dv-modal {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
   padding: 0 !important;
   align-items: stretch !important;
   justify-content: stretch !important;
   background: #0c1517 !important;
+  overflow: hidden !important;
   z-index: 85 !important;
 }
 
