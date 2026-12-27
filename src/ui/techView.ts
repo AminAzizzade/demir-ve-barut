@@ -250,13 +250,13 @@ export function renderModernTechModal(
   // Main body
   let mainBodyHtml = '';
   if (isNational) {
-    const eraRows = ERAS.filter((era) => doctrineEra === 0 || doctrineEra === era)
+    const visibleEras = ERAS.filter((era) => doctrineEra === 0 || doctrineEra === era);
+    const colsHtml = visibleEras
       .map((era) => {
         const list = nationalTechs.filter((t) => t.era === era);
-        if (list.length === 0) return '';
         return `
-          <div class="dv-eraRow">
-            <div class="dv-eraLabel">Çağ ${ROMAN_ERA[era]} <i></i><small>${ERA_NAMES[era]}</small></div>
+          <div class="dv-col ${era === player.era ? 'now' : ''}">
+            <div class="dv-colTitle"><span>Çağ ${ROMAN_ERA[era]}</span><b>${ERA_NAMES[era]}</b></div>
             ${list
               .map((t, i) => {
                 const st = statusOf(t);
@@ -264,11 +264,11 @@ export function renderModernTechModal(
                 const turns = estimateTechTurnsRemaining(state, nationId, t.id);
                 const picIdx = ((era - 1) * 2 + i) % 8;
                 return `
-                  <button data-dv-pick="${t.id}" class="dv-edict ${st} ${selected?.id === t.id ? 'selected' : ''}">
+                  <button data-dv-pick="${t.id}" class="dv-edict ${st} ${selected?.id === t.id ? 'selected' : ''}" title="${t.name} · ${statusMeta[st].label}">
                     <div class="dv-painting">${dvArt('edicts', picIdx)}</div>
                     <span class="dv-edTitle">${t.name}</span>
-                    <small>${st === 'done' ? 'Tamamlandı' : `${d2Icon('book-open', 13)} ${sCost} bilim · ${turns} tur`}</small>
-                    <span class="dv-edState">${d2Icon(statusMeta[st].icon, 16)}</span>
+                    <small>${st === 'done' ? 'Tamamlandı' : `${d2Icon('book-open', 13)} ${sCost} · ${turns}t`}</small>
+                    <span class="dv-edState">${d2Icon(statusMeta[st].icon, 15)}</span>
                   </button>`;
               })
               .join('')}
@@ -281,7 +281,12 @@ export function renderModernTechModal(
         <h1>${nation.name} Doktrini</h1>
         <span class="dv-tag">${nationalTechs.filter(isDone).length} / ${nationalTechs.length}</span>
       </div>
-      <div class="dv-edGrid">${eraRows}</div>
+      <div class="dv-tree dv-doc-tree ${visibleEras.length === 1 ? 'single-era' : ''}">${colsHtml}</div>
+      <div class="dv-legend">
+        ${(['ready', 'working', 'done', 'locked'] as const)
+          .map((k) => `<span class="${k}">${d2Icon(statusMeta[k].icon, 14)} ${statusMeta[k].label}</span>`)
+          .join('')}
+      </div>
     `;
   } else {
     const renderNode = (t: TechDef, idx: number) => {

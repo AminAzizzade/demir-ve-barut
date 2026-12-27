@@ -412,7 +412,21 @@
 .dv-legend .working .d2-i { color: #e4be76; }
 .dv-legend .done .d2-i { color: #9fc8f9; }
 
-/* National Doctrine Edicts */
+/* National Doctrine 4-Column Tree */
+.dv-doc-tree.single-era {
+  grid-template-columns: minmax(0, 420px);
+}
+.dv-doc-tree .dv-edict {
+  min-height: clamp(132px, 21vh, 210px);
+  flex: 1;
+}
+.dv-doc-tree .dv-edict .dv-painting .d2-pic.edicts {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  top: 0;
+}
+
 .dv-edGrid {
   display: flex;
   flex-direction: column;
@@ -484,8 +498,26 @@
   height: clamp(135px, 22vh, 250px);
 }
 .dv-detail > .dv-painting {
-  height: clamp(110px, 18vh, 200px);
-  mask-image: linear-gradient(black 62%, transparent);
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  max-height: 220px;
+  min-height: 148px;
+  background: #0d181a;
+  border-bottom: 1px solid var(--d2-line);
+  mask-image: none;
+}
+.dv-detail > .dv-painting .d2-pic {
+  position: static;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+.dv-detail > .dv-painting .d2-pic.men {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
 }
 .dv-painting .d2-pic { width: max(103cqw, 155cqh); aspect-ratio: 1.5; position: absolute; }
 .dv-painting .d2-pic.edicts,
@@ -557,7 +589,17 @@
 }
 .dv-chips button:hover { border-color: var(--d2-gold); }
 
-.dv-cta { margin-top: auto; padding-top: 1em; display: flex; flex-direction: column; gap: 8px; }
+.dv-cta {
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0 10px;
+  background: linear-gradient(180deg, rgba(16, 32, 33, 0) 0%, #102021 22%, #102021 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 4;
+}
 .dv-primary {
   width: 100%;
   color: #34220e !important;
