@@ -1,6 +1,7 @@
 import {allianceLimit} from '../core/systems/nationalPowers.js';
-import { hexKey, hexNeighbors } from '../core/hex/coords.js';
-import { art, heading, icon, meter, signed } from './divan.js';
+import { art, icon, signed } from './divan.js';
+import { D2_MOTIF, d2Icon, ensureDivanSprite } from './divanSprite.js';
+import { ATLAS_MARKERS, ATLAS_NATION_ORDER, ATLAS_SHORT_NAMES, EUROPE_GEO, EUROPE_TERRITORIES } from '../data/europeMap.js';
 import { AIPosture, DiplomaticFactor, GameState } from '../core/types.js';
 import { NATIONS, RELIGION_LABELS } from '../data/nations.js';
 import {
@@ -68,6 +69,49 @@ export interface DiplomacyCallbacks {
   onActivateHomelandDefense: () => void;
 }
 
+const LINE_HTML = `<div class="d2-line">${D2_MOTIF}</div>`;
+type DvSheet = 'discover' | 'atlas' | 'edicts' | 'icons';
+const DV_GRID: Record<DvSheet, [number, number]> = { discover: [2, 2], atlas: [3, 4], edicts: [2, 4], icons: [4, 4] };
+function dvArt(sheet: DvSheet, index: number, cl = ''): string {
+  const [cols, rows] = DV_GRID[sheet];
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  return `<span class="d2-pic ${sheet} ${cl}" style="background-size:${100 * cols}% ${100 * rows}%;background-position:${(col * 100) / (cols - 1)}% ${(row * 100) / (rows - 1)}%" aria-hidden="true"></span>`;
+}
+const dvTiny = (idx: number, cl = '') => dvArt('icons', idx, cl);
+
+let atlasZoom = 1;
+let atlasCenterId = '';
+
+const TONES: Array<[number, [number, number, number]]> = [
+  [-100, [91, 13, 26]],
+  [-75, [143, 33, 39]],
+  [-50, [192, 61, 50]],
+  [-25, [225, 125, 103]],
+  [-10, [241, 169, 145]],
+  [0, [236, 227, 202]],
+  [10, [161, 209, 164]],
+  [25, [112, 186, 132]],
+  [50, [46, 143, 93]],
+  [75, [16, 97, 63]],
+  [100, [4, 56, 37]],
+];
+
+function relationTone(score: number): string {
+  const n = Math.max(-100, Math.min(100, score));
+  const i = Math.max(1, TONES.findIndex(([v]) => v >= n));
+  const [lo, a] = TONES[i - 1];
+  const [hi, b] = TONES[i];
+  return `rgb(${a.map((v, j) => Math.round(v + ((b[j] - v) * (n - lo)) / Math.max(1, hi - lo))).join(',')})`;
+}
+
+function scoreBadgeHtml(score: number): string {
+  const rgb = relationTone(score);
+  const nums = rgb.match(/[0-9]+/g)?.map(Number) ?? [200, 200, 200];
+  const lum = nums.reduce((s, v, idx) => s + [0.2126, 0.7152, 0.0722][idx] * ((v / 255 + 0.055) / 1.055) ** 2.4, 0);
+  return `<span class="dv-scoreBadge" style="background:${rgb};color:${lum > 0.18 ? '#101511' : '#fff'}">${signed(score)}</span>`;
+}
+
 export function renderModernDiplomacyModal(
   dipEl: HTMLElement,
   state: GameState,
@@ -78,35 +122,57 @@ export function renderModernDiplomacyModal(
   cb: DiplomacyCallbacks
 ): void {
   if (!isOpen) {
+    dipEl.classList.remove('dv-modal');
     dipEl.classList.add('hidden');
     return;
   }
 
+  ensureDivanSprite();
   const playerId = state.playerNationId;
   const otherNations = state.turnOrder.filter((id) => id !== playerId);
   const targetId = otherNations.includes(diplomacyTargetId) ? diplomacyTargetId : (otherNations[0] ?? 'france');
+  if (!atlasCenterId || !state.turnOrder.includes(atlasCenterId)) atlasCenterId = playerId;
 
   dipEl.classList.remove('hidden');
-  dipEl.innerHTML = `<div class="divan dip-d">
-    ${heading('Elçilik Divanı','dip',activeTab,[['embassy','Elçilik','building'],['network','İlişki Ağı','hand'],['homefront','İç Cephe','shield']])}
-    ${activeTab==='embassy'?renderEmbassyMasterDetail(state,playerId,otherNations,targetId,selectedPeaceDemands):
-      activeTab==='network'?'<div class="split-d network-d"></div>':renderHomefrontPanel(state,playerId)}
+  dipEl.classList.add('dv-modal');
+
+  const headerHtml = `
+    <header class="dv-header">
+      <div class="dv-brand">${dvTiny(15)} Devlet Divanı</div>
+      <nav class="dv-nav">
+        <button data-diptab="embassy" ${activeTab === 'embassy' ? 'aria-current="page"' : ''}>${d2Icon('landmark', 19)} Elçilik</button>
+        <button data-diptab="network" ${activeTab === 'network' ? 'aria-current="page"' : ''}>${d2Icon('globe', 19)} İlişki Ağı</button>
+        <button data-diptab="homefront" ${activeTab === 'homefront' ? 'aria-current="page"' : ''}>${d2Icon('shield', 19)} İç Cephe</button>
+      </nav>
+      <div class="dv-tools">
+        <button id="dip-close" title="Kapat (Esc)">${d2Icon('x', 24)}</button>
+      </div>
+    </header>
+  `;
+
+  if (activeTab === 'network') {
+    dipEl.innerHTML = `<div class="dv-root dv-wide">${headerHtml}<aside class="dv-aside" id="dv-net-side"></aside><main class="dv-main" id="dv-net-main"></main></div>`;
+    renderAtlasNetwork(dipEl, state, playerId, cb);
+  } else if (activeTab === 'homefront') {
+    dipEl.innerHTML = `<div class="dv-root">${headerHtml}${renderDevletHomefront(state, playerId)}</div>`;
+  } else {
+    dipEl.innerHTML = `<div class="divan dip-d" style="width:100%;height:100dvh;max-width:none;border-radius:0;border:0">
+      ${headerHtml}
+      ${renderEmbassyMasterDetail(state, playerId, otherNations, targetId, selectedPeaceDemands)}
     </div>`;
-  if(activeTab==='network'){
-    const root=dipEl.querySelector<HTMLElement>('.network-d')!;
-    renderMap(root,state,playerId);
-  }else if(activeTab==='embassy'){
     bindSearch(dipEl);
     bindProposals(dipEl);
   }
+
   document.getElementById('dip-close')?.addEventListener('click', cb.onClose);
+  document.getElementById('dv-dip-back')?.addEventListener('click', cb.onClose);
   dipEl.querySelectorAll<HTMLButtonElement>('button[data-diptab]').forEach((b) => {
     b.addEventListener('click', () => cb.onSetTab(b.dataset.diptab as DiplomacyTab));
   });
   dipEl.querySelectorAll<HTMLElement>('[data-diptarget]').forEach((el) => {
     el.addEventListener('click', () => {
       cb.onSelectTarget(el.dataset.diptarget!);
-      if (activeTab === 'network') cb.onSetTab('embassy');
+      if (activeTab !== 'embassy') cb.onSetTab('embassy');
     });
   });
 
@@ -534,72 +600,270 @@ function nationsList(state:GameState,ids:string[],center:string,selected:string,
     }).join('')}</div>`;
 }
 
-function renderMap(root:HTMLElement,state:GameState,center:string){
-  const borders:string[]=[], shores:string[]=[];
-  const edges=[[8.66,-5],[0,-10],[-8.66,-5],[-8.66,5],[0,10],[8.66,5]];
-  const paths=new Map<string,string[]>();
-  const xy=({q,r}:{q:number;r:number})=>[(q+r/2)*17.32,r*15];
-  for(const tile of Object.values(state.tiles)){
-    if(tile.terrain==='water') continue;
-    const id=tile.ownerNationId??'';
-    const [x,y]=xy(tile.coord);
-    hexNeighbors(tile.coord).forEach((pos,i)=>{
-      const other=state.tiles[hexKey(pos)];
-      const coast=!other||other.terrain==='water';
-      if(!coast && (other.ownerNationId===tile.ownerNationId||i>=3))return;
-      const [a,b]=edges[i],[c,d]=edges[(i+5)%6];
-      (coast?shores:borders).push('M'+(x+a).toFixed(2)+' '+(y+b)+'L'+(x+c).toFixed(2)+' '+(y+d));
-    });
-    if(!paths.has(id)) paths.set(id,[]);
-    paths.get(id)!.push(`M${x.toFixed(2)} ${y-10}l8.66 5v10l-8.66 5 -8.66 -5v-10Z`);
-  }
-  const width=state.cols*17.32,height=state.rows*15;
-  const colors=(id:string)=>id===center?'#fff8e4':!id?'#5d6247':(getRelation(state,center,id)?.score??0)<0?'#c62621':'#379820';
-  const cities=Object.values(state.cities);
-  const occupied:{x:number;y:number;w:number}[]=[];
-  const labels=state.turnOrder.map(id=>{
-    const city=cities.find(c=>c.nationId===id&&c.isCapital)??cities.find(c=>c.nationId===id);
-    if(!city)return '';
-    const [cx,cy]=xy(city.coord);
-    const w=(NATIONS[id].name.length+5)*width/206;
-    const x=Math.max(w,Math.min(width-w,cx));
-    const step=width/39;
-    let y=cy;
-    for(let i=1;i<32 && occupied.some(l=>Math.abs(x-l.x)<w+l.w&&Math.abs(y-l.y)<step);i++){
-      y=cy+Math.ceil(i/2)*(i%2?step:-step);
-    }
-    occupied.push({x,y,w});
-    const r=getRelation(state,center,id);
-    return `<text data-center="${id}" x="${x}" y="${y}" text-anchor="middle">${NATIONS[id].name} ${center===id?'★':signed(r?.score??0)}</text>`;
+function renderAtlasNetwork(dipEl: HTMLElement, state: GameState, playerId: string, cb: DiplomacyCallbacks): void {
+  const sideEl = dipEl.querySelector<HTMLElement>('#dv-net-side');
+  const mainEl = dipEl.querySelector<HTMLElement>('#dv-net-main');
+  if (!sideEl || !mainEl) return;
+
+  const center = state.turnOrder.includes(atlasCenterId) ? atlasCenterId : playerId;
+  const centerDef = NATIONS[center];
+  const ramp = TONES.map(([n]) => `${relationTone(n)} ${(n + 100) / 2}%`).join(',');
+
+  sideEl.innerHTML = `
+    <div class="dv-identity">
+      ${dvTiny(14)}
+      <div>
+        <h2>${centerDef.name}</h2>
+        <span>Merkez Ülke <i>◆</i> ${state.year}</span>
+      </div>
+    </div>
+    <div class="dv-sidehead">Avrupa Devletleri <b>${state.turnOrder.length}</b></div>
+    <div class="dv-sideList scroll-d">
+      ${state.turnOrder
+        .map((id) => {
+          const def = NATIONS[id];
+          const sc = id === center ? 0 : (getRelation(state, center, id)?.score ?? 0);
+          return `
+            <button data-atlas-center="${id}" class="${id === center ? 'chosen' : ''}">
+              <span class="dv-nation-dot" style="background:${def.color}"></span>
+              <span>${def.name}</span>
+              ${id === center ? '<b style="margin-left:auto;color:#f6cc72">★</b>' : `<span class="${sc < 0 ? 'red' : 'mint'}">${signed(sc)}</span>`}
+            </button>`;
+        })
+        .join('')}
+    </div>
+    <div class="dv-sideFoot">
+      ${
+        center !== playerId
+          ? `<button id="dv-atlas-embassy" class="dv-primary">${d2Icon('landmark', 16)} Elçilikte Aç</button>`
+          : ''
+      }
+      <button id="dv-dip-back" class="d2-rim" style="width:100%">${d2Icon('arrow-left', 16)} Haritaya Dön</button>
+    </div>
+  `;
+
+  const activeSet = new Set(state.turnOrder);
+  const fills = ATLAS_NATION_ORDER.map((nid, idx) => {
+    if (!activeSet.has(nid)) return '';
+    const isCenter = nid === center;
+    const sc = isCenter ? 0 : (getRelation(state, center, nid)?.score ?? 0);
+    const fill = isCenter ? '#f6cc72' : relationTone(sc);
+    return `<path class="region" data-atlas-center="${nid}" d="${EUROPE_TERRITORIES[idx]}" fill-rule="evenodd" fill="${fill}" stroke="#534632" stroke-width="1.7" stroke-linejoin="round"><title>${NATIONS[nid]?.name ?? nid} · ${isCenter ? 'Merkez' : signed(sc)}</title></path>`;
   }).join('');
-  root.innerHTML=`<section class="frame atlas-d"><h2>Avrupa • ${state.year}</h2>
-    <svg viewBox="-12 -12 ${width+24} ${height+24}">
-      ${Array.from(paths,([id,parts])=>`<path fill="${colors(id)}" stroke="${colors(id)}" stroke-width="0.8" ${id?`data-center="${id}"`:''} d="${parts.join('')}"/>`).join('')}
-      <path d="${borders.join('')}" stroke="#1f260d" stroke-width="2.4" fill="none"/><path d="${shores.join('')}" stroke="#d9b857" stroke-width="1.6" fill="none"/><g font-size="${width/56}">${labels}</g>
-    </svg><footer>■ Seçili ülke　 <b class="good">■ Olumlu veya nötr</b>　 <b class="bad">■ Olumsuz</b></footer></section>
-    <section class="frame countries-d"><div class="panorama" style="--art:url(${art(center==='prussia'?'gate':center==='britain'?'britain':'hall')})"><h2>${NATIONS[center].name}</h2>★ Merkez ülke</div>
-    <h2>Ülke seç</h2>${nationsList(state,state.turnOrder,center,center,true)}
-    <i>Haritanın merkezini değiştirmek için bir ülke seç.</i></section>`;
-  bindSearch(root);
-  root.querySelectorAll<HTMLElement>('[data-center]').forEach(el=>el.onclick=()=>renderMap(root,state,el.dataset.center!));
+
+  const centerIdx = ATLAS_NATION_ORDER.indexOf(center);
+  const centerOutline =
+    centerIdx >= 0
+      ? `<path d="${EUROPE_TERRITORIES[centerIdx]}" fill="none" stroke="#ffe4a2" stroke-width="3" stroke-linejoin="round" pointer-events="none"/>`
+      : '';
+
+  const labels = ATLAS_NATION_ORDER.map((nid, idx) => {
+    if (!activeSet.has(nid)) return '';
+    const [x, y] = ATLAS_MARKERS[idx];
+    const isCenter = nid === center;
+    const sc = isCenter ? 0 : (getRelation(state, center, nid)?.score ?? 0);
+    const short = ATLAS_SHORT_NAMES[nid] ?? NATIONS[nid]?.name ?? nid;
+    const cls = isCenter ? 'here' : sc < 0 ? 'hostile' : 'friendly';
+    return `<foreignObject x="${x - 115}" y="${y - 32}" width="230" height="64">
+      <div xmlns="http://www.w3.org/1999/xhtml" class="dv-pinWrap">
+        <button data-atlas-center="${nid}" class="dv-pin ${cls}" title="${NATIONS[nid]?.name} merkezli göster">
+          <span class="dv-nation-dot" style="background:${NATIONS[nid]?.color ?? '#888'}"></span>
+          <span>${short}</span>
+          ${isCenter ? '<b style="color:#f6cc72">★</b>' : scoreBadgeHtml(sc)}
+        </button>
+      </div>
+    </foreignObject>`;
+  }).join('');
+
+  const compassSvg = `<g transform="translate(107 138)" opacity=".82" fill="#b69558" text-anchor="middle"><circle r="55" stroke="#ad955c" fill="none"/><circle r="51" stroke="#ad955c" fill="none"/>${Array.from(
+    { length: 8 },
+    (_, n) =>
+      `<g transform="rotate(${45 * n}) scale(${n % 2 ? 0.63 : 1})"><path d="M0 -64L10 0H-10Z" fill="#efd497" stroke="#ba9d60"/><path d="M0 -64L10 0H0Z" fill="#685638"/></g>`
+  ).join('')}<circle r="8" stroke="#f4d187" fill="#263434"/><text y="-70" font-size="19">K</text></g>`;
+
+  mainEl.innerHTML = `
+    <div class="dv-mapHead">
+      <div>
+        <div class="dv-eyebrow">Avrupa ◆ ${state.year}</div>
+        <h1>İlişki Ağı</h1>
+      </div>
+      <div class="dv-options">
+        <button id="dv-zoom-out" class="d2-rim" ${atlasZoom <= 1 ? 'disabled' : ''} title="Uzaklaştır">${d2Icon('minus', 17)}</button>
+        <button id="dv-zoom-reset" class="d2-rim" title="${NATIONS[playerId].name} merkezli görünüm">${d2Icon('compass', 17)}</button>
+        <button id="dv-zoom-in" class="d2-rim" ${atlasZoom >= 2 ? 'disabled' : ''} title="Yakınlaştır">${d2Icon('plus', 17)}</button>
+      </div>
+    </div>
+    <div class="dv-canvas">
+      <svg viewBox="0 0 1240 750" style="width:${atlasZoom * 100}%;min-width:${atlasZoom * 780}px" xmlns="http://www.w3.org/2000/svg" aria-label="Avrupa devlet ilişkileri">
+        <defs>
+          <linearGradient id="dvLand" x2=".3" y2="1"><stop stop-color="#a79262"/><stop offset=".53" stop-color="#dac590"/><stop offset="1" stop-color="#a58c5a"/></linearGradient>
+          <path id="dvCoast" d="${EUROPE_GEO.coast}"/>
+          <clipPath id="dvMainland"><use href="#dvCoast"/></clipPath>
+        </defs>
+        <rect width="1240" height="750" fill="#244344"/>
+        <use href="#dvCoast" stroke="#759384" stroke-width="14" opacity=".21"/>
+        <use href="#dvCoast" stroke="#9dac8b" stroke-width="6" opacity=".5"/>
+        <use href="#dvCoast" stroke="#645936" stroke-width="1.4" fill="url(#dvLand)"/>
+        <g clip-path="url(#dvMainland)">${fills}${centerOutline}</g>
+        <g pointer-events="none">
+          <path d="${EUROPE_GEO.river}" fill="none" stroke="#44635d" stroke-width=".95" opacity=".37"/>
+          <path d="${EUROPE_GEO.grid}" fill="none" stroke="#4b5140" opacity=".21"/>
+          <g fill="#ede1af" font-family="Divan,serif" font-style="italic" letter-spacing="4" font-size="17" opacity=".7">
+            <text x="709" y="716">AKDENİZ</text>
+            <text x="945" y="468">KARADENİZ</text>
+            <text x="52" y="330">ATLAS</text>
+            <text x="30" y="358">OKYANUSU</text>
+          </g>
+          ${compassSvg}
+        </g>
+        ${labels}
+      </svg>
+    </div>
+    <div class="dv-mapFoot">
+      <span class="dv-nation-dot" style="background:${centerDef.color};width:14px;height:14px"></span>
+      <strong>${centerDef.name}</strong>
+      <div class="dv-relScale">
+        <div style="background:linear-gradient(to right,${ramp})"></div>
+        <span><b>−100</b><b>−50</b><b>0</b><b>+50</b><b>+100</b></span>
+      </div>
+      ${center !== playerId ? `<button id="dv-atlas-embassy-2" class="d2-rim">${d2Icon('landmark', 16)} Elçiliğe Git</button>` : '<small style="color:#a9b5af">Merkezi değiştirmek için bir ülkeye tıkla</small>'}
+    </div>
+  `;
+
+  dipEl.querySelectorAll<HTMLElement>('[data-atlas-center]').forEach((el) => {
+    el.addEventListener('click', () => {
+      atlasCenterId = el.dataset.atlasCenter!;
+      renderAtlasNetwork(dipEl, state, playerId, cb);
+    });
+  });
+  dipEl.querySelector('#dv-zoom-in')?.addEventListener('click', () => {
+    atlasZoom = Math.min(2, atlasZoom + 0.35);
+    renderAtlasNetwork(dipEl, state, playerId, cb);
+  });
+  dipEl.querySelector('#dv-zoom-out')?.addEventListener('click', () => {
+    atlasZoom = Math.max(1, atlasZoom - 0.35);
+    renderAtlasNetwork(dipEl, state, playerId, cb);
+  });
+  dipEl.querySelector('#dv-zoom-reset')?.addEventListener('click', () => {
+    atlasCenterId = playerId;
+    atlasZoom = 1;
+    renderAtlasNetwork(dipEl, state, playerId, cb);
+  });
+  const openEmb = () => {
+    cb.onSelectTarget(center);
+    cb.onSetTab('embassy');
+  };
+  dipEl.querySelector('#dv-atlas-embassy')?.addEventListener('click', openEmb);
+  dipEl.querySelector('#dv-atlas-embassy-2')?.addEventListener('click', openEmb);
+  dipEl.querySelector('#dv-dip-back')?.addEventListener('click', cb.onClose);
 }
 
-function renderHomefrontPanel(state:GameState,playerId:string){
-  const p=state.nations[playerId], h=canActivateHomelandDefense(state,playerId);
-  const stat=(pic:string,label:string,n:number)=>`<div class="pulse-d">${icon(pic)}<div><div class="line-d">${label}<b>${n} / 100</b></div>${meter(n)}</div></div>`;
-  return `<div class="panorama home-d ${playerId==='prussia'?'':'plain-d'}" style="--art:url(${art('home')})">
-    <h2>${NATIONS[playerId].name} • ${state.year}</h2><div class="d-name">İç Cephe</div>
-    <i>${h.avgSatisfaction>=50?'Halkın düzeni ve vergi uyumu sağlam.':'Halk memnuniyeti düşük.'}</i></div>
-    <div class="split-d front-d"><section class="frame scroll-d"><h2>Halkın nabzı</h2>
-    ${stat('happy','Halk memnuniyeti',Math.round(h.avgSatisfaction))}
-    ${stat('fire','Rövanşizm',p.revanchismPotential)}
-    <i>${p.revanchismTurns>0?p.revanchismTurns+' tur etkin':'35 puanda diplomatik kriz riski doğar.'}</i></section>
-    <section class="frame detail-d scroll-d"><h2>${icon('shield')} Vatan savunması</h2>
-    <i>5 tur sürer</i><div class="line-d">Milis maliyeti <b class="good">−%35</b></div>
-    <div class="line-d">Vergi ve sanayi <b class="bad">−%25</b></div>
-    <h2>İlan koşulları</h2>
-    <div class="line-d">Halk memnuniyeti ≥ %45 <b class="${h.hasSatisfactionReq?'good':'bad'}">%${Math.round(h.avgSatisfaction)}</b></div>
-    <div class="line-d">İşgal edilen ana şehirler ≥ %25 <b class="${h.hasOccupiedReq?'good':'bad'}">%${Math.round(h.occupiedRatio*100)}</b></div>
-    <button class="cta" id="btn-homeland" ${h.can?'':'disabled'}>${p.homelandDefenseTurns>0?'Etkin · '+p.homelandDefenseTurns+' tur kaldı':'Vatan Savunması İlan Et'}</button></section></div>`;
+function renderDevletHomefront(state: GameState, playerId: string): string {
+  const p = state.nations[playerId];
+  const nDef = NATIONS[playerId];
+  const h = canActivateHomelandDefense(state, playerId);
+  const avgSat = Math.round(h.avgSatisfaction);
+  const occPct = Math.round(h.occupiedRatio * 100);
+  const rep = getReputation(state, playerId);
+  const enemies = state.turnOrder.filter((id) => id !== playerId && areAtWar(state, playerId, id));
+  const allies = countIndependentAllies(state, playerId);
+  const trades = countTradePacts(state, playerId);
+
+  return `
+    <aside class="dv-aside">
+      <div class="dv-identity">
+        ${dvTiny(14)}
+        <div>
+          <h2>${nDef.name}</h2>
+          <span>${state.year} <i>◆</i> Tur ${state.turn}</span>
+        </div>
+      </div>
+      <div class="dv-sidehead">Devlet Özeti</div>
+      <div style="padding:0 var(--g);flex:1;overflow:auto">
+        <div class="dv-record"><span>${d2Icon('coins', 16)} Hazine</span><b>${Math.round(p.gold).toLocaleString('tr-TR')}</b></div>
+        <div class="dv-record"><span>${d2Icon('crown', 16)} İtibar</span><b>${rep} / 100</b></div>
+        <div class="dv-record"><span>${d2Icon('swords', 16)} Aktif Savaş</span><b>${enemies.length}</b></div>
+        <div class="dv-record"><span>${d2Icon('handshake', 16)} İttifak / Ticaret</span><b>${allies} / ${trades}</b></div>
+        ${LINE_HTML}
+        <div class="dv-sub"><h3>Savaş Hâli</h3><i></i></div>
+        ${
+          enemies.length
+            ? enemies
+                .map(
+                  (eid) => `
+                <button data-diptarget="${eid}" class="d2-rim" style="width:100%;justify-content:space-between;margin-bottom:6px">
+                  <span style="display:flex;align-items:center;gap:6px"><span class="dv-nation-dot" style="background:${NATIONS[eid].color}"></span> ${NATIONS[eid].name}</span>
+                  ${d2Icon('chevron-right', 15)}
+                </button>`
+                )
+                .join('')
+            : '<div style="color:#a9b5af;font-size:.9em">Aktif savaş yok — barış hâli sürüyor.</div>'
+        }
+      </div>
+      <div class="dv-sideFoot">
+        <button id="dv-dip-back" class="d2-rim" style="width:100%">${d2Icon('arrow-left', 16)} Haritaya Dön</button>
+      </div>
+    </aside>
+
+    <main class="dv-main scroll-d">
+      <section class="dv-hero">
+        <div class="dv-painting">${dvArt('discover', 3)}</div>
+        <div>
+          <div class="dv-eyebrow">${nDef.name} ◆ ${state.year}</div>
+          <h1>İç Cephe</h1>
+          <span style="color:#d4dcd3">${avgSat >= 45 ? 'Halkın düzeni ve vergi uyumu sağlam.' : 'Halkın güveni sarsıldı — vergi veya savaş yükünü azalt.'}</span>
+        </div>
+      </section>
+      <div class="dv-sub"><h3>Halkın Nabzı</h3><i></i></div>
+      <div class="dv-pulse">
+        <article>
+          ${dvTiny(5)}
+          <div>
+            <h3><span>Halk Memnuniyeti</span><b>${avgSat} <small>/ 100</small></b></h3>
+            <div class="dv-scale"><div class="dv-meter"><i style="width:${avgSat}%"></i></div><b style="left:45%"></b></div>
+            <p>Vatan Savunması ilanı için en az %45 memnuniyet gerekir.</p>
+          </div>
+        </article>
+        <article>
+          ${dvTiny(8)}
+          <div>
+            <h3><span>Rövanşizm</span><b>${p.revanchismPotential} <small>/ 100</small></b></h3>
+            <div class="dv-scale"><div class="dv-meter hot"><i style="width:${Math.min(100, p.revanchismPotential)}%"></i></div><b style="left:35%"></b></div>
+            <p>${p.revanchismTurns > 0 ? `Aktif rövanşizm dalgası: ${p.revanchismTurns} tur kaldı.` : '35 puanda diplomatik kriz ve intikam savaşı riski doğar.'}</p>
+          </div>
+        </article>
+        <article>
+          ${dvTiny(10)}
+          <div>
+            <h3><span>İşgal Edilen Ana Şehirler</span><b>%${occPct}</b></h3>
+            <div class="dv-scale"><div class="dv-meter gauge"><i style="width:${Math.min(100, occPct)}%"></i></div><b style="left:25%"></b></div>
+            <p>Vatan Savunması ilanı için çekirdek şehirlerin en az %25’i işgal altında olmalıdır.</p>
+          </div>
+        </article>
+      </div>
+    </main>
+
+    <section class="dv-detail scroll-d">
+      <div class="dv-painting">${dvArt('edicts', 7)}</div>
+      <div class="dv-detailBody">
+        <div class="dv-eyebrow">Millî Seferberlik</div>
+        <h2>Vatan Savunması</h2>
+        <p class="dv-desc">${p.homelandDefenseTurns > 0 ? `Vatan Savunması aktif — ${p.homelandDefenseTurns} tur kaldı.` : '5 tur boyunca milis maliyeti düşer; vergi ve sanayi gelirleri geçici olarak azalır.'}</p>
+        ${LINE_HTML}
+        <div class="dv-record mint"><span>${d2Icon('shield', 16)} Milis maliyeti</span><b>−%35</b></div>
+        <div class="dv-record red"><span>${d2Icon('coins', 16)} Vergi geliri</span><b>−%25</b></div>
+        <div class="dv-record red"><span>${d2Icon('factory', 16)} Sanayi üretimi</span><b>−%25</b></div>
+        <div class="dv-sub"><h3>İlan Koşulları</h3><i></i></div>
+        <div class="dv-record ${h.hasSatisfactionReq ? 'mint' : 'red'}"><span>${d2Icon(h.hasSatisfactionReq ? 'circle-check' : 'circle-x', 16)} Memnuniyet ≥ %45</span><b>%${avgSat}</b></div>
+        <div class="dv-record ${h.hasOccupiedReq ? 'mint' : 'red'}"><span>${d2Icon(h.hasOccupiedReq ? 'circle-check' : 'circle-x', 16)} İşgal oranı ≥ %25</span><b>%${occPct}</b></div>
+        <div class="dv-cta">
+          <button id="btn-homeland" class="dv-primary ${h.can ? '' : 'muted'}" ${h.can ? '' : 'disabled'}>
+            ${d2Icon(p.homelandDefenseTurns > 0 || h.can ? 'shield' : 'lock-keyhole', 18)}
+            ${p.homelandDefenseTurns > 0 ? `Etkin · ${p.homelandDefenseTurns} tur kaldı` : 'Vatan Savunması İlan Et'}
+          </button>
+        </div>
+      </div>
+    </section>
+  `;
 }
 

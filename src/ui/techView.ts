@@ -1,5 +1,6 @@
 import { militaryPreview } from '../core/systems/militaryTech.js';
-import { heading, meter, repaint } from './divan.js';
+import { repaint } from './divan.js';
+import { D2_MOTIF, d2Icon, ensureDivanSprite } from './divanSprite.js';
 import { EraNumber, GameState, TechBranch, TechDef } from '../core/types.js';
 import { NATIONS } from '../data/nations.js';
 import { UNIT_TYPES } from '../data/units.js';
@@ -16,7 +17,6 @@ import {
   getEffectiveTechScienceCost,
   getEraProgressInfo,
   getMissingPrereqs,
-  getPerSlotResearchRate,
   getResearchSlotCapacity,
   getTechPrerequisiteIds,
   isEraUnlocked,
@@ -44,32 +44,108 @@ const UNIVERSAL_BRANCHES: TechBranch[] = [
   'agriculture',
 ];
 
-const BRANCH_ICON: Record<TechBranch, string> = {
-  infantry: '🪖',
-  skirmisher: '🎯',
-  cavalry: '🐎',
-  artillery: '💣',
-  naval: '⚓',
-  command: '🎖',
-  industry: '⚙',
-  economy: '💰',
-  logistics: '📦',
-  science: '📚',
-  agriculture: '🌾',
-  national: '★',
+const BRANCH_LUCIDE: Record<TechBranch, string> = {
+  infantry: 'shield',
+  skirmisher: 'crosshair',
+  cavalry: 'swords',
+  artillery: 'flame',
+  naval: 'anchor',
+  command: 'award',
+  industry: 'factory',
+  economy: 'coins',
+  logistics: 'truck',
+  science: 'graduation-cap',
+  agriculture: 'wheat',
+  national: 'crown',
 };
 
 const ERAS: EraNumber[] = [1, 2, 3, 4];
-const ROMAN_ERA = ['I', 'II', 'III', 'IV'];
+const ROMAN_ERA = ['', 'I', 'II', 'III', 'IV'];
+const LINE_HTML = `<div class="d2-line">${D2_MOTIF}</div>`;
 
-let branchFilter = '';
+type Sheet = 'discover' | 'atlas' | 'edicts' | 'tech' | 'places' | 'men' | 'ships' | 'new' | 'gold' | 'icons';
+const SHEET_GRID: Record<Sheet, [number, number]> = {
+  discover: [2, 2],
+  atlas: [3, 4],
+  edicts: [2, 4],
+  tech: [4, 4],
+  places: [2, 2],
+  men: [4, 2],
+  ships: [2, 4],
+  new: [4, 4],
+  gold: [2, 2],
+  icons: [4, 4],
+};
+
+function dvArt(sheet: Sheet, index: number, cl = ''): string {
+  const [cols, rows] = SHEET_GRID[sheet];
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  const bx = cols > 1 ? (col * 100) / (cols - 1) : 0;
+  const by = rows > 1 ? (row * 100) / (rows - 1) : 0;
+  return `<span class="d2-pic ${sheet} ${cl}" style="background-size:${100 * cols}% ${100 * rows}%;background-position:${bx}% ${by}%" aria-hidden="true"></span>`;
+}
+const dvTiny = (idx: number, cl = '') => dvArt('icons', idx, cl);
+
+function techTileArt(t: TechDef, idxInEra: number): string {
+  const bIdx = UNIVERSAL_BRANCHES.indexOf(t.branch);
+  const iconMap: Record<number, number[]> = {
+    4: [11, 9, 11, 11],
+    6: [3, 7, 3, 7],
+    7: [0, 6, 0, 6],
+    8: [2, 3, 1, 10],
+    9: [4, 9, 4, 9],
+    10: [1, 12, 1, 12],
+  };
+  const mapped = iconMap[bIdx];
+  if (mapped) return dvArt('icons', mapped[(t.era + idxInEra) % 4]);
+  const pic = ((Math.max(0, bIdx) * 3 + t.era + idxInEra) % 16);
+  return dvArt('tech', pic);
+}
+
+function techHeroArt(t: TechDef, idx: number): string {
+  if (t.nationId) return `<div class="dv-painting">${dvArt('edicts', idx % 8)}</div>`;
+  const defaults: Record<TechBranch, [Sheet, number]> = {
+    infantry: ['discover', 0],
+    skirmisher: ['men', 2],
+    cavalry: ['men', 4],
+    artillery: ['edicts', 0],
+    naval: ['ships', 0],
+    command: ['discover', 2],
+    industry: ['new', 5],
+    economy: ['places', 0],
+    logistics: ['new', 12],
+    science: ['edicts', 2],
+    agriculture: ['new', 8],
+    national: ['edicts', 1],
+  };
+  const alts: Record<TechBranch, [Sheet, number]> = {
+    infantry: ['places', 1],
+    skirmisher: ['men', 1],
+    cavalry: ['men', 5],
+    artillery: ['places', 3],
+    naval: ['ships', 1],
+    command: ['edicts', 3],
+    industry: ['new', 1],
+    economy: ['new', 6],
+    logistics: ['new', 13],
+    science: ['new', 7],
+    agriculture: ['new', 10],
+    national: ['edicts', 4],
+  };
+  const [sheet, pic] = (idx % 2 === 1 ? alts[t.branch] : defaults[t.branch]) ?? ['discover', 0];
+  return `<div class="dv-painting">${dvArt(sheet, pic)}</div>`;
+}
+
+let activeBranch: TechBranch = 'infantry';
 let onlyReady = false;
+let doctrineEra: 0 | EraNumber = 0; // 0 = all eras
 const picked = { universal: '', national: '' };
 
 export function selectCompletedTech(tech: TechDef): TechViewTab {
   const tab = tech.nationId ? 'national' : 'universal';
   onlyReady = false;
-  branchFilter = '';
+  if (!tech.nationId && UNIVERSAL_BRANCHES.includes(tech.branch)) activeBranch = tech.branch;
   picked[tab] = tech.id;
   return tab;
 }
@@ -82,10 +158,12 @@ export function renderModernTechModal(
   cb: TechModalCallbacks
 ): void {
   if (!isOpen) {
+    techEl.classList.remove('dv-modal');
     techEl.classList.add('hidden');
     return;
   }
 
+  ensureDivanSprite();
   const nationId = state.playerNationId;
   const player = state.nations[nationId];
   const nation = NATIONS[nationId];
@@ -96,313 +174,344 @@ export function renderModernTechModal(
   const slotCap = getResearchSlotCapacity(state, nationId);
   const activeList = getActiveResearches(player);
   const activeMap = new Map(activeList.map((a) => [a.techId, a]));
-  const perSlotRate = getPerSlotResearchRate(state, nationId, Math.max(1, activeList.length));
   const activeRes = activeList[0] ?? null;
   const activeDef = activeRes ? TECHNOLOGIES[activeRes.techId] : null;
-  const pctOf = (a: { techId: string; progress?: number; targetCost?: number }): number => {
-    const p = Math.round(a.progress ?? player.techProgress?.[a.techId] ?? 0);
-    const tg = a.targetCost ?? getEffectiveTechScienceCost(state, nationId, a.techId);
-    return Math.min(100, Math.round((p / Math.max(1, tg)) * 100));
+  const activePct = activeRes
+    ? Math.min(
+        100,
+        Math.round(
+          ((activeRes.progress ?? player.techProgress?.[activeRes.techId] ?? 0) /
+            Math.max(1, activeRes.targetCost ?? getEffectiveTechScienceCost(state, nationId, activeRes.techId))) *
+            100
+        )
+      )
+    : 0;
+
+  const isDone = (t: TechDef) => player.unlockedTechs.includes(t.id);
+  const isWorking = (t: TechDef) => activeMap.has(t.id);
+  const isReady = (t: TechDef) => !isDone(t) && !isWorking(t) && canResearchTech(state, nationId, t.id);
+  const statusOf = (t: TechDef): 'done' | 'working' | 'ready' | 'locked' =>
+    isDone(t) ? 'done' : isWorking(t) ? 'working' : isReady(t) ? 'ready' : 'locked';
+
+  const statusMeta = {
+    ready: { icon: 'circle-dot', label: 'Hazır' },
+    working: { icon: 'hourglass', label: 'Araştırılıyor' },
+    done: { icon: 'circle-check', label: 'Tamamlandı' },
+    locked: { icon: 'lock-keyhole', label: 'Kilitli' },
   };
-  const activePct = activeRes ? pctOf(activeRes) : 0;
 
-  const national = activeTab === 'national';
-  if (!universalTechs.some((t) => t.branch === branchFilter)) branchFilter = '';
+  const isNational = activeTab === 'national';
+  const readyUniversal = universalTechs.filter(isReady);
 
-  const done = (t: TechDef) => player.unlockedTechs.includes(t.id);
-  const ready = (t: TechDef) => !done(t) && canResearchTech(state, nationId, t.id);
-  const count = (list: TechDef[]) => `${list.filter(done).length}/${list.length}`;
+  // Era progress info for next era
+  const nextEra = Math.min(4, Math.max(2, player.era + 1)) as 2 | 3 | 4;
+  const eraInfo = getEraProgressInfo(state, nationId, nextEra);
+  const eraPct = Math.min(100, Math.round((eraInfo.count / Math.max(1, eraInfo.required)) * 100));
 
-  const baseList = national ? nationalTechs : universalTechs.filter((t) => !branchFilter || t.branch === branchFilter);
-  const visibleList = onlyReady && !national ? baseList.filter((t) => ready(t) || activeMap.has(t.id)) : baseList;
+  // Determine visible selection
+  const branchTechs = universalTechs.filter((t) => t.branch === activeBranch);
+  const currentPool = isNational
+    ? nationalTechs.filter((t) => doctrineEra === 0 || t.era === doctrineEra)
+    : onlyReady
+      ? readyUniversal
+      : branchTechs;
 
   const selected =
-    visibleList.find((t) => t.id === picked[activeTab]) ??
-    baseList.find((t) => t.id === picked[activeTab]) ??
-    visibleList.find((t) => t.id === activeDef?.id) ??
-    visibleList.find((t) => ready(t)) ??
-    visibleList[0] ??
-    baseList[0];
+    allTechs.find((t) => t.id === picked[activeTab]) ??
+    currentPool.find(isWorking) ??
+    currentPool.find(isReady) ??
+    currentPool[0] ??
+    allTechs[0];
+  if (selected) picked[activeTab] = selected.id;
 
-  const nextEra = ([2, 3, 4] as const).find((e) => !isEraUnlocked(state, nationId, e));
-  const eraInfo = nextEra ? getEraProgressInfo(state, nationId, nextEra) : null;
-  const readyCount = universalTechs.filter(ready).length;
-
-  const renderCard = (t: TechDef): string => {
-    const isDone = done(t);
-    const activeEntry = activeMap.get(t.id);
-    const isStudying = Boolean(activeEntry);
-    const isReady = ready(t);
-    const cls = isDone ? 'done' : isStudying ? 'studying' : isReady ? 'ready' : 'locked';
-    const ico = isDone ? '✓' : isStudying ? '◷' : isReady ? '○' : '🔒';
-    const sci = getEffectiveTechScienceCost(state, nationId, t.id);
-    const turns = rate > 0 ? `${estimateTechTurnsRemaining(state, nationId, t.id)}t` : '—';
-    const raceBadge = !isDone && !t.nationId && !(state.firstTechDiscoverers?.[t.id]) ? ' 🏆' : '';
-    const sub = isDone
-      ? 'Tamamlandı'
-      : isStudying
-        ? `%${pctOf(activeEntry!)} · ${turns}`
-        : `${sci} Bilim · ${turns}${raceBadge}`;
-    return `<button data-tech="${t.id}" class="tv-card ${cls} ${selected?.id === t.id ? 'selected' : ''}" aria-pressed="${selected?.id === t.id}">
-      <div class="tv-card-top"><span class="tv-status-ico">${ico}</span><strong>${t.name}</strong></div>
-      <div class="tv-card-sub">${sub}</div>
-    </button>`;
-  };
-
-  const rowsHtml = national
-    ? ERAS.map((e) => {
-        const list = nationalTechs.filter((t) => t.era === e);
-        if (!list.length) return '';
-        return `<div class="tv-nat-row">
-          <div class="tv-branch-cell"><strong>Çağ ${ROMAN_ERA[e - 1]}</strong><small>${ERA_NAMES[e].split(': ')[1] ?? ''}</small></div>
-          <div class="tv-nat-cards">${list.map(renderCard).join('')}</div>
-        </div>`;
-      }).join('')
-    : UNIVERSAL_BRANCHES.map((branch) => {
-        const branchAll = universalTechs.filter((t) => t.branch === branch);
-        if (!branchAll.length || (branchFilter && branchFilter !== branch)) return '';
-        const branchShown = onlyReady ? branchAll.filter((t) => ready(t) || activeMap.has(t.id)) : branchAll;
-        if (onlyReady && branchShown.length === 0) return '';
-        const lbl = branch === 'agriculture' ? 'Tarım & Erzak' : BRANCH_LABELS[branch].label;
-        return `<div class="tv-row">
-          <div class="tv-branch-cell">
-            <strong>${BRANCH_ICON[branch]} ${lbl}</strong>
-            <small>${count(branchAll)} açık</small>
-          </div>
-          ${ERAS.map((e) => {
-            const cellTechs = branchShown.filter((t) => t.era === e);
-            return `<div class="tv-era-col">${cellTechs.length ? cellTechs.map(renderCard).join('') : '<span class="tv-empty-dash">—</span>'}</div>`;
-          }).join('')}
-        </div>`;
+  // Sidebar items
+  const sideListHtml = isNational
+    ? `
+      <button data-dv-dera="0" class="${doctrineEra === 0 ? 'chosen' : ''}">
+        ${d2Icon('layout-grid', 17)} Tüm Çağlar
+      </button>
+      ${ERAS.map(
+        (era) => `
+        <button data-dv-dera="${era}" class="${doctrineEra === era ? 'chosen' : ''}">
+          <strong style="width:1.6em;text-align:center;color:#e3c693;font-family:Divan,serif">${ROMAN_ERA[era]}</strong>
+          <span>${ERA_NAMES[era]}</span>
+        </button>`
+      ).join('')}
+    `
+    : UNIVERSAL_BRANCHES.map((br) => {
+        const list = universalTechs.filter((t) => t.branch === br);
+        const doneN = list.filter(isDone).length;
+        return `
+          <button data-dv-branch="${br}" class="${!onlyReady && activeBranch === br ? 'chosen' : ''}">
+            ${d2Icon(BRANCH_LUCIDE[br], 17)} ${BRANCH_LABELS[br]} <small>${doneN}/${list.length}</small>
+          </button>`;
       }).join('');
 
-  techEl.classList.remove('hidden');
-  techEl.innerHTML = `<div class="divan cv-root tv-root">
-    ${heading('Teknoloji ve Doktrin', 't', activeTab, [
-      ['universal', `Evrensel Ağaç (${count(universalTechs)})`, 'book'],
-      ['national', `Ulusal Doktrin (${count(nationalTechs)})`, 'cav'],
-    ])}
-
-    <div class="tv-kpi-bar">
-      <div class="cv-kpi"><span>🏛 Devlet</span><b>${nation.name}</b><small>Çağ ${ROMAN_ERA[player.era - 1]}</small></div>
-      <div class="cv-kpi"><span>📚 Bilim Hızı</span><b class="info">+${rate} / tur</b><small>${activeList.length > 1 ? `Slot başı +${perSlotRate}/t` : 'Üniversite & Akademiler'}</small></div>
-      <div class="cv-kpi wide">
-        <div class="cv-kpi-top">
-          <span>🔬 Aktif Araştırma (${activeList.length}/${slotCap} Slot)</span>
-          <b class="${activeList.length ? 'good' : 'bad'}">${
-            activeList.length
-              ? activeList.map((a) => `${TECHNOLOGIES[a.techId]?.name ?? a.techId} (%${pctOf(a)})`).join(' · ')
-              : 'Seçilmedi'
-          }</b>
-        </div>
-        ${activeDef ? meter(activePct) : '<small>Soldan yeşil/hazır bir teknoloji seçip başlat (Üniversite ile 2-3 slot açılır)</small>'}
-      </div>
-      <div class="cv-kpi">
-        <span>🗝 Sonraki Çağ</span>
-        <b>${eraInfo ? `Çağ ${ROMAN_ERA[nextEra! - 1]}: ${eraInfo.count}/${eraInfo.required}` : 'Tümü Açık'}</b>
-        <small>${eraInfo ? `En az ${eraInfo.minBranches} farklı dal` : 'Azami çağ'}</small>
-      </div>
-    </div>
-
-    ${
-      national
-        ? ''
-        : `<div class="tv-filter-bar">
-            <button class="cv-chip ${!branchFilter && !onlyReady ? 'active' : ''}" data-branch="">Tümü</button>
-            <button class="cv-chip ${onlyReady ? 'active' : ''}" data-ready-only="1">✅ Sadece Hazır (${readyCount})</button>
-            ${UNIVERSAL_BRANCHES.filter((b) => universalTechs.some((t) => t.branch === b))
-              .map(
-                (b) =>
-                  `<button class="cv-chip ${branchFilter === b ? 'active' : ''}" data-branch="${b}">${BRANCH_ICON[b]} ${
-                    b === 'agriculture' ? 'Tarım & Erzak' : BRANCH_LABELS[b].label
-                  }</button>`
-              )
-              .join('')}
-          </div>`
-    }
-
-    <div class="tv-grid">
-      <section class="frame cv-col tv-tree-pane">
-        ${
-          national
-            ? `<div class="tv-doctrine-head">
-                <h2>★ ${nation.name} Ulusal Doktrini</h2>
-                <span class="cv-muted">${nation.doctrine.name}</span>
-              </div>`
-            : `<div class="tv-era-header">
-                <div>Dal</div>
-                ${ERAS.map(
-                  (e) =>
-                    `<div class="tv-era-head-cell ${isEraUnlocked(state, nationId, e) ? 'open' : ''}">Çağ ${ROMAN_ERA[e - 1]} · ${
-                      ERA_NAMES[e].split(': ')[1] ?? ''
-                    }</div>`
-                ).join('')}
-              </div>`
-        }
-        <div class="scroll-d tv-rows-scroll">
-          ${rowsHtml || '<div class="cv-muted" style="padding:16px;text-align:center">Bu filtrede gösterilecek teknoloji yok.</div>'}
-        </div>
-        <div class="tv-legend">
-          <span><b class="good">✓</b> Tamamlandı</span>
-          <span><b style="color:#f4c768">◷</b> Araştırılıyor</span>
-          <span><b class="info">○</b> Araştırmaya Hazır</span>
-          <span class="cv-muted">🔒 Kilitli</span>
-        </div>
-      </section>
-
-      <section class="frame scroll-d cv-col cv-detail-pane">
-        ${selected ? renderTechDetail(state, nationId, selected) : '<div class="cv-muted">İncelemek için soldan bir teknoloji seçin.</div>'}
-      </section>
-    </div>
-  </div>`;
-
-  techEl.querySelector('#t-close')?.addEventListener('click', cb.onClose);
-  techEl.querySelectorAll<HTMLButtonElement>('[data-branch]').forEach((b) => {
-    b.onclick = () => {
-      branchFilter = b.dataset.branch ?? '';
-      if (!branchFilter) onlyReady = false;
-      renderModernTechModal(techEl, state, isOpen, activeTab, cb);
-    };
-  });
-  techEl.querySelector<HTMLButtonElement>('[data-ready-only]')?.addEventListener('click', () => {
-    onlyReady = !onlyReady;
-    renderModernTechModal(techEl, state, isOpen, activeTab, cb);
-  });
-  techEl.querySelectorAll<HTMLButtonElement>('[data-ttab]').forEach((b) => {
-    b.onclick = () => cb.onSetTab(b.dataset.ttab as TechViewTab);
-  });
-  techEl.querySelectorAll<HTMLButtonElement>('[data-tech]').forEach((b) => {
-    b.onclick = () => {
-      picked[activeTab] = b.dataset.tech!;
-      repaint(techEl, () => renderModernTechModal(techEl, state, isOpen, activeTab, cb));
-      techEl.querySelector('.cv-detail-pane')?.scrollTo(0, 0);
-    };
-  });
-  techEl.querySelector('[data-research]')?.addEventListener('click', () => {
-    if (selected) cb.onResearchTech(selected.id);
-  });
-}
-
-function renderTechDetail(state: GameState, nationId: string, t: TechDef): string {
-  const player = state.nations[nationId];
-  const done = player.unlockedTechs.includes(t.id);
-  const isResearching = player.activeResearch?.techId === t.id;
-  const canStart = canResearchTech(state, nationId, t.id);
-  const missing = getMissingPrereqs(state, nationId, t.id);
-  const prerequisites = getTechPrerequisiteIds(t.id).filter(
-    id => TECHNOLOGIES[id].era >= t.era - 1 || t.requires?.includes(id) || !player.unlockedTechs.includes(id)
-  );
-  const eraOpen = isEraUnlocked(state, nationId, t.era);
-  const sciCost = getEffectiveTechScienceCost(state, nationId, t.id);
-  const goldCost = getEffectiveTechGoldCost(state, nationId, t.id);
-  const saved = Math.round(player.techProgress?.[t.id] ?? 0);
-  const pct = Math.min(100, Math.round((saved / Math.max(1, sciCost)) * 100));
-  const estTurns = estimateTechTurnsRemaining(state, nationId, t.id);
-
-  const unlocks: string[] = [];
-  if (t.unlocksUnitIds) {
-    for (const uid of t.unlocksUnitIds) {
-      if (UNIT_TYPES[uid]) unlocks.push(`⚔ ${UNIT_TYPES[uid].name}`);
-    }
-  }
-  for (const b of Object.values(BUILDINGS)) {
-    if (b.requiredTechId === t.id) {
-      unlocks.push(`🏗 ${b.name}`);
-    }
-  }
-
-  let lockReason = '';
-  if (!eraOpen) lockReason = `Çağ ${ROMAN_ERA[t.era - 1]} henüz açılmadı.`;
-  else if (missing.length > 0) lockReason = `Ön koşul gerekli: ${missing.map((m) => m.name).join(', ')}`;
-  else if (player.gold < goldCost) lockReason = `${goldCost} Altın gerekiyor.`;
-
-  const nextTechs = Object.values(TECHNOLOGIES).filter(
-    (v) => (!v.nationId || v.nationId === nationId) &&
-      (v.requires?.includes(t.id) || (v.era === t.era + 1 && getTechPrerequisiteIds(v.id).includes(t.id)))
-  );
-  const milNote = militaryPreview(t.id);
-  const netNote = !done ? getTechNetGainNote(state, nationId, t.id) : '';
-  const branchLbl = t.nationId ? 'Ulusal Doktrin' : t.branch === 'agriculture' ? 'Tarım & Erzak' : BRANCH_LABELS[t.branch].label;
-
-  return `
-    <div class="cv-detail-head">
-      <span class="cv-detail-icon">${BRANCH_ICON[t.branch] ?? '📘'}</span>
-      <div>
-        <h2>${t.name}</h2>
-        <div class="cv-detail-tags">
-          <span class="cv-pill gold">Çağ ${ROMAN_ERA[t.era - 1]}</span>
-          <span class="cv-pill info">${branchLbl}</span>
-          ${
-            done
-              ? '<span class="cv-pill good">✓ Tamamlandı</span>'
-              : isResearching
-                ? `<span class="cv-pill gold">◷ Araştırılıyor %${pct}</span>`
-                : canStart
-                  ? '<span class="cv-pill good">○ Hazır</span>'
-                  : '<span class="cv-pill bad">🔒 Kilitli</span>'
-          }
-        </div>
-      </div>
-    </div>
-
-    <p class="cv-detail-desc">${t.description}</p>
-
-    ${milNote ? `<div class="cv-active-job">⚡ <b>Mekanik Etki:</b> ${milNote}</div>` : ''}
-    ${netNote ? `<div class="cv-warn-text">ℹ ${netNote}</div>` : ''}
-
-    ${
-      unlocks.length > 0
-        ? `<div class="tv-unlock-box">
-            <div class="cv-sublabel">Açılan Birlik / Bina</div>
-            <div class="cv-detail-tags">${unlocks.map((u) => `<span class="cv-pill good">${u}</span>`).join('')}</div>
-          </div>`
-        : ''
-    }
-
-    <div class="cv-detail-stats">
-      <div class="cv-stat-line"><span>📚 Bilim Maliyeti</span><b>${sciCost} Bilim</b></div>
-      ${goldCost > 0 ? `<div class="cv-stat-line"><span>💰 Altın Maliyeti</span><b class="${player.gold >= goldCost ? 'good' : 'bad'}">${goldCost} Altın</b></div>` : ''}
-      ${!done ? `<div class="cv-stat-line"><span>⏱ Tahmini Süre</span><b>${estTurns} tur</b></div>` : ''}
-      ${
-        prerequisites.length > 0
-          ? `<div class="cv-stat-line"><span>🔗 Ön Koşul</span><b>${prerequisites
-              .map((rid) => {
-                const ok = player.unlockedTechs.includes(rid);
-                return `<span class="${ok ? 'good' : 'bad'}">${ok ? '✓' : '✕'} ${TECHNOLOGIES[rid]?.name ?? rid}</span>`;
+  // Main body
+  let mainBodyHtml = '';
+  if (isNational) {
+    const eraRows = ERAS.filter((era) => doctrineEra === 0 || doctrineEra === era)
+      .map((era) => {
+        const list = nationalTechs.filter((t) => t.era === era);
+        if (list.length === 0) return '';
+        return `
+          <div class="dv-eraRow">
+            <div class="dv-eraLabel">Çağ ${ROMAN_ERA[era]} <i></i><small>${ERA_NAMES[era]}</small></div>
+            ${list
+              .map((t, i) => {
+                const st = statusOf(t);
+                const sCost = getEffectiveTechScienceCost(state, nationId, t.id);
+                const turns = estimateTechTurnsRemaining(state, nationId, t.id);
+                const picIdx = ((era - 1) * 2 + i) % 8;
+                return `
+                  <button data-dv-pick="${t.id}" class="dv-edict ${st} ${selected?.id === t.id ? 'selected' : ''}">
+                    <div class="dv-painting">${dvArt('edicts', picIdx)}</div>
+                    <span class="dv-edTitle">${t.name}</span>
+                    <small>${st === 'done' ? 'Tamamlandı' : `${d2Icon('book-open', 13)} ${sCost} bilim · ${turns} tur`}</small>
+                    <span class="dv-edState">${d2Icon(statusMeta[st].icon, 16)}</span>
+                  </button>`;
               })
-              .join(' · ')}</b></div>`
-          : ''
-      }
-      ${
-        nextTechs.length > 0
-          ? `<div class="cv-stat-line"><span>➡ Sonraki Adım</span><b>${nextTechs.map((n) => n.name).join(', ')}</b></div>`
-          : ''
-      }
-    </div>
+              .join('')}
+          </div>`;
+      })
+      .join('');
 
-    ${
-      saved > 0 && !done
-        ? `<div class="cv-pop-card">
-            <div class="cv-kpi-top"><span>İlerleme</span><b>${saved} / ${sciCost} (%${pct})</b></div>
-            ${meter(pct)}
-          </div>`
-        : ''
-    }
+    mainBodyHtml = `
+      <div class="dv-headline">
+        <h1>${nation.name} Doktrini</h1>
+        <span class="dv-tag">${nationalTechs.filter(isDone).length} / ${nationalTechs.length}</span>
+      </div>
+      <div class="dv-edGrid">${eraRows}</div>
+    `;
+  } else {
+    const renderNode = (t: TechDef, idx: number) => {
+      const st = statusOf(t);
+      const sCost = getEffectiveTechScienceCost(state, nationId, t.id);
+      const turns = estimateTechTurnsRemaining(state, nationId, t.id);
+      return `
+        <button data-dv-pick="${t.id}" class="dv-node ${st} ${selected?.id === t.id ? 'selected' : ''}" title="${t.name} · ${statusMeta[st].label}">
+          <div class="dv-tilepic">${techTileArt(t, idx)}</div>
+          <span class="dv-tileName">${t.name}</span>
+          <span class="dv-tileCost">${st === 'done' ? 'Tamamlandı' : `${d2Icon('book-open', 13)} ${sCost} · ${turns}t`}</span>
+          <span class="dv-dot">${d2Icon(statusMeta[st].icon, 14)}</span>
+        </button>`;
+    };
 
-    ${!done && !isResearching && !canStart ? `<div class="cv-warn-text">🔒 ${lockReason}</div>` : ''}
+    const gridContent = onlyReady
+      ? UNIVERSAL_BRANCHES.map((br) => {
+          const list = readyUniversal.filter((t) => t.branch === br);
+          if (list.length === 0) return '';
+          return `<div class="dv-sub"><h3>${BRANCH_LABELS[br]}</h3><i></i></div><div class="dv-readygrid">${list.map((t, i) => renderNode(t, i)).join('')}</div>`;
+        }).join('') || '<p style="color:#a9b5af;padding:14px 0">Bu çağda hazır teknoloji yok.</p>'
+      : `<div class="dv-tree">
+          ${ERAS.map((era) => {
+            const colList = branchTechs.filter((t) => t.era === era);
+            return `
+              <div class="dv-col ${era === player.era ? 'now' : ''}">
+                <div class="dv-colTitle"><span>Çağ ${ROMAN_ERA[era]}</span><b>${ERA_NAMES[era]}</b></div>
+                ${colList.map((t, i) => renderNode(t, i)).join('')}
+              </div>`;
+          }).join('')}
+        </div>`;
 
-    <div class="cv-detail-actions">
-      <button class="cta" data-research="${t.id}" ${canStart && !done && !isResearching ? '' : 'disabled'}>
+    mainBodyHtml = `
+      <div class="dv-headline">
+        <h1>${onlyReady ? 'Hazır Teknolojiler' : BRANCH_LABELS[activeBranch]}</h1>
+        <div class="dv-options">
+          <button id="dv-only-ready" class="d2-rim" style="${onlyReady ? 'background:#a9804044;border-color:#e4bf7d' : ''}">
+            ${d2Icon(onlyReady ? 'circle-check' : 'list-filter', 16)} Sadece hazır <span class="dv-tag">${readyUniversal.length}</span>
+          </button>
+        </div>
+      </div>
+      ${gridContent}
+      <div class="dv-legend">
+        ${(['ready', 'working', 'done', 'locked'] as const)
+          .map((k) => `<span class="${k}">${d2Icon(statusMeta[k].icon, 14)} ${statusMeta[k].label}</span>`)
+          .join('')}
+      </div>
+    `;
+  }
+
+  // Right detail pane
+  let detailHtml = '';
+  if (selected) {
+    const st = statusOf(selected);
+    const sCost = getEffectiveTechScienceCost(state, nationId, selected.id);
+    const gCost = getEffectiveTechGoldCost(state, nationId, selected.id);
+    const savedProg = Math.round(player.techProgress?.[selected.id] ?? 0);
+    const turns = estimateTechTurnsRemaining(state, nationId, selected.id);
+    const prereqs = getTechPrerequisiteIds(selected.id)
+      .map((pid) => TECHNOLOGIES[pid])
+      .filter(Boolean);
+    const missingPre = getMissingPrereqs(state, nationId, selected.id);
+    const eraOk = isEraUnlocked(state, nationId, selected.era);
+    const followups = allTechs.filter((q) => getTechPrerequisiteIds(q.id).includes(selected.id));
+    const milNote = militaryPreview(selected.id);
+    const netNote = getTechNetGainNote(state, nationId, selected.id);
+    const unlockedUnits = (selected.unlocksUnitIds ?? []).map((id) => UNIT_TYPES[id]?.name ?? id);
+    const unlockedBlds = Object.values(BUILDINGS)
+      .filter((b) => b.requiredTechId === selected.id)
+      .map((b) => b.name);
+
+    const canStart = st === 'ready' && player.gold >= gCost && activeList.length < slotCap;
+    const ctaLabel =
+      st === 'done'
+        ? 'Tamamlandı'
+        : st === 'working'
+          ? 'Araştırılıyor'
+          : !eraOk
+            ? `Çağ ${ROMAN_ERA[selected.era]} Gerekli`
+            : missingPre.length > 0
+              ? 'Ön Koşul Gerekli'
+              : activeList.length >= slotCap
+                ? `Tüm Slotlar Dolu (${activeList.length}/${slotCap})`
+                : player.gold < gCost
+                  ? `Altın Yetersiz (${gCost}g)`
+                  : savedProg > 0
+                    ? 'Araştırmaya Devam Et'
+                    : 'Araştırmayı Başlat';
+
+    const idxForArt = allTechs.indexOf(selected);
+    detailHtml = `
+      ${techHeroArt(selected, Math.max(0, idxForArt))}
+      <div class="dv-detailBody">
+        <div class="dv-eyebrow">Çağ ${ROMAN_ERA[selected.era]} ◆ ${selected.nationId ? 'Ulusal Doktrin' : BRANCH_LABELS[selected.branch]}</div>
+        <h2>${selected.name}</h2>
+        <div style="display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:.9em;color:${st === 'ready' ? '#8adcb1' : st === 'working' ? '#e4be76' : st === 'done' ? '#9fc8f9' : '#a4afa6'}">
+          ${d2Icon(statusMeta[st].icon, 15)} ${statusMeta[st].label}
+        </div>
+        <p class="dv-desc">${selected.description}${milNote ? `<br><span class="mint">${milNote}</span>` : ''}${netNote ? `<br><small style="color:#e4bf7d">${netNote}</small>` : ''}</p>
+        ${LINE_HTML}
+        <div class="dv-record"><span>${d2Icon('book-open', 16)} Bilim maliyeti</span><b>${savedProg > 0 && st !== 'done' ? `${savedProg} / ` : ''}${sCost} bilim</b></div>
+        <div class="dv-record ${player.gold < gCost && st !== 'done' ? 'red' : ''}"><span>${d2Icon('coins', 16)} Altın maliyeti</span><b>${gCost} altın</b></div>
+        <div class="dv-record"><span>${d2Icon('hourglass', 16)} Süre</span><b>${turns} tur</b></div>
+        ${unlockedUnits.length ? `<div class="dv-record mint"><span>${d2Icon('swords', 16)} Açılan birlik</span><b>${unlockedUnits.join(', ')}</b></div>` : ''}
+        ${unlockedBlds.length ? `<div class="dv-record mint"><span>${d2Icon('castle', 16)} Açılan bina</span><b>${unlockedBlds.join(', ')}</b></div>` : ''}
         ${
-          done
-            ? '✓ Tamamlandı'
-            : isResearching
-              ? `◷ Araştırılıyor (${saved}/${sciCost})`
-              : saved > 0
-                ? '▶ Araştırmaya Devam Et'
-                : '🔬 Araştırmayı Başlat'
+          prereqs.length
+            ? `<div class="dv-sub"><h3>Ön koşullar</h3><i></i></div>
+               <div class="dv-chips">${prereqs.map((p) => `<button data-dv-jump="${p.id}">${d2Icon(statusMeta[statusOf(p)].icon, 13)} ${p.name}</button>`).join('')}</div>`
+            : ''
         }
-      </button>
-    </div>
-  `;
+        ${
+          followups.length
+            ? `<div class="dv-sub"><h3>Sonraki adımlar</h3><i></i></div>
+               <div class="dv-chips">${followups.slice(0, 6).map((f) => `<button data-dv-jump="${f.id}">${d2Icon(statusMeta[statusOf(f)].icon, 13)} ${f.name}</button>`).join('')}</div>`
+            : ''
+        }
+        <div class="dv-cta">
+          <button id="dv-research-go" class="dv-primary ${canStart ? '' : 'muted'}" ${canStart ? '' : 'disabled'}>
+            ${d2Icon(st === 'done' ? 'check' : st === 'working' ? 'hourglass' : canStart ? 'flask-conical' : 'lock-keyhole', 18)}
+            ${ctaLabel}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  const drawModal = () => {
+    techEl.classList.remove('hidden');
+    techEl.classList.add('dv-modal');
+    techEl.innerHTML = `
+      <div class="dv-root">
+        <header class="dv-header">
+          <div class="dv-brand">${dvTiny(15)} Devlet Divanı</div>
+          <nav class="dv-nav">
+            <button data-dv-tab="universal" ${!isNational ? 'aria-current="page"' : ''}>${d2Icon('book-open', 19)} Evrensel Ağaç</button>
+            <button data-dv-tab="national" ${isNational ? 'aria-current="page"' : ''}>${d2Icon('crown', 19)} Ulusal Doktrin</button>
+          </nav>
+          <div class="dv-tools">
+            <button id="dv-tech-close" title="Kapat (Esc)">${d2Icon('x', 24)}</button>
+          </div>
+        </header>
+
+        <aside class="dv-aside">
+          <div class="dv-identity">
+            ${dvTiny(14)}
+            <div>
+              <h2>${nation.name}</h2>
+              <span>${state.year} <i>◆</i> Çağ ${ROMAN_ERA[player.era]}</span>
+            </div>
+          </div>
+          <div class="dv-sidehead">${isNational ? 'Doktrin Çağı' : 'Araştırma Dalları'} <b>${isNational ? `${nationalTechs.filter(isDone).length}/${nationalTechs.length}` : `${universalTechs.filter(isDone).length}/${universalTechs.length}`}</b></div>
+          <div class="dv-sideList scroll-d">${sideListHtml}</div>
+          <div class="dv-sideFoot">
+            <div class="dv-agebox">
+              <span><span>${player.era >= 4 ? 'Azami Çağ (IV)' : `Çağ ${ROMAN_ERA[nextEra]} İlerlemesi`}</span><b>${eraInfo.count} / ${eraInfo.required}</b></span>
+              <div class="dv-meter gauge"><i style="width:${player.era >= 4 ? 100 : eraPct}%"></i></div>
+            </div>
+            <button id="dv-tech-back" class="d2-rim" style="width:100%">${d2Icon('arrow-left', 16)} Haritaya Dön</button>
+          </div>
+        </aside>
+
+        <main class="dv-main scroll-d">
+          <div class="dv-statsbar">
+            <div class="dv-stat-cell">${dvTiny(0)}<span><span>Hazine</span><b>${Math.round(player.gold).toLocaleString('tr-TR')} <small>altın</small></b></span></div>
+            <div class="dv-stat-cell">${dvTiny(4)}<span><span>Bilim hızı</span><b>+${rate} <small>/ tur</small></b></span></div>
+            <div class="dv-stat-cell ongoing">
+              ${d2Icon('flask-conical', 22)}
+              <span>
+                <span>Aktif araştırma · ${activeList.length}/${slotCap}</span>
+                <b>${activeDef ? activeDef.name : 'Araştırma seçilmedi'}${activeList.length > 1 ? ` +${activeList.length - 1}` : ''}</b>
+                ${activeDef ? `<div class="dv-meter" style="margin-top:4px;max-width:220px"><i style="width:${activePct}%"></i></div>` : ''}
+              </span>
+            </div>
+          </div>
+          ${mainBodyHtml}
+        </main>
+
+        <section class="dv-detail scroll-d">
+          ${detailHtml}
+        </section>
+      </div>
+    `;
+
+    techEl.querySelector('#dv-tech-close')?.addEventListener('click', cb.onClose);
+    techEl.querySelector('#dv-tech-back')?.addEventListener('click', cb.onClose);
+    techEl.querySelectorAll<HTMLButtonElement>('button[data-dv-tab]').forEach((b) => {
+      b.addEventListener('click', () => cb.onSetTab(b.dataset.dvTab as TechViewTab));
+    });
+    techEl.querySelectorAll<HTMLButtonElement>('button[data-dv-branch]').forEach((b) => {
+      b.addEventListener('click', () => {
+        onlyReady = false;
+        activeBranch = b.dataset.dvBranch as TechBranch;
+        renderModernTechModal(techEl, state, isOpen, activeTab, cb);
+      });
+    });
+    techEl.querySelectorAll<HTMLButtonElement>('button[data-dv-dera]').forEach((b) => {
+      b.addEventListener('click', () => {
+        doctrineEra = Number(b.dataset.dvDera) as 0 | EraNumber;
+        renderModernTechModal(techEl, state, isOpen, activeTab, cb);
+      });
+    });
+    techEl.querySelector('#dv-only-ready')?.addEventListener('click', () => {
+      onlyReady = !onlyReady;
+      renderModernTechModal(techEl, state, isOpen, activeTab, cb);
+    });
+    techEl.querySelectorAll<HTMLButtonElement>('button[data-dv-pick]').forEach((b) => {
+      b.addEventListener('click', () => {
+        picked[activeTab] = b.dataset.dvPick!;
+        renderModernTechModal(techEl, state, isOpen, activeTab, cb);
+      });
+    });
+    techEl.querySelectorAll<HTMLButtonElement>('button[data-dv-jump]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const target = TECHNOLOGIES[b.dataset.dvJump!];
+        if (!target) return;
+        const targetTab: TechViewTab = target.nationId ? 'national' : 'universal';
+        if (!target.nationId && UNIVERSAL_BRANCHES.includes(target.branch)) {
+          activeBranch = target.branch;
+          onlyReady = false;
+        }
+        picked[targetTab] = target.id;
+        if (targetTab !== activeTab) cb.onSetTab(targetTab);
+        else renderModernTechModal(techEl, state, isOpen, activeTab, cb);
+      });
+    });
+    techEl.querySelector('#dv-research-go')?.addEventListener('click', () => {
+      if (selected) cb.onResearchTech(selected.id);
+    });
+  };
+
+  repaint(techEl, drawModal);
 }
