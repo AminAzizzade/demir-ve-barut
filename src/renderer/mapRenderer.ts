@@ -10,7 +10,7 @@ import { drawMiniatureArmy } from './unitArt.js';
 import { areAtWar, getRelation } from '../core/systems/diplomacy.js';
 import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.js';
 import { EUROPE_GEO } from '../data/europeMap.js';
-import { EUROPE_BOUNDS, lonLatToAtlasXY } from '../data/scenarios/europeGeo.js';
+import { EUROPE_BOUNDS, gridToLonLat, lonLatToAtlasXY } from '../data/scenarios/europeGeo.js';
 
 export interface FloatingEffect {
   coord: HexCoord;
@@ -128,6 +128,7 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
   if (cachedOverlay && cachedOverlay.key === key) return cachedOverlay;
 
   const coastPath = new Path2D();
+  const parsedPolys: Array<{ pts: Array<[number, number]>; x0: number; x1: number; y0: number; y1: number }> = [];
   for (const raw of EUROPE_GEO.coast.split('Z')) {
     if (!raw.trim()) continue;
     const pts: Array<[number, number]> = [];
@@ -149,15 +150,50 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     if (pts.length < 3) continue;
     if (y0 >= 630 && x1 <= 600) continue; // Kuzey Afrika hariç
     if (x1 - x0 < 5 && y1 - y0 < 5) continue;
+    parsedPolys.push({ pts, x0, x1, y0, y1 });
     for (let i = 0; i < pts.length; i++) {
       let [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
-      if (pts[i][0] >= 1238) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 1.2);
-      if (pts[i][1] <= -2) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 1.2);
+      if (pts[i][0] >= 1236) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 2.5);
+      if (pts[i][1] <= 0) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 2.5);
       const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
       if (i === 0) coastPath.moveTo(wx, wy);
       else coastPath.lineTo(wx, wy);
     }
     coastPath.closePath();
+  }
+
+  // Kara olan (özellikle kıyı şehirleri ve boğaz geçitleri) ama Natural Earth çizgisinin birkaç piksel
+  // deniz tarafında kalan tekil kara hex'lerini de yumuşak kıyı burnu olarak maskeye dahil et!
+  const inParsedCoast = (ax: number, ay: number): boolean => {
+    if (ay <= 0) return true;
+    for (const p of parsedPolys) {
+      if (ax < p.x0 || ax > p.x1 || ay < p.y0 || ay > p.y1) continue;
+      let inside = false;
+      for (let i = 0, j = p.pts.length - 1; i < p.pts.length; j = i++) {
+        const [xi, yi] = p.pts[i];
+        const [xj, yj] = p.pts[j];
+        if (yi > ay !== yj > ay && ax < ((xj - xi) * (ay - yi)) / (yj - yi + 1e-12) + xi) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
+  };
+
+  for (let row = 0; row < state.rows; row++) {
+    for (let col = 0; col < state.cols; col++) {
+      const coord = offsetToAxial(col, row);
+      const t = state.tiles[hexKey(coord)];
+      if (!t || t.terrain === 'water') continue;
+      const [lon, lat] = gridToLonLat(col, row, state.cols, state.rows);
+      const [ax, ay] = lonLatToAtlasXY(lon, lat);
+      if (!inParsedCoast(ax, ay)) {
+        const wx = hexSize * Math.sqrt(3) * (coord.q + coord.r / 2);
+        const wy = hexSize * 1.5 * coord.r;
+        const r = hexSize * 0.96;
+        coastPath.moveTo(wx + r, wy);
+        coastPath.arc(wx, wy, r, 0, Math.PI * 2);
+      }
+    }
   }
 
   const riverPath = new Path2D();

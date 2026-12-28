@@ -313,10 +313,33 @@ export function createGrandEuropeScenario(
     if (s.isPort) {
       const hasWater = hexNeighbors(coord).some((n) => tiles[hexKey(n)]?.terrain === 'water');
       if (!hasWater) {
-        const cand = hexNeighbors(coord).find((n) => tiles[hexKey(n)] && !tiles[hexKey(n)].cityId);
-        if (cand) {
-          tiles[hexKey(cand)].terrain = 'water';
-          tiles[hexKey(cand)].ownerNationId = null;
+        // En yakın gerçek denize (2-3 kare menzilde) en yakın komşuyu seç — iç karada sahte göl açma!
+        let bestCand: { q: number; r: number } | null = null;
+        let bestDist = Infinity;
+        for (const n of hexNeighbors(coord)) {
+          const nt = tiles[hexKey(n)];
+          if (!nt || nt.cityId) continue;
+          // Bu komşunun 1-2 adım çevresinde gerçek su var mı?
+          for (const n2 of hexNeighbors(n)) {
+            if (tiles[hexKey(n2)]?.terrain === 'water') {
+              const d = 1;
+              if (d < bestDist) {
+                bestDist = d;
+                bestCand = n;
+              }
+            } else {
+              for (const n3 of hexNeighbors(n2)) {
+                if (tiles[hexKey(n3)]?.terrain === 'water' && 2 < bestDist) {
+                  bestDist = 2;
+                  bestCand = n;
+                }
+              }
+            }
+          }
+        }
+        if (bestCand) {
+          tiles[hexKey(bestCand)].terrain = 'water';
+          tiles[hexKey(bestCand)].ownerNationId = null;
         }
       }
     }
