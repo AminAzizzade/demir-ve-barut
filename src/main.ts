@@ -255,7 +255,7 @@ function renderOnlineOverlay(): void {
 let menuScreen: MainMenuScreen = onlineJoinCode ? 'online' : 'home';
 let pauseOpen = false;
 let guideOpen = false;
-let showHexGrid = true;
+let showHexGrid = false;
 
 let selectedUnitId: string | null = null;
 let choosingMarch=false;

@@ -9,6 +9,8 @@ import { Camera } from './camera.js';
 import { drawMiniatureArmy } from './unitArt.js';
 import { areAtWar, getRelation } from '../core/systems/diplomacy.js';
 import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.js';
+import { EUROPE_GEO } from '../data/europeMap.js';
+import { EUROPE_BOUNDS, lonLatToAtlasXY } from '../data/scenarios/europeGeo.js';
 
 export interface FloatingEffect {
   coord: HexCoord;
@@ -69,14 +71,172 @@ function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?:
   return actualOwner;
 }
 
-/** Solgun, 19. yy kartografik atlas paleti */
+/** 19. yy Kartografik Atlas Paleti (Divan II / Victoria 3 uyumlu) */
 const TERRAIN_PALETTE: Record<TerrainType, { base: string; edge: string }> = {
-  plains: { base: '#c4c7a9', edge: '#b8bc9d' },
-  forest: { base: '#96a887', edge: '#899c7a' },
-  hill: { base: '#ccc0a2', edge: '#bfb292' },
-  mountain: { base: '#a59f94', edge: '#938d82' },
-  water: { base: '#6f90a6', edge: '#618298' },
+  plains: { base: '#cec7a5', edge: '#bfb894' },
+  forest: { base: '#8fa37e', edge: '#7f946f' },
+  hill: { base: '#c5b58f', edge: '#b5a47d' },
+  mountain: { base: '#9e9585', edge: '#8b8272' },
+  water: { base: '#2f5466', edge: '#264758' },
 };
+
+// ===== NATURAL EARTH 1:50m VEKTÖR KIYI & NEHİR KATMANI (60 FPS Path2D ÖNBELLEK) =====
+interface CachedAtlasOverlay {
+  key: string;
+  coastPath: Path2D;
+  riverPath: Path2D;
+  seaLabels: Array<{ text: string; wx: number; wy: number; size: number }>;
+}
+
+let cachedOverlay: CachedAtlasOverlay | null = null;
+
+function atlasXYToLonLat(ax: number, ay: number): [number, number] {
+  // 4-step Newton-Raphson inversion of lonLatToAtlasXY (<1e-5 deg accuracy)
+  let lon = (ax - 340) / 21;
+  let lat = (1740 - ay) / 31;
+  const eps = 1e-4;
+  for (let i = 0; i < 4; i++) {
+    const [fx, fy] = lonLatToAtlasXY(lon, lat);
+    const ex = fx - ax;
+    const ey = fy - ay;
+    if (Math.abs(ex) < 0.01 && Math.abs(ey) < 0.01) break;
+    const [fx1, fy1] = lonLatToAtlasXY(lon + eps, lat);
+    const [fx2, fy2] = lonLatToAtlasXY(lon, lat + eps);
+    const j11 = (fx1 - fx) / eps;
+    const j12 = (fx2 - fx) / eps;
+    const j21 = (fy1 - fy) / eps;
+    const j22 = (fy2 - fy) / eps;
+    const det = j11 * j22 - j12 * j21;
+    if (Math.abs(det) < 1e-9) break;
+    lon -= (j22 * ex - j12 * ey) / det;
+    lat -= (-j21 * ex + j11 * ey) / det;
+  }
+  return [lon, lat];
+}
+
+function lonLatToWorld(lon: number, lat: number, cols: number, rows: number, hexSize: number): [number, number] {
+  const colF = ((lon - EUROPE_BOUNDS.minLon) / (EUROPE_BOUNDS.maxLon - EUROPE_BOUNDS.minLon)) * cols;
+  const rowF = ((EUROPE_BOUNDS.maxLat - lat) / (EUROPE_BOUNDS.maxLat - EUROPE_BOUNDS.minLat)) * rows - 0.5;
+  const wx = hexSize * Math.sqrt(3) * colF;
+  const wy = hexSize * 1.5 * rowF;
+  return [wx, wy];
+}
+
+function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay | null {
+  if (state.cols !== 80 || state.rows !== 52) return null;
+  const key = `${state.cols}x${state.rows}:${hexSize}`;
+  if (cachedOverlay && cachedOverlay.key === key) return cachedOverlay;
+
+  const coastPath = new Path2D();
+  for (const raw of EUROPE_GEO.coast.split('Z')) {
+    if (!raw.trim()) continue;
+    const pts: Array<[number, number]> = [];
+    const re = /[ML]([-\d.]+),([-\d.]+)/g;
+    let m: RegExpExecArray | null;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    while ((m = re.exec(raw))) {
+      const x = Number(m[1]);
+      const y = Number(m[2]);
+      pts.push([x, y]);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    if (pts.length < 3) continue;
+    if (y0 >= 630 && x1 <= 600) continue; // Kuzey Afrika hariç
+    if (x1 - x0 < 5 && y1 - y0 < 5) continue;
+    for (let i = 0; i < pts.length; i++) {
+      const [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
+      const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
+      if (i === 0) coastPath.moveTo(wx, wy);
+      else coastPath.lineTo(wx, wy);
+    }
+    coastPath.closePath();
+  }
+
+  const riverPath = new Path2D();
+  for (const seg of EUROPE_GEO.river.split('M')) {
+    if (!seg.trim()) continue;
+    const re = /([-\d.]+),([-\d.]+)/g;
+    let m: RegExpExecArray | null;
+    let first = true;
+    while ((m = re.exec(seg))) {
+      const [lon, lat] = atlasXYToLonLat(Number(m[1]), Number(m[2]));
+      if (lon < EUROPE_BOUNDS.minLon - 1 || lon > EUROPE_BOUNDS.maxLon + 1 || lat < EUROPE_BOUNDS.minLat - 1 || lat > EUROPE_BOUNDS.maxLat + 1) {
+        first = true;
+        continue;
+      }
+      const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
+      if (first) {
+        riverPath.moveTo(wx, wy);
+        first = false;
+      } else {
+        riverPath.lineTo(wx, wy);
+      }
+    }
+  }
+
+  const seaDefs: Array<[string, number, number, number]> = [
+    ['ATLAS OKYANUSU', -7.2, 46.8, 22],
+    ['KUZEY DENİZİ', 3.2, 56.2, 18],
+    ['BALTIK DENİZİ', 19.2, 57.6, 17],
+    ['AKDENİZ', 15.8, 35.4, 23],
+    ['KARADENİZ', 34.0, 43.2, 19],
+  ];
+  const seaLabels = seaDefs.map(([text, lon, lat, size]) => {
+    const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
+    return { text, wx, wy, size };
+  });
+
+  cachedOverlay = { key, coastPath, riverPath, seaLabels };
+  return cachedOverlay;
+}
+
+function drawNaturalEarthOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  camera: Camera,
+  width: number,
+  height: number
+): void {
+  const ov = getAtlasOverlay(state, camera.hexSize);
+  if (!ov) return;
+
+  ctx.save();
+  ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+  ctx.scale(camera.zoom, camera.zoom);
+
+  // 1) Gerçek Natural Earth 1:50m kıvrımlı Avrupa nehirleri
+  ctx.strokeStyle = 'rgba(56, 108, 132, 0.55)';
+  ctx.lineWidth = Math.max(1.1, 1.5 / Math.sqrt(camera.zoom));
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(ov.riverPath);
+
+  // 2) Kıyı sığ su parıltısı + gerçek 1:50m mürekkep kıyı konturu
+  ctx.strokeStyle = 'rgba(154, 198, 206, 0.28)';
+  ctx.lineWidth = Math.max(4.5, 6.5 / Math.sqrt(camera.zoom));
+  ctx.stroke(ov.coastPath);
+
+  ctx.strokeStyle = 'rgba(58, 52, 34, 0.62)';
+  ctx.lineWidth = Math.max(1.2, 1.6 / Math.sqrt(camera.zoom));
+  ctx.stroke(ov.coastPath);
+
+  // 3) Kartografik deniz isimleri
+  ctx.fillStyle = 'rgba(232, 224, 188, 0.42)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const lbl of ov.seaLabels) {
+    ctx.font = `italic 600 ${lbl.size}px Divan, Georgia, serif`;
+    ctx.fillText(lbl.text, lbl.wx, lbl.wy);
+  }
+
+  ctx.restore();
+}
 
 const DIR_TO_EDGE: ReadonlyArray<[number, number]> = [
   [0, 1], // (+1,  0) East
@@ -155,15 +315,27 @@ export function renderGame(
       const pos = camera.hexToScreen(tile.coord, width, height);
       const pal = TERRAIN_PALETTE[tile.terrain];
       drawHexPath(ctx, pos.x, pos.y, hexRadius + 0.7);
-      ctx.fillStyle = pal.base;
+      if (tile.terrain === 'water') {
+        let nearLand = false;
+        for (const d of HEX_DIRECTIONS) {
+          const nt = state.tiles[hexKey({ q: tile.coord.q + d.q, r: tile.coord.r + d.r })];
+          if (nt && nt.terrain !== 'water') {
+            nearLand = true;
+            break;
+          }
+        }
+        ctx.fillStyle = nearLand ? '#49788b' : pal.base;
+      } else {
+        ctx.fillStyle = pal.base;
+      }
       ctx.fill();
 
-      // Ülke hakimiyet boyası (dağlar dahil!)
+      // Ülke hakimiyet boyası (dağlar dahil, topografyayı koruyan şeffaf atlas tonu)
       const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
       if (tileOwner && tile.terrain !== 'water') {
         const nation = NATIONS[tileOwner];
         if (nation) {
-          ctx.fillStyle = hexToRgba(nation.color, 0.14);
+          ctx.fillStyle = hexToRgba(nation.color, 0.21);
           ctx.fill();
         }
       }
@@ -204,6 +376,9 @@ export function renderGame(
 
   // 2) Yuvarlaklaştırılmış Kıyı Şeridi, Kenar Nehirleri & Ülke Sınırları (yalnızca görünür alan)
   drawSmoothBordersAndCoasts(ctx, state, camera, width, height, hexRadius, bounds, sel.tileOwnerOverrides);
+
+  // 2.05) Gerçek Natural Earth 1:50m vektör kıyı çizgileri, nehirler ve deniz isimleri
+  drawNaturalEarthOverlay(ctx, state, camera, width, height);
 
   // 2a) Harita üstü kartografik ülke isimleri (şehir merkezlerinden hızlı hesap)
   drawNationWatermarks(ctx, state, camera, width, height);

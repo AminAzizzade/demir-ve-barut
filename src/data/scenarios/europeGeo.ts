@@ -1,7 +1,97 @@
 import { TerrainType } from '../../core/types.js';
 import { EuropeNationId } from '../nations.js';
+import { EUROPE_GEO } from '../europeMap.js';
 
 export type LonLat = [number, number]; // [lon, lat]
+
+/** Calibrated quadratic fit from [lon, lat] to Natural Earth 1240×750 atlas SVG coordinates (<3px RMS) */
+export function lonLatToAtlasXY(lon: number, lat: number): [number, number] {
+  const x =
+    339.742728 +
+    27.722061 * lon -
+    1.911086 * lat +
+    0.045604 * lon * lon -
+    0.235408 * lon * lat +
+    0.055918 * lat * lat;
+  const y =
+    1743.522241 +
+    1.072939 * lon -
+    31.581519 * lat -
+    0.110945 * lon * lon +
+    0.037936 * lon * lat +
+    0.053622 * lat * lat;
+  return [x, y];
+}
+
+interface AtlasPoly {
+  pts: Array<[number, number]>;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+let cachedAtlasPolys: AtlasPoly[] | null = null;
+
+function getNaturalEarthLandPolys(): AtlasPoly[] {
+  if (cachedAtlasPolys) return cachedAtlasPolys;
+  const list: AtlasPoly[] = [];
+  const rawPolys = EUROPE_GEO.coast.split('Z');
+  for (const raw of rawPolys) {
+    if (!raw.trim()) continue;
+    const pts: Array<[number, number]> = [];
+    const re = /[ML]([-\d.]+),([-\d.]+)/g;
+    let m: RegExpExecArray | null;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    while ((m = re.exec(raw))) {
+      const x = Number(m[1]);
+      const y = Number(m[2]);
+      pts.push([x, y]);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    if (pts.length < 3) continue;
+    // Exclude North Africa landmass (Maghreb south of Mediterranean: y0 >= 630 && x1 <= 600)
+    if (y0 >= 630 && x1 <= 600) continue;
+    // Exclude tiny islets (< 6px span) so sea lanes stay crisp
+    if (x1 - x0 < 5 && y1 - y0 < 5) continue;
+    list.push({ pts, x0, x1, y0, y1 });
+  }
+  cachedAtlasPolys = list;
+  return list;
+}
+
+function pointInAtlasPoly(x: number, y: number, poly: AtlasPoly): boolean {
+  if (x < poly.x0 || x > poly.x1 || y < poly.y0 || y > poly.y1) return false;
+  const pts = poly.pts;
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i];
+    const [xj, yj] = pts[j];
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function isNaturalEarthEuropeLand(lon: number, lat: number): boolean {
+  // Keep Marmara Sea open in the center (straits handled explicitly in grandEurope.ts)
+  if (lon > 27.1 && lon < 29.15 && lat > 40.35 && lat < 40.98) return false;
+  const [ax, ay] = lonLatToAtlasXY(lon, lat);
+  // Outside the 1240×750 Natural Earth frame on the far east (>36°E): mainland Russia/Anatolia continues
+  if (ax > 1236 && lat > 36.2 && lat < 61.5) return true;
+  if (ay < 2 && lon > 5.0) return true;
+  const polys = getNaturalEarthLandPolys();
+  for (const poly of polys) {
+    if (pointInAtlasPoly(ax, ay, poly)) return true;
+  }
+  return false;
+}
 
 export const EUROPE_BOUNDS = {
   minLon: -10.5,
@@ -63,107 +153,7 @@ function distToPolyline(pt: LonLat, line: readonly LonLat[]): number {
   return minD;
 }
 
-// ===== GERÇEK AVRUPA KARA POLİGONLARI [lon, lat] =====
-
-/** Ana Kara Avrupa + Balkanlar + Yunanistan + İtalya + İberya + Doğu Rusya */
-const MAINLAND_EUROPE: LonLat[] = [
-  // İber Yarımadası (Portekiz & İspanya — temiz dikdörtgenimsi yarımada, çentiksiz kuzey kıyısı)
-  [-9.1, 37.0], [-9.4, 38.8], [-8.9, 41.4], [-9.2, 43.1], [-6.0, 43.5], [-1.8, 43.4],
-  // Fransa Atlantik, Biskay Körfezi, Bretanya Yarımadası, Normandiya ve Manş Güney Kıyısı
-  [-1.3, 44.8], [-1.2, 46.2], [-2.5, 47.4], [-4.8, 48.1], [-4.3, 48.7], [-2.0, 48.6],
-  [-1.8, 49.5], [0.2, 49.4], [1.6, 50.4], [3.2, 51.2],
-  // Hollanda, Almanya Kuzey, Danimarka (Jutland)
-  [4.8, 53.0], [8.5, 53.9], [8.2, 57.1], [10.4, 57.6], [10.4, 54.4],
-  // Baltık Güney Kıyısı (Almanya, Polonya, Baltık Devletleri, Finlandiya Körfezi)
-  [14.2, 54.0], [18.7, 54.5], [21.0, 56.0], [24.0, 57.0], [24.5, 59.4], [29.8, 60.0],
-  // Karelya & Kuzey Rusya -> Doğu sınırı
-  [28.5, 62.0], [44.5, 62.0], [44.5, 41.0],
-  // Kafkasya & Karadeniz Doğu/Kuzey/Batı Kıyısı
-  [41.6, 41.5], [39.0, 44.5], [36.5, 45.2], [35.5, 46.8], [33.0, 46.0],
-  // Kırım Yarımadası!
-  [33.3, 45.3], [36.4, 45.2], [34.2, 44.4], [32.6, 45.3],
-  // Odesa & Romanya & Bulgaristan Karadeniz Kıyısı -> İstanbul Boğazı Avrupa Yakası -> Marmara Kuzey Kıyısı (Trakya)
-  [30.5, 46.5], [29.6, 45.2], [28.6, 43.8], [27.9, 42.1], [28.95, 41.55], [28.8, 41.2], [26.8, 41.15],
-  // Gelibolu -> Trakya -> Ege Kuzey (Selanik), Yunanistan Yarımadası & Mora
-  [26.2, 40.4], [25.8, 40.7], [23.8, 40.1], [22.9, 40.5], [23.0, 39.0], [24.0, 37.8],
-  [23.2, 36.6], [21.6, 36.8], [20.5, 39.2],
-  // Arnavutluk & Dalmaçya (Adriyatik Doğu) -> Venedik
-  [19.3, 41.3], [16.4, 43.5], [13.8, 45.6], [12.3, 45.4],
-  // İtalya Çizmesi (Adriyatik Batı -> Topuk -> Burun -> Tiren Kıyısı -> Cenova)
-  [13.5, 43.6], [16.2, 41.9], [18.4, 40.1], [17.8, 39.9], [16.8, 40.4],
-  [16.1, 38.3], [15.6, 38.4], [15.9, 39.9], [14.1, 40.8], [12.2, 41.8],
-  [10.2, 43.8], [8.9, 44.4], [7.5, 43.8],
-  // Fransa Akdeniz (Marsilya) & İspanya Akdeniz -> Cebelitarık
-  [5.4, 43.2], [3.2, 42.4], [2.1, 41.3], [0.5, 40.5], [-0.4, 38.3],
-  [-2.2, 36.8], [-5.4, 36.2], [-6.5, 37.1], [-8.9, 37.0],
-];
-
-/** Anadolu Yarımadası (Marmara Denizi ortada geniş ve belirgin AÇIK SU kalır; sadece İstanbul ve Çanakkale Boğazlarında kıyı birleşir!) */
-const ANATOLIA: LonLat[] = [
-  [29.1, 41.55], [31.5, 41.6], [35.2, 42.0], [38.0, 41.0], [41.6, 41.5],
-  [44.5, 41.5], [44.5, 36.5], [36.2, 36.0], [36.0, 36.9], [34.5, 36.6],
-  [32.5, 36.1], [30.7, 36.9], [29.0, 36.6], [27.2, 37.1], [26.6, 38.4],
-  // Biga -> Çanakkale Boğazı Güney -> Marmara Güney Kıyısı (Bandırma/Bursa/İzmit Körfezi) -> İstanbul Anadolu Yakası
-  [26.2, 39.8], [26.7, 40.0], [29.4, 40.0], [30.2, 40.75], [29.2, 41.15],
-];
-
-/** Büyük Britanya (Referans haritaya göre: Cornwall, Güney Kıyı, Kent, East Anglia, Galler, Bristol Kanalı, İskoçya beli ve Highlands!) */
-const GREAT_BRITAIN: LonLat[] = [
-  // Cornwall ucu -> Devon -> Dorset -> Kent (Dover)
-  [-5.7, 50.1], [-4.1, 50.35], [-2.0, 50.65], [0.2, 50.8], [1.45, 51.25],
-  // Thames ağzı -> East Anglia çıkıntısı -> The Wash -> Yorkshire -> Northumberland
-  [0.8, 51.55], [1.75, 52.55], [1.2, 53.0], [0.1, 52.95], [0.1, 53.7],
-  [-0.5, 54.5], [-1.5, 55.6], [-2.1, 56.0],
-  // Firth of Forth beli -> Aberdeenshire çıkıntısı -> Moray -> John o' Groats (Kuzey İskoçya)
-  [-3.3, 56.05], [-2.6, 56.4], [-1.75, 57.55], [-3.8, 57.65], [-3.1, 58.65],
-  // Kuzeybatı Highlands -> Batı İskoçya -> Kintyre/Clyde
-  [-5.1, 58.6], [-5.8, 57.4], [-5.2, 55.4], [-4.8, 54.9],
-  // Solway -> Lake District -> Liverpool Körfezi -> Kuzey Galler -> Güney Galler
-  [-3.4, 54.7], [-3.5, 54.1], [-3.0, 53.35], [-4.6, 53.3], [-4.2, 52.5],
-  [-5.1, 51.9], [-3.8, 51.55],
-  // Bristol Kanalı girintisi -> Kuzey Devon -> Cornwall
-  [-3.3, 51.4], [-4.2, 51.1], [-5.2, 50.55],
-];
-
-/** İrlanda Adası (Hibernia — Galler ve İskoçya'nın batısında, İrlanda Denizi ile net ayrılmış) */
-const IRELAND: LonLat[] = [
-  [-9.9, 51.65], [-8.0, 51.7], [-6.2, 52.2], [-6.1, 53.4], [-5.5, 54.5],
-  [-6.2, 55.25], [-8.2, 55.2], [-9.9, 54.25], [-9.8, 53.1], [-10.2, 52.1],
-];
-
-/** İskandinavya (Norveç & İsveç & Finlandiya — Kattegat Boğazı açık!) */
-const SCANDINAVIA: LonLat[] = [
-  [5.0, 59.0], [8.0, 58.0], [11.2, 59.0], [13.0, 55.6], [15.8, 56.1],
-  [18.5, 59.4], [17.8, 62.0], [21.5, 62.0], [21.5, 60.5], [27.5, 60.4],
-  [28.5, 62.0], [5.5, 62.0],
-];
-
-/** Sicilya, Sardinya, Korsika, Balear, Malta, Girit, Kıbrıs, Gotland */
-const SICILY: LonLat[] = [[12.5, 37.9], [15.3, 38.0], [15.0, 36.7], [13.5, 37.1]];
-const SARDINIA: LonLat[] = [[8.3, 41.1], [9.7, 41.1], [9.6, 38.9], [8.4, 38.9]];
-const CORSICA: LonLat[] = [[8.6, 42.9], [9.5, 42.9], [9.4, 41.4], [8.7, 41.5]];
-const MALLORCA: LonLat[] = [[2.4, 39.8], [3.4, 39.8], [3.3, 39.3], [2.4, 39.4]];
-const GOTLAND: LonLat[] = [[18.1, 57.9], [19.1, 57.9], [18.9, 57.0], [18.1, 57.0]];
-const CRETE: LonLat[] = [[23.6, 35.5], [26.2, 35.3], [25.8, 34.9], [23.6, 35.1]];
-const CYPRUS: LonLat[] = [[32.3, 35.1], [34.5, 35.6], [33.8, 34.7], [32.4, 34.7]];
-
-
-
-const LAND_POLYGONS: readonly (readonly LonLat[])[] = [
-  MAINLAND_EUROPE,
-  ANATOLIA,
-  GREAT_BRITAIN,
-  IRELAND,
-  SCANDINAVIA,
-  SICILY,
-  SARDINIA,
-  CORSICA,
-  MALLORCA,
-  GOTLAND,
-  CRETE,
-  CYPRUS,
-
-];
+// Kara/su örneklemesi artık Natural Earth 1:50m vektör poligonları (EUROPE_GEO.coast) üzerinden yapılır.
 
 // ===== GERÇEK DAĞ SIRALARI (STRATEJİK GEÇİTLERLE) =====
 const MOUNTAIN_RANGES: readonly (readonly LonLat[])[] = [
@@ -308,7 +298,7 @@ export function sampleEuropeTile(
   const pt = gridToLonLat(col, row, cols, rows);
   const [lon, lat] = pt;
 
-  const isLand = LAND_POLYGONS.some((poly) => pointInPolygon(pt, poly));
+  const isLand = isNaturalEarthEuropeLand(lon, lat);
   if (!isLand) {
     return { terrain: 'water', ownerNationId: null };
   }
