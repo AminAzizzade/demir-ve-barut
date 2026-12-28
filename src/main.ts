@@ -257,7 +257,7 @@ function renderOnlineOverlay(): void {
 let menuScreen: MainMenuScreen = onlineJoinCode ? 'online' : 'home';
 let pauseOpen = false;
 let guideOpen = false;
-let showHexGrid = false;
+let showHexGrid = true;
 let mapMode: MapMode = 'political';
 
 let selectedUnitId: string | null = null;
