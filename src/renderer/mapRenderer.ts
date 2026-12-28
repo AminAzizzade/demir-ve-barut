@@ -150,7 +150,9 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     if (y0 >= 630 && x1 <= 600) continue; // Kuzey Afrika hariç
     if (x1 - x0 < 5 && y1 - y0 < 5) continue;
     for (let i = 0; i < pts.length; i++) {
-      const [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
+      let [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
+      if (pts[i][0] >= 1238) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 1.2);
+      if (pts[i][1] <= -2) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 1.2);
       const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
       if (i === 0) coastPath.moveTo(wx, wy);
       else coastPath.lineTo(wx, wy);
@@ -304,78 +306,199 @@ export function renderGame(
   const showGrid = sel.showHexGrid !== false && camera.zoom >= 0.42;
 
   const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
-  // 1) Yalnızca ekranda görünen arazi hex'leri — O(görünür) tarama (16.640 hex'te 60 FPS!)
-  for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
-    for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-      const coord = offsetToAxial(col, row);
-      const tileKey = hexKey(coord);
-      const tile = state.tiles[tileKey];
-      if (!tile) continue;
+  const atlasOv = getAtlasOverlay(state, camera.hexSize);
 
-      const pos = camera.hexToScreen(tile.coord, width, height);
-      const pal = TERRAIN_PALETTE[tile.terrain];
-      drawHexPath(ctx, pos.x, pos.y, hexRadius + 0.7);
-      if (tile.terrain === 'water') {
-        let nearLand = false;
-        for (const d of HEX_DIRECTIONS) {
-          const nt = state.tiles[hexKey({ q: tile.coord.q + d.q, r: tile.coord.r + d.r })];
-          if (nt && nt.terrain !== 'water') {
-            nearLand = true;
-            break;
+  if (atlasOv) {
+    // ===== GERÇEK NATURAL EARTH 1:50m MASKELİ KARA + BATİMETRİK DENİZ =====
+    // 1a) Tüm harita alanını pürüzsüz derin atlas denizi + kıyı sığ su halosuyla boya
+    const mapW = state.cols * camera.hexSize * Math.sqrt(3);
+    const mapH = state.rows * camera.hexSize * 1.5;
+    ctx.save();
+    ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.fillStyle = TERRAIN_PALETTE.water.base;
+    ctx.fillRect(-camera.hexSize * 2, -camera.hexSize * 2, mapW + camera.hexSize * 4, mapH + camera.hexSize * 4);
+
+    // Sığ kıyı batimetri haloları (sıfır altıgen zikzağı!)
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(73, 124, 143, 0.55)';
+    ctx.lineWidth = Math.max(22, 30 / Math.sqrt(camera.zoom));
+    ctx.stroke(atlasOv.coastPath);
+    ctx.strokeStyle = 'rgba(116, 174, 186, 0.34)';
+    ctx.lineWidth = Math.max(10, 14 / Math.sqrt(camera.zoom));
+    ctx.stroke(atlasOv.coastPath);
+
+    // 1b) Gerçek Natural Earth kıyı poligonunun İÇİNE maskele (clip) -> karalar jilet gibi kıyıya oturur!
+    ctx.clip(atlasOv.coastPath);
+    ctx.fillStyle = TERRAIN_PALETTE.plains.base;
+    ctx.fillRect(-camera.hexSize * 2, -camera.hexSize * 2, mapW + camera.hexSize * 4, mapH + camera.hexSize * 4);
+    ctx.restore();
+
+    // Kara hex'lerinin arazi tonu ve 6gen bazlı siyasi ülke rengi — gerçek kıyı maskesi içinde!
+    ctx.save();
+    ctx.beginPath();
+    ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.clip(atlasOv.coastPath);
+    // Ekran koordinatlarıyla çizebilmek için ters transform yap (clip bölgesi dünya uzayında korunur!)
+    ctx.scale(1 / camera.zoom, 1 / camera.zoom);
+    ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
+
+    // Önce hafif geniş (1.22×) kara hex dolgusu -> kıyı çıkıntılarındaki ufak boşluklar da ülkenin rengini alır
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile || tile.terrain === 'water') continue;
+
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        const pal = TERRAIN_PALETTE[tile.terrain];
+        drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
+        ctx.fillStyle = pal.base;
+        ctx.fill();
+
+        const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
+        if (tileOwner) {
+          const nation = NATIONS[tileOwner];
+          if (nation) {
+            ctx.fillStyle = hexToRgba(nation.color, 0.22);
+            ctx.fill();
           }
         }
-        ctx.fillStyle = nearLand ? '#49788b' : pal.base;
-      } else {
-        ctx.fillStyle = pal.base;
       }
-      ctx.fill();
+    }
 
-      // Ülke hakimiyet boyası (dağlar dahil, topografyayı koruyan şeffaf atlas tonu)
-      const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
-      if (tileOwner && tile.terrain !== 'water') {
-        const nation = NATIONS[tileOwner];
-        if (nation) {
-          ctx.fillStyle = hexToRgba(nation.color, 0.21);
+    // Ardından tam boyutlu kara hex detayları (dağ, orman, tepe, ızgara, eyalet vurgusu)
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile || tile.terrain === 'water') continue;
+
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        if (showDetail || tile.terrain === 'mountain') {
+          drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, tile.coord.q * 7 + tile.coord.r * 13);
+        }
+        if (showGrid) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.strokeStyle = 'rgba(30, 41, 59, 0.11)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+        if (province.has(tileKey)) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.fillStyle = 'rgba(255,204,71,.22)';
+          ctx.fill();
+        }
+        if (tile.redoubt) visibleForts.push({ tile, pos });
+      }
+    }
+    ctx.restore();
+
+    // Maske DIŞINDA: deniz hex ızgarası (açıksa) + tüm hareket menzili vurguları (kara + deniz)
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile) continue;
+
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        if (showGrid && tile.terrain === 'water') {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+        if (sel.reachableHexes.has(tileKey)) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
           ctx.fill();
         }
       }
+    }
+  } else {
+    // 1) Küçük/özel senaryolar için standart altıgen arazi çizimi
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile) continue;
 
-      // Arazi detayları (çok uzaklaşınca LOD ile sadeleştir)
-      if (showDetail || tile.terrain === 'mountain') {
-        drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, tile.coord.q * 7 + tile.coord.r * 13);
-      }
-
-      // Solgun altıgen kılavuzu
-      if (showGrid) {
-        drawHexPath(ctx, pos.x, pos.y, hexRadius);
-        ctx.strokeStyle = tile.terrain === 'water' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(30, 41, 59, 0.11)';
-        ctx.lineWidth = 0.85;
-        ctx.stroke();
-      }
-
-      if(province.has(tileKey)){
-        drawHexPath(ctx,pos.x,pos.y,hexRadius);ctx.fillStyle='rgba(255,204,71,.22)';ctx.fill();
-      }
-      if(tile.redoubt)visibleForts.push({tile,pos});
-      // Hareket menzili vurgusu
-      if (sel.reachableHexes.has(tileKey)) {
-        drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        const pal = TERRAIN_PALETTE[tile.terrain];
+        drawHexPath(ctx, pos.x, pos.y, hexRadius + 0.7);
+        if (tile.terrain === 'water') {
+          let nearLand = false;
+          for (const d of HEX_DIRECTIONS) {
+            const nt = state.tiles[hexKey({ q: tile.coord.q + d.q, r: tile.coord.r + d.r })];
+            if (nt && nt.terrain !== 'water') {
+              nearLand = true;
+              break;
+            }
+          }
+          ctx.fillStyle = nearLand ? '#49788b' : pal.base;
+        } else {
+          ctx.fillStyle = pal.base;
+        }
         ctx.fill();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
 
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
-        ctx.fill();
+        const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
+        if (tileOwner && tile.terrain !== 'water') {
+          const nation = NATIONS[tileOwner];
+          if (nation) {
+            ctx.fillStyle = hexToRgba(nation.color, 0.21);
+            ctx.fill();
+          }
+        }
+
+        if (showDetail || tile.terrain === 'mountain') {
+          drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, tile.coord.q * 7 + tile.coord.r * 13);
+        }
+
+        if (showGrid) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.strokeStyle = tile.terrain === 'water' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(30, 41, 59, 0.11)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+
+        if (province.has(tileKey)) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.fillStyle = 'rgba(255,204,71,.22)';
+          ctx.fill();
+        }
+        if (tile.redoubt) visibleForts.push({ tile, pos });
+        if (sel.reachableHexes.has(tileKey)) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+          ctx.fill();
+        }
       }
     }
   }
 
-  // 2) Yuvarlaklaştırılmış Kıyı Şeridi, Kenar Nehirleri & Ülke Sınırları (yalnızca görünür alan)
-  drawSmoothBordersAndCoasts(ctx, state, camera, width, height, hexRadius, bounds, sel.tileOwnerOverrides);
+  // 2) Yuvarlaklaştırılmış Kıyı Şeridi (yalnızca atlas yoksa), Kenar Nehirleri & 6gen Ülke Sınırları
+  drawSmoothBordersAndCoasts(ctx, state, camera, width, height, hexRadius, bounds, sel.tileOwnerOverrides, Boolean(atlasOv));
 
   // 2.05) Gerçek Natural Earth 1:50m vektör kıyı çizgileri, nehirler ve deniz isimleri
   drawNaturalEarthOverlay(ctx, state, camera, width, height);
@@ -669,7 +792,8 @@ function drawSmoothBordersAndCoasts(
   height: number,
   hexRadius: number,
   bounds: VisibleBounds,
-  tileOwnerOverrides?: Map<string, string | null>
+  tileOwnerOverrides?: Map<string, string | null>,
+  skipHexCoast = false
 ): void {
   const provinceEdges=new Path2D();
   const coastSegments: Array<[Point, Point]> = [];
@@ -737,7 +861,8 @@ function drawSmoothBordersAndCoasts(
   ctx.strokeStyle='rgba(255,240,201,.49)';
   ctx.stroke(provinceEdges);
   // Yumuşak kıyı çizgisi
-  const coastChains = chainSegments(coastSegments);
+  // 1) Kıyı şeridi (gerçek Natural Earth kıyı katmanı varsa hex kıyı çizgisi çizilmez)
+  const coastChains = skipHexCoast ? [] : chainSegments(coastSegments);
   for (const chain of coastChains) {
     const smooth = chaikinSmooth(chain.points, chain.closed, 2);
     traceSmoothPath(ctx, smooth, chain.closed);
