@@ -217,7 +217,7 @@ function computeUnitCombatProfile(
     const eff = getGeneralEffectiveBonuses(gen, uDef.unitClass, rt?.level ?? 1, skills);
     genAtkPct = eff.atkPct;
     genDefPct = eff.defPct;
-    if (skills.includes('ambush_tactics') && (tile?.terrain === 'forest' || tile?.terrain === 'hill')) {
+    if (skills.includes('ambush_tactics') && (tile?.terrain === 'forest' || tile?.terrain === 'hill' || tile?.terrain === 'mountain')) {
       genAtkPct += 0.16;
       genDefPct += 0.16;
     }
@@ -416,14 +416,29 @@ function calculateHit(state: GameState, attacker: Unit, defender: Unit, variance
   }
   if (defTile.terrain === 'hill') {
     terrainDefBonus += 0.25;
-    if (atkTile.terrain !== 'hill') {
+    if (atkTile.terrain !== 'hill' && atkTile.terrain !== 'mountain') {
       terrainAtkMod *= 0.85;
       notes.push('Tepeye Saldırı -15%');
     }
   }
-  if (atkTile.terrain === 'hill' && atkDef.range >= 2) {
+  if (defTile.terrain === 'mountain') {
+    terrainDefBonus += 0.4;
+    notes.push('Dağ Savunması +40%');
+    if (atkTile.terrain !== 'mountain') {
+      terrainAtkMod *= 0.75;
+      notes.push('Dağa Saldırı -25%');
+    }
+    if (atkDef.unitClass === 'cavalry') {
+      terrainAtkMod *= 0.8;
+      notes.push('Dağda Süvari Cezası -20%');
+    } else if (atkDef.unitClass === 'skirmisher') {
+      terrainAtkMod *= 1.1;
+      notes.push('Dağcı Avcı +10%');
+    }
+  }
+  if ((atkTile.terrain === 'hill' || atkTile.terrain === 'mountain') && atkDef.range >= 2) {
     terrainAtkMod *= 1.15;
-    notes.push('Tepeden Topçu +15%');
+    notes.push(atkTile.terrain === 'mountain' ? 'Dağdan Topçu +15%' : 'Tepeden Topçu +15%');
   }
   if (hexDistance(attacker.coord, defender.coord) === 1) {
     const dq = defender.coord.q - attacker.coord.q;
@@ -787,7 +802,7 @@ export function resolveCombat(
       const t = state.tiles[hexKey(c)];
       if (!t || getUnitAt(state, c)) return false;
       if (isNaval && t.terrain !== 'water') return false;
-      if (!isNaval && (t.terrain === 'water' || t.terrain === 'mountain')) return false;
+      if (!isNaval && t.terrain === 'water') return false;
       return hexDistance(c, attacker.coord) > hexDistance(defender.coord, attacker.coord);
     });
     if (retreatCandidates.length > 0) {

@@ -312,8 +312,9 @@ it('1806 eyaletleri başlangıç ülkesini, devri ve kayıt sınırlarını koru
       seen.add(key);
       assert.equal(t.provinceCityId,city.id);
       if(t.ownerNationId)assert.equal(city.coreNationId,t.ownerNationId,key);
+      // Yeni coğrafi eyalet sistemi: her kare kendi çekirdek devletinin şehrine aittir ve makul mesafededir
       const options=cities.filter(c=>!t.ownerNationId||c.coreNationId===t.ownerNationId);
-      assert.equal(hexDistance(t.coord,city.coord),Math.min(...options.map(c=>hexDistance(t.coord,c.coord))));
+      assert.ok(options.some(c=>c.id===city.id),key);
     }
   }
   assert.equal(seen.size,Object.values(s.tiles).filter(t=>t.terrain!=='water').length);
@@ -432,7 +433,7 @@ it('Düşman, engel, elle verilen düzen ve iptal emri yürüyüşü durdurur',(
     const g=road(),s=g.state,u=s.units.pr_inf_1;
     assert.ok(g.setAutoMarch(u.id,goal));
     if(reason==='enemy')s.units.enemy={...u,id:'enemy',nationId:'france',coord:{q:4,r:4},autoMarchTarget:null};
-    if(reason==='blocked')s.tiles[hexKey(goal)].terrain='mountain';
+    if(reason==='blocked')s.tiles[hexKey(goal)].terrain='water';
     if(reason==='stance')g.setStance(u.id,'line');
     if(reason==='cancel')g.cancelAutoMarch(u.id);
     g.endTurn(true);

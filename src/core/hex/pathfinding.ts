@@ -28,7 +28,7 @@ export function getTerrainMoveCost(terrain: TerrainType, unit: Unit): number {
   }
   if (unit.embarked) {
     if (terrain === 'water') return 1;
-    if (terrain === 'mountain') return Infinity;
+    if (terrain === 'mountain') return 2.5;
     return 1.5;
   }
   switch (terrain) {
@@ -38,8 +38,11 @@ export function getTerrainMoveCost(terrain: TerrainType, unit: Unit): number {
       return def.unitClass === 'skirmisher' ? 1 : 2;
     case 'hill':
       return def.unitClass === 'artillery' ? 2 : 1.5;
-    case 'water':
     case 'mountain':
+      if (def.unitClass === 'skirmisher') return 2;
+      if (def.unitClass === 'cavalry' || def.unitClass === 'artillery') return 3;
+      return 2.5;
+    case 'water':
       return Infinity;
   }
 }
@@ -341,7 +344,7 @@ export function findSupplyPath(
       if (visited.has(nextKey)) continue;
 
       const tile = state.tiles[nextKey];
-      if (!tile || tile.terrain === 'water' || tile.terrain === 'mountain') continue;
+      if (!tile || tile.terrain === 'water') continue;
 
       // Enemy unit directly blocks the supply corridor
       if (enemyHexes.has(nextKey)) continue;

@@ -1,6 +1,6 @@
 import {UNIT_TYPES} from '../../data/units.js';
 import type { GameState } from '../types.js';
-import { hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
+import { HEX_DIRECTIONS, hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
 
 // The tile is authoritative across saves. The reverse index is rebuilt once per state.
 const maps = new WeakMap<GameState, Map<string,string[]>>();
@@ -16,19 +16,101 @@ export function initializeProvinces(state:GameState){
     byCore.set(city.coreNationId,list);
     provinces.set(city.id,[]);
   }
-  for(const [key,tile] of Object.entries(state.tiles)){
-    if(tile.terrain==='water'||!cities.length)continue;
-    if(!tile.provinceCityId || !provinces.has(tile.provinceCityId)){
-      // Older saves lack initial tile ownership. Always preserve the original city centre.
-      const core=tile.cityId?state.cities[tile.cityId]?.coreNationId:tile.ownerNationId;
-      const candidates=(core && byCore.get(core))||cities;
-      let distance=Infinity;
-      for(const city of candidates){
-        const d=hexDistance(tile.coord,city.coord);
-        if(d<distance){distance=d;tile.provinceCityId=city.id;}
+
+  // Coğrafi çok-kaynaklı Dijkstra: şehir eyaletleri deniz atlamaz, nehir ve dağ sınırlarına doğal oturur!
+  const needsAssign: string[] = [];
+  for (const [key, tile] of Object.entries(state.tiles)) {
+    if (tile.terrain === 'water' || !cities.length) continue;
+    if (!tile.provinceCityId || !provinces.has(tile.provinceCityId)) {
+      needsAssign.push(key);
+    }
+  }
+
+  if (needsAssign.length > 0 && cities.length > 0) {
+    const needsSet = new Set(needsAssign);
+    const bestCost = new Map<string, number>();
+    const bestCity = new Map<string, string>();
+    const queue: Array<{ key: string; cost: number; cityId: string; coreNationId: string }> = [];
+
+    // 1) Her şehrin kendi karesinden başlat (başkent/büyük şehirler hafif çekim avantajlı)
+    for (const city of cities) {
+      const ck = hexKey(city.coord);
+      const t = state.tiles[ck];
+      if (!t || t.terrain === 'water') continue;
+      const startCost = city.isCapital ? -0.18 : -(city.level - 1) * 0.05;
+      bestCost.set(ck, startCost);
+      bestCity.set(ck, city.id);
+      if (needsSet.has(ck)) t.provinceCityId = city.id;
+      queue.push({ key: ck, cost: startCost, cityId: city.id, coreNationId: city.coreNationId });
+    }
+
+    // 2) Kara bağlantılı, nehir ve dağ ağırlıklı yayılım (aynı çekirdek devlet içinde)
+    while (queue.length > 0) {
+      let minIdx = 0;
+      for (let i = 1; i < queue.length; i++) {
+        if (queue[i].cost < queue[minIdx].cost) minIdx = i;
+      }
+      const cur = queue[minIdx];
+      queue[minIdx] = queue[queue.length - 1];
+      queue.pop();
+
+      if (cur.cost > (bestCost.get(cur.key) ?? Infinity)) continue;
+      const curTile = state.tiles[cur.key];
+      if (!curTile) continue;
+
+      for (let dir = 0; dir < HEX_DIRECTIONS.length; dir++) {
+        const d = HEX_DIRECTIONS[dir];
+        const nc = { q: curTile.coord.q + d.q, r: curTile.coord.r + d.r };
+        const nk = hexKey(nc);
+        const nt = state.tiles[nk];
+        if (!nt || nt.terrain === 'water') continue;
+        // Başka bir şehrin doğrudan kendi karesine taşma
+        if (nt.cityId && nt.cityId !== cur.cityId) continue;
+        // Aynı devletin çekirdek toprağı dışına taşma (tarafsız/boş kareler hariç)
+        const tileCore = nt.cityId ? state.cities[nt.cityId]?.coreNationId : nt.ownerNationId;
+        if (tileCore && tileCore !== cur.coreNationId) continue;
+
+        let step = 1.0;
+        if (curTile.riverEdges && curTile.riverEdges.includes(dir)) step += 1.65;
+        if (nt.terrain === 'mountain') step += 2.1;
+        else if (nt.terrain === 'hill') step += 0.32;
+        else if (nt.terrain === 'forest') step += 0.14;
+
+        const nextCost = cur.cost + step;
+        if (nextCost < (bestCost.get(nk) ?? Infinity)) {
+          bestCost.set(nk, nextCost);
+          bestCity.set(nk, cur.cityId);
+          queue.push({ key: nk, cost: nextCost, cityId: cur.cityId, coreNationId: cur.coreNationId });
+        }
       }
     }
-    provinces.get(tile.provinceCityId!)!.push(key);
+
+    // 3) Yayılımdan atananları yaz; deniz aşırı şehirsize adalar için en yakın (öncelik liman) aynı devlet şehrini seç
+    for (const key of needsAssign) {
+      const tile = state.tiles[key];
+      const assigned = bestCity.get(key);
+      if (assigned) {
+        tile.provinceCityId = assigned;
+        continue;
+      }
+      const core = tile.cityId ? state.cities[tile.cityId]?.coreNationId : tile.ownerNationId;
+      const candidates = (core && byCore.get(core)) || cities;
+      let bestScore = Infinity;
+      for (const city of candidates) {
+        const d = hexDistance(tile.coord, city.coord) - (city.isPort ? 0.6 : 0);
+        if (d < bestScore) {
+          bestScore = d;
+          tile.provinceCityId = city.id;
+        }
+      }
+    }
+  }
+
+  for (const [key, tile] of Object.entries(state.tiles)) {
+    if (tile.terrain === 'water' || !cities.length) continue;
+    if (tile.provinceCityId && provinces.has(tile.provinceCityId)) {
+      provinces.get(tile.provinceCityId)!.push(key);
+    }
   }
   maps.set(state,provinces);
   return provinces;
@@ -87,7 +169,7 @@ function relocateLandUnits(state:GameState,eligible:(u:GameState['units'][string
   const leaving=units.filter(u=>UNIT_TYPES[u.typeId].unitClass!=='naval' && eligible(u));
   if(!leaving.length)return 0;
   const occupied=new Set(units.map(u=>hexKey(u.coord)));
-  const land=Object.values(state.tiles).filter(t=>t.terrain!=='water' && t.terrain!=='mountain');
+  const land=Object.values(state.tiles).filter(t=>t.terrain!=='water');
   let count=0;
   for(const u of leaving){
     const old=hexKey(u.coord);
@@ -96,6 +178,7 @@ function relocateLandUnits(state:GameState,eligible:(u:GameState['units'][string
       (!u.isHomelandMilitia || !u.homeCityId || !state.cities[u.homeCityId] ||
        hexDistance(t.coord,state.cities[u.homeCityId].coord)<=3));
     candidates.sort((a,b)=>hexDistance(a.coord,u.coord)-hexDistance(b.coord,u.coord) ||
+      Number(a.terrain==='mountain')-Number(b.terrain==='mountain') ||
       Number(!!b.cityId)-Number(!!a.cityId));
     if(candidates.length){
       u.coord={...candidates[0].coord};

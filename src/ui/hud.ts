@@ -61,7 +61,7 @@ const TERRAIN_TR: Record<TerrainType, { label: string; bonus: string }> = {
   plains: { label: 'Ova', bonus: 'Süvari +%10 Hücum' },
   forest: { label: 'Orman', bonus: '+%20 Savunma • Avcı +%15' },
   hill: { label: 'Tepe', bonus: '+%25 Savunma • Topçu +%15' },
-  mountain: { label: 'Dağ', bonus: 'Geçilmez' },
+  mountain: { label: 'Dağ', bonus: 'Zorlu Geçiş • +%40 Savunma • Süvari -%20' },
   water: { label: 'Deniz', bonus: 'Kara birliğine kapalı' },
 };
 

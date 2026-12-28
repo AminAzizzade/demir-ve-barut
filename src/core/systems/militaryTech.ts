@@ -53,11 +53,11 @@ export function militaryCombat(s:GameState,u:Unit,target:Unit,counter=false){
     if(has('sk_aim')&&!counter&&stationary)attack+=2;
     if(has('sk_scouts')&&beside(lightHorse))defense+=2;
     if(has('sk_select_fire')&&artillery)attack+=2;
-    if(has('sk_cover')&&tile.terrain==='hill')defense+=2;
+    if(has('sk_cover')&&(tile.terrain==='hill'||tile.terrain==='mountain'))defense+=2;
     if(has('sk_company')&&alone)defense+=2;
     if(has('sk_precision')&&marksman(d)&&infantry)attack+=2;
     if(has('sk_sights')&&counter)attack+=2;
-    if(has('sk_mountain')&&tile.terrain==='hill')attack+=2;
+    if(has('sk_mountain')&&(tile.terrain==='hill'||tile.terrain==='mountain'))attack+=2;
     if(has('sk_moving_fire')&&!counter&&!stationary)attack+=2;
     if(has('sk_modern_rifles')&&marksman(d))attack+=2;
     if(has('sk_raids')&&other.unitClass==='depot')attack+=4;
