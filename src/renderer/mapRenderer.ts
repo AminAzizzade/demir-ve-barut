@@ -46,8 +46,6 @@ export interface CaptureRipple {
   durationMs: number;
 }
 
-export type MapMode = 'political' | 'physical' | 'diplomatic';
-
 export interface RenderSelection {
   selectedUnitId: string | null;
   selectedCityId: string | null;
@@ -64,7 +62,6 @@ export interface RenderSelection {
   effects?: FloatingEffect[];
   smokePuffs?: SmokePuff[];
   showHexGrid?: boolean;
-  mapMode?: MapMode;
 }
 
 function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?: Map<string, string | null>): string | null {
@@ -74,78 +71,14 @@ function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?:
   return actualOwner;
 }
 
-/** European War 6: 1804 tarzı mat parşömen & serulean deniz paleti */
+/** 19. yy Kartografik Atlas Paleti (Divan II / Victoria 3 uyumlu — sıcak parşömen & zümrüt tonları) */
 const TERRAIN_PALETTE: Record<TerrainType, { base: string; edge: string }> = {
-  plains: { base: '#c6bea6', edge: '#b5ac93' },
-  forest: { base: '#b9b69a', edge: '#a6a388' },
-  hill: { base: '#bfb69b', edge: '#ada48a' },
-  mountain: { base: '#b8b099', edge: '#a29a84' },
-  water: { base: '#4e779c', edge: '#3f6587' },
+  plains: { base: '#d6cca8', edge: '#c7bc96' },
+  forest: { base: '#96a880', edge: '#84966e' },
+  hill: { base: '#cbb88e', edge: '#baa57a' },
+  mountain: { base: '#a39784', edge: '#8e8270' },
+  water: { base: '#244657', edge: '#1b3847' },
 };
-
-/** EW6 pastel masaüstü ülke yıkama renkleri (parşömenle harmanlanarak mat ve okunaklı görünür) */
-const EW6_NATION_TINT: Record<string, string> = {
-  france: '#6c9ea8',
-  ottoman: '#b8a57e',
-  britain: '#c27b78',
-  austria: '#cbb274',
-  russia: '#7da17e',
-  prussia: '#7c8ca3',
-  spain: '#cca566',
-  sweden: '#7ea3bd',
-  portugal: '#7ba68c',
-  naples: '#b58da6',
-  papal: '#c4b882',
-  piedmont: '#8f84ab',
-  switzerland: '#96ab72',
-  bavaria: '#7eaac4',
-  saxony: '#88ab8e',
-  denmark: '#bd7c7c',
-  netherlands: '#cc9768',
-  serbia: '#a3897a',
-};
-
-// ===== YÜKSEK ÇÖZÜNÜRLÜKLÜ 3B KABARTMALI AVRUPA HARİTASI (2048x1320 PNG) =====
-let reliefImg: HTMLImageElement | null = null;
-let reliefReady = false;
-let reliefRequested = false;
-let reliefLoadedCb: (() => void) | null = null;
-
-export function setReliefMapLoadedCallback(cb: () => void): void {
-  reliefLoadedCb = cb;
-}
-
-function getReliefMapImage(): HTMLImageElement | null {
-  if (typeof Image === 'undefined') return null;
-  if (!reliefRequested) {
-    reliefRequested = true;
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      reliefReady = true;
-      reliefLoadedCb?.();
-    };
-    img.src = '/assets/maps/europe_relief.png?v=2';
-    reliefImg = img;
-  }
-  return reliefReady && reliefImg && reliefImg.naturalWidth > 0 ? reliefImg : null;
-}
-
-function getDiplomaticTint(state: GameState, ownerId: string): { color: string; alpha: number } {
-  const pid = state.playerNationId;
-  if (ownerId === pid) return { color: '#16a34a', alpha: 0.36 };
-  if (areAtWar(state, pid, ownerId)) return { color: '#dc2626', alpha: 0.42 };
-  const rel = getRelation(state, pid, ownerId);
-  const ownerNation = state.nations[ownerId];
-  const playerNation = state.nations[pid];
-  if (ownerNation?.overlordId === pid || playerNation?.overlordId === ownerId) {
-    return { color: '#d97706', alpha: 0.36 };
-  }
-  if (rel && rel.allied) return { color: '#0284c7', alpha: 0.36 };
-  if (rel && rel.score >= 25) return { color: '#4ade80', alpha: 0.24 };
-  if (rel && rel.score <= -25) return { color: '#f97316', alpha: 0.28 };
-  return { color: '#94a3b8', alpha: 0.14 };
-}
 
 // ===== PROSEDÜREL 19. YY PARŞÖMEN & DENİZ DOKULARI (1 KEZ ÖNBELLEKLENİR — 60 FPS) =====
 let parchmentPattern: CanvasPattern | null = null;
@@ -338,7 +271,6 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     ['KUZEY DENİZİ', 3.2, 56.2, 18],
     ['BALTIK DENİZİ', 19.2, 57.6, 17],
     ['AKDENİZ', 15.8, 34.4, 24],
-    ['EGE DENİZİ', 25.0, 38.6, 14],
     ['KARADENİZ', 34.0, 43.2, 19],
   ];
   const seaLabels = seaDefs.map(([text, lon, lat, size]) => {
@@ -414,40 +346,40 @@ function drawNaturalEarthOverlay(
   ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
   ctx.scale(camera.zoom, camera.zoom);
 
-  // 1) EW6 tarzı boyalı çelik-mavi şerit nehirler (koyu kıyı konturu + parlak mavi iç akış)
+  // 1) Gerçek Natural Earth 1:50m kıvrımlı Avrupa nehirleri (kara maskesi içinde — denize taşmaz!)
   ctx.save();
   ctx.clip(ov.coastPath);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(35, 62, 86, 0.82)';
-  ctx.lineWidth = Math.max(3.8, 5.2 / Math.sqrt(camera.zoom));
+  ctx.strokeStyle = 'rgba(130, 185, 206, 0.34)';
+  ctx.lineWidth = Math.max(2.6, 3.6 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.riverPath);
-  ctx.strokeStyle = '#6896bc';
-  ctx.lineWidth = Math.max(2.2, 3.1 / Math.sqrt(camera.zoom));
-  ctx.stroke(ov.riverPath);
-  ctx.strokeStyle = 'rgba(182, 218, 242, 0.35)';
-  ctx.lineWidth = Math.max(0.8, 1.1 / Math.sqrt(camera.zoom));
+  ctx.strokeStyle = 'rgba(42, 98, 128, 0.78)';
+  ctx.lineWidth = Math.max(1.3, 1.85 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.riverPath);
   ctx.restore();
 
-  // 2) Keskin EW6 kıyı konturu (koyu lacivert-kurşun mürekkep çizgi)
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(28, 52, 74, 0.88)';
-  ctx.lineWidth = Math.max(2.0, 2.7 / Math.sqrt(camera.zoom));
+  // 2) Kıyı iç sıcak parıltısı + keskin 19. yy mürekkep kıyı konturu
+  ctx.strokeStyle = 'rgba(240, 228, 192, 0.28)';
+  ctx.lineWidth = Math.max(3.2, 4.4 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.coastPath);
 
-  // 3) Çok ince enlem-boylam + Pusula + Klasik italik deniz isimleri
-  ctx.strokeStyle = 'rgba(220, 238, 252, 0.06)';
-  ctx.lineWidth = Math.max(0.6, 0.9 / Math.sqrt(camera.zoom));
+  ctx.strokeStyle = 'rgba(54, 44, 26, 0.72)';
+  ctx.lineWidth = Math.max(1.25, 1.75 / Math.sqrt(camera.zoom));
+  ctx.stroke(ov.coastPath);
+
+  // 3) İnce enlem-boylam ızgarası + Pusula Gülü + Kartografik deniz isimleri
+  ctx.strokeStyle = 'rgba(235, 224, 186, 0.08)';
+  ctx.lineWidth = Math.max(0.7, 1.0 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.gridPath);
 
-  drawCompassRose(ctx, ov.compassPos[0], ov.compassPos[1], 52);
+  drawCompassRose(ctx, ov.compassPos[0], ov.compassPos[1], 56);
 
-  ctx.fillStyle = 'rgba(220, 238, 252, 0.36)';
+  ctx.fillStyle = 'rgba(238, 228, 192, 0.46)';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const lbl of ov.seaLabels) {
-    ctx.font = `italic 600 ${lbl.size}px "Palatino Linotype", Georgia, serif`;
+    ctx.font = `italic 600 ${lbl.size}px Divan, Georgia, serif`;
     ctx.fillText(lbl.text, lbl.wx, lbl.wy);
   }
 
@@ -522,178 +454,120 @@ export function renderGame(
   const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
   ensureAtlasPatterns(ctx);
   const atlasOv = getAtlasOverlay(state, camera.hexSize);
-  const mapMode: MapMode = sel.mapMode ?? 'political';
-  const usePhysicalRelief = mapMode === 'physical' && Boolean(atlasOv);
-  const relief = usePhysicalRelief ? getReliefMapImage() : null;
-
-  // Şehirlerin etrafındaki tarla yaması (EW6 tarzı yeşil tarım kareleri) için hızlı lookup
-  const farmHexes = new Set<string>();
-  if (atlasOv && !usePhysicalRelief) {
-    for (const city of Object.values(state.cities)) {
-      const h = (city.coord.q * 17 + city.coord.r * 31) & 5;
-      const d = HEX_DIRECTIONS[h];
-      const fc = { q: city.coord.q + d.q, r: city.coord.r + d.r };
-      const fk = hexKey(fc);
-      const ft = state.tiles[fk];
-      if (ft && ft.terrain === 'plains' && !ft.cityId) {
-        farmHexes.add(fk);
-      }
-    }
-  }
 
   if (atlasOv) {
+    // ===== GERÇEK NATURAL EARTH 1:50m MASKELİ KARA + BATİMETRİK DENİZ + 19. YY PARŞÖMEN =====
     const mapW = state.cols * camera.hexSize * Math.sqrt(3);
     const mapH = state.rows * camera.hexSize * 1.5;
-    const reliefTopY = -0.5 * camera.hexSize * 1.5;
-
     ctx.save();
     ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
     ctx.scale(camera.zoom, camera.zoom);
 
-    if (relief) {
-      ctx.fillStyle = '#142d3b';
-      ctx.fillRect(-camera.hexSize * 6, -camera.hexSize * 6, mapW + camera.hexSize * 12, mapH + camera.hexSize * 12);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(relief, 0, reliefTopY, mapW, mapH);
-    } else {
-      // ===== EUROPEAN WAR 6: 1804 TARZI SERULEAN DENİZ + 2 KATMANLI KIYI ŞERİDİ =====
-      const seaGrad = ctx.createRadialGradient(mapW * 0.48, mapH * 0.5, mapW * 0.05, mapW * 0.48, mapH * 0.5, mapW * 0.78);
-      seaGrad.addColorStop(0, '#5a84aa');
-      seaGrad.addColorStop(0.65, '#4d7599');
-      seaGrad.addColorStop(1, '#3f6385');
-      ctx.fillStyle = seaGrad;
-      ctx.fillRect(-camera.hexSize * 6, -camera.hexSize * 6, mapW + camera.hexSize * 12, mapH + camera.hexSize * 12);
-      if (seaPattern) {
-        ctx.fillStyle = seaPattern;
-        ctx.fillRect(-camera.hexSize * 6, -camera.hexSize * 6, mapW + camera.hexSize * 12, mapH + camera.hexSize * 12);
-      }
-
-      // EW6 2 katmanlı temiz kıyı sığ su bandı (açık mavi halo + kıyı parıltısı)
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(136, 180, 212, 0.56)';
-      ctx.lineWidth = Math.max(16, 22 / Math.sqrt(camera.zoom));
-      ctx.stroke(atlasOv.coastPath);
-      ctx.strokeStyle = 'rgba(186, 218, 238, 0.48)';
-      ctx.lineWidth = Math.max(5.5, 7.5 / Math.sqrt(camera.zoom));
-      ctx.stroke(atlasOv.coastPath);
-
-      // Kara gövdesi (sıcak mat parşömen taban)
-      ctx.fillStyle = TERRAIN_PALETTE.plains.base;
-      ctx.fill(atlasOv.coastPath);
+    // 1a) Derin okyanus gradyanı + deniz dalga dokusu
+    const seaGrad = ctx.createRadialGradient(mapW * 0.48, mapH * 0.52, mapW * 0.08, mapW * 0.48, mapH * 0.52, mapW * 0.72);
+    seaGrad.addColorStop(0, '#2c5568');
+    seaGrad.addColorStop(0.6, '#234454');
+    seaGrad.addColorStop(1, '#193340');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
+    if (seaPattern) {
+      ctx.fillStyle = seaPattern;
+      ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
     }
+
+    // 3 kademeli sığ kıyı batimetri halosu
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(62, 114, 134, 0.42)';
+    ctx.lineWidth = Math.max(36, 48 / Math.sqrt(camera.zoom));
+    ctx.stroke(atlasOv.coastPath);
+    ctx.strokeStyle = 'rgba(94, 152, 168, 0.44)';
+    ctx.lineWidth = Math.max(17, 23 / Math.sqrt(camera.zoom));
+    ctx.stroke(atlasOv.coastPath);
+    ctx.strokeStyle = 'rgba(148, 202, 208, 0.34)';
+    ctx.lineWidth = Math.max(6.5, 9 / Math.sqrt(camera.zoom));
+    ctx.stroke(atlasOv.coastPath);
+
+    // Kara kıtasının denize düşen 3B kabartma gölgesi
+    ctx.save();
+    ctx.shadowColor = 'rgba(6, 16, 24, 0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 3;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = TERRAIN_PALETTE.plains.base;
+    ctx.fill(atlasOv.coastPath);
     ctx.restore();
 
-    // ===== KARA MASKESİ İÇİNDE: MAT PARŞÖMEN + PASTEL ÜLKE BOYASI + IZGARA + TARLALAR =====
+    // 1b) Gerçek Natural Earth kıyı poligonunun İÇİNE maskele (clip) -> karalar jilet gibi kıyıya oturur!
+    ctx.clip(atlasOv.coastPath);
+    ctx.fillStyle = TERRAIN_PALETTE.plains.base;
+    ctx.fillRect(-camera.hexSize * 2, -camera.hexSize * 2, mapW + camera.hexSize * 4, mapH + camera.hexSize * 4);
+    ctx.restore();
+
+    // Kara hex'lerinin arazi tonu ve 6gen bazlı siyasi ülke rengi — gerçek kıyı maskesi içinde!
     ctx.save();
     ctx.beginPath();
     ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
     ctx.scale(camera.zoom, camera.zoom);
     ctx.clip(atlasOv.coastPath);
+    // Ekran koordinatlarıyla çizebilmek için ters transform yap (clip bölgesi dünya uzayında korunur!)
     ctx.scale(1 / camera.zoom, 1 / camera.zoom);
     ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
 
-    // 1) Pastel mat devlet rengi (EW6 tarzı: gözü yormayan, tertemiz harita zemini)
-    if (!usePhysicalRelief) {
-      for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
-        for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-          const coord = offsetToAxial(col, row);
-          const tileKey = hexKey(coord);
-          const tile = state.tiles[tileKey];
-          if (!tile || tile.terrain === 'water') continue;
+    // Önce hafif geniş (1.22×) kara hex dolgusu -> kıyı çıkıntılarındaki ufak boşluklar da ülkenin rengini alır
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile || tile.terrain === 'water') continue;
 
-          const pos = camera.hexToScreen(tile.coord, width, height);
-          const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        const pal = TERRAIN_PALETTE[tile.terrain];
+        drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
+        ctx.fillStyle = pal.base;
+        ctx.fill();
 
-          if (tileOwner && mapMode === 'political') {
-            const tint = EW6_NATION_TINT[tileOwner] ?? NATIONS[tileOwner]?.color;
-            if (tint) {
-              drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
-              ctx.fillStyle = hexToRgba(tint, 0.44);
-              ctx.fill();
-            }
-          } else if (tileOwner && mapMode === 'diplomatic') {
-            const dip = getDiplomaticTint(state, tileOwner);
-            drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
-            ctx.fillStyle = hexToRgba(dip.color, dip.alpha);
+        const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
+        if (tileOwner) {
+          const nation = NATIONS[tileOwner];
+          if (nation) {
+            ctx.fillStyle = hexToRgba(nation.color, 0.22);
             ctx.fill();
           }
         }
       }
+    }
 
-      // Parşömen kağıt granülü
-      if (parchmentPattern) {
-        ctx.fillStyle = parchmentPattern;
-        ctx.fillRect(0, 0, width, height);
-      }
+    // Ardından tam boyutlu kara hex detayları (dağ, orman, tepe, ızgara, eyalet vurgusu)
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile || tile.terrain === 'water') continue;
 
-      // İnce EW6 altıgen ızgarası + şehir yanı yeşil tarla yamaları
-      for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
-        for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-          const coord = offsetToAxial(col, row);
-          const tileKey = hexKey(coord);
-          const tile = state.tiles[tileKey];
-          if (!tile || tile.terrain === 'water') continue;
-
-          const pos = camera.hexToScreen(tile.coord, width, height);
-          if (farmHexes.has(tileKey) && showDetail) {
-            drawFarmPatch(ctx, pos.x, pos.y, hexRadius, col * 7 + row * 13);
-          }
-          if (showGrid) {
-            drawHexPath(ctx, pos.x, pos.y, hexRadius);
-            ctx.strokeStyle = 'rgba(34, 45, 56, 0.22)';
-            ctx.lineWidth = Math.max(0.75, 1.0 * Math.min(1.1, camera.zoom));
-            ctx.stroke();
-          }
-          if (province.has(tileKey)) {
-            drawHexPath(ctx, pos.x, pos.y, hexRadius);
-            ctx.fillStyle = 'rgba(255, 204, 71, 0.22)';
-            ctx.fill();
-          }
-          if (tile.redoubt) visibleForts.push({ tile, pos });
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        if (showDetail || tile.terrain === 'mountain') {
+          drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, tile.coord.q * 7 + tile.coord.r * 13);
         }
-      }
-
-      // Dev klasik harita ülke filigranları — EW6'daki gibi dağların ve şehirlerin ALTINDA!
-      drawNationWatermarks(ctx, state, camera, width, height, true);
-
-      // 2.5B İllüstrasyon Dağlar, Tepeler ve Biyom Ormanları (Y-sıralı: üstteki alta biner, 3B derinlik!)
-      for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
-        for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-          const coord = offsetToAxial(col, row);
-          const tileKey = hexKey(coord);
-          const tile = state.tiles[tileKey];
-          if (!tile || tile.terrain === 'water') continue;
-          if (tile.terrain === 'plains') continue;
-          if (!showDetail && tile.terrain !== 'mountain') continue;
-
-          const pos = camera.hexToScreen(tile.coord, width, height);
-          drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, col * 11 + row * 23, col, row);
+        if (showGrid) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.strokeStyle = 'rgba(30, 41, 59, 0.11)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
         }
-      }
-    } else {
-      // Fiziksel 3B kabartma modunda sadece ızgara, eyalet vurgusu ve tabyalar
-      for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
-        for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-          const coord = offsetToAxial(col, row);
-          const tileKey = hexKey(coord);
-          const tile = state.tiles[tileKey];
-          if (!tile || tile.terrain === 'water') continue;
-          const pos = camera.hexToScreen(tile.coord, width, height);
-          if (showGrid) {
-            drawHexPath(ctx, pos.x, pos.y, hexRadius);
-            ctx.strokeStyle = 'rgba(25, 36, 48, 0.16)';
-            ctx.lineWidth = 0.85;
-            ctx.stroke();
-          }
-          if (province.has(tileKey)) {
-            drawHexPath(ctx, pos.x, pos.y, hexRadius);
-            ctx.fillStyle = 'rgba(255, 204, 71, 0.22)';
-            ctx.fill();
-          }
-          if (tile.redoubt) visibleForts.push({ tile, pos });
+        if (province.has(tileKey)) {
+          drawHexPath(ctx, pos.x, pos.y, hexRadius);
+          ctx.fillStyle = 'rgba(255,204,71,.22)';
+          ctx.fill();
         }
+        if (tile.redoubt) visibleForts.push({ tile, pos });
       }
+    }
+    // Kara üzerine ince 19. yy parşömen kağıt dokusu giydir
+    if (parchmentPattern) {
+      ctx.fillStyle = parchmentPattern;
+      ctx.fillRect(0, 0, width, height);
     }
     ctx.restore();
 
@@ -803,12 +677,8 @@ export function renderGame(
   // 2.05) Gerçek Natural Earth 1:50m vektör kıyı çizgileri, nehirler ve deniz isimleri
   drawNaturalEarthOverlay(ctx, state, camera, width, height);
 
-  // 2a) Harita üstü kartografik ülke isimleri (EW6 modunda zemin üstüne çizildiği için sadece savaş/ticaret rozetleri)
-  if (!atlasOv || usePhysicalRelief) {
-    drawNationWatermarks(ctx, state, camera, width, height, false);
-  } else {
-    drawNationWatermarks(ctx, state, camera, width, height, false, true);
-  }
+  // 2a) Harita üstü kartografik ülke isimleri (şehir merkezlerinden hızlı hesap)
+  drawNationWatermarks(ctx, state, camera, width, height);
 
   // 2b) Yeni fethedilen arazi dalga efekti (at/asker bastığı an parlar)
   if (sel.captureRipples && sel.captureRipples.length > 0) {
@@ -1239,15 +1109,15 @@ function drawSmoothBordersAndCoasts(
     for (const chain of chains) {
       const smooth = chaikinSmooth(chain.points, chain.closed, 2);
 
-      // EW6 tarzı belirgin koyu kurşun sınır çizgisi + yumuşak iç ülke tonu
+      // İç yumuşak gölge/bant (savaştığımız ülkenin sınırı hafif kırmızı parıltılı!)
       traceSmoothPath(ctx, smooth, chain.closed);
-      ctx.strokeStyle = isWarEnemy ? 'rgba(220, 38, 38, 0.36)' : hexToRgba(EW6_NATION_TINT[nationId] ?? nation.color, 0.34);
-      ctx.lineWidth = Math.max(4.5, (isWarEnemy ? 9.0 : 7.8) * camera.zoom);
+      ctx.strokeStyle = isWarEnemy ? 'rgba(239, 68, 68, 0.38)' : hexToRgba(nation.color, 0.24);
+      ctx.lineWidth = Math.max(4, (isWarEnemy ? 8.5 : 7.2) * camera.zoom);
       ctx.stroke();
 
       traceSmoothPath(ctx, smooth, chain.closed);
-      ctx.strokeStyle = isWarEnemy ? '#b91c1c' : 'rgba(46, 54, 62, 0.88)';
-      ctx.lineWidth = Math.max(2.1, (isWarEnemy ? 3.2 : 2.9) * camera.zoom);
+      ctx.strokeStyle = isWarEnemy ? '#dc2626' : hexToRgba(nation.color, 0.85);
+      ctx.lineWidth = Math.max(1.8, (isWarEnemy ? 2.8 : 2.3) * camera.zoom);
       ctx.stroke();
     }
   }
@@ -1466,9 +1336,7 @@ function drawNationWatermarks(
   state: GameState,
   camera: Camera,
   width: number,
-  height: number,
-  underlayMode = false,
-  badgesOnly = false
+  height: number
 ): void {
   // Her devletin başkentini bul (uzak koloniler / Kuzey Afrika gibi eksklavlar etiketi denize çekmesin)
   const capitals = new Map<string, { q: number; r: number }>();
@@ -1506,29 +1374,14 @@ function drawNationWatermarks(
     const cy = info.sy / info.weight;
     if (cx < -200 || cx > width + 200 || cy < -100 || cy > height + 100) continue;
 
-    const fontSize = underlayMode
-      ? Math.max(20, Math.min(62, 42 * Math.max(0.5, camera.zoom)))
-      : Math.max(13, Math.min(34, 24 * Math.max(0.55, camera.zoom)));
+    const fontSize = Math.max(13, Math.min(34, 24 * Math.max(0.55, camera.zoom)));
+    ctx.font = `700 ${fontSize}px "Palatino Linotype", Georgia, serif`;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillText(nation.name.toUpperCase(), cx + 1, cy + 1);
+    ctx.fillStyle = hexToRgba(nation.color, 0.45);
+    ctx.fillText(nation.name.toUpperCase(), cx, cy);
 
-    if (!badgesOnly) {
-      const spaced = underlayMode ? nation.name.toUpperCase().split('').join('  ') : nation.name.toUpperCase();
-      ctx.font = underlayMode
-        ? `700 ${fontSize}px "Palatino Linotype", Georgia, serif`
-        : `700 ${fontSize}px "Palatino Linotype", Georgia, serif`;
-      if (underlayMode) {
-        ctx.fillStyle = 'rgba(255, 252, 240, 0.14)';
-        ctx.fillText(spaced, cx + 1, cy + 1);
-        ctx.fillStyle = 'rgba(34, 42, 48, 0.19)';
-        ctx.fillText(spaced, cx, cy);
-      } else {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-        ctx.fillText(spaced, cx + 1, cy + 1);
-        ctx.fillStyle = hexToRgba(nation.color, 0.45);
-        ctx.fillText(spaced, cx, cy);
-      }
-    }
-
-    if (!underlayMode && nationId !== state.playerNationId) {
+    if (nationId !== state.playerNationId) {
       const rel = getRelation(state, state.playerNationId, nationId);
       if (rel?.atWar) {
         const tag = '⚔ SAVAŞTA';
@@ -1629,175 +1482,112 @@ function drawCity(
     ctx.stroke();
   }
 
-  // EW6 tarzı izometrik taş şehir kümesi (gölge + sur duvarı + çoklu çatılar + kubbe/kule)
+  // Kale gölgesi
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + h * 0.54, w * 0.56, h * 0.18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Taş kale silueti
   const left = cx - w / 2;
   const top = cy - h / 2;
-  const wallH = h * 0.62;
-  const wallY = top + h - wallH;
-
-  // Dış taban gölgesi
-  ctx.fillStyle = 'rgba(18, 26, 36, 0.34)';
-  ctx.beginPath();
-  ctx.ellipse(cx + w * 0.05, top + h + h * 0.06, w * 0.64, h * 0.22, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Arka şehir evleri / kuleler (seviyeye göre büyür)
-  const tier = Math.max(1, Math.min(4, city.level || 1));
-  // Sol kule / ev
-  ctx.fillStyle = '#ddd3be';
-  ctx.strokeStyle = '#3d454e';
-  ctx.lineWidth = Math.max(1.1, 1.4 * camera.zoom);
-  ctx.fillRect(left + w * 0.08, top + h * 0.08, w * 0.28, h * 0.48);
-  ctx.strokeRect(left + w * 0.08, top + h * 0.08, w * 0.28, h * 0.48);
-  ctx.fillStyle = '#9c4c3a';
-  ctx.beginPath();
-  ctx.moveTo(left + w * 0.04, top + h * 0.09);
-  ctx.lineTo(left + w * 0.22, top - h * 0.14);
-  ctx.lineTo(left + w * 0.40, top + h * 0.09);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Sağ ev / kule
-  ctx.fillStyle = '#cfc4ad';
-  ctx.fillRect(left + w * 0.64, top + h * 0.12, w * 0.28, h * 0.44);
-  ctx.strokeRect(left + w * 0.64, top + h * 0.12, w * 0.28, h * 0.44);
-  ctx.fillStyle = '#8b4232';
-  ctx.beginPath();
-  ctx.moveTo(left + w * 0.60, top + h * 0.13);
-  ctx.lineTo(left + w * 0.78, top - h * 0.08);
-  ctx.lineTo(left + w * 0.96, top + h * 0.13);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Merkez büyük yapı (Başkent veya seviye 3+ kubbeli/yüksek kuleli saray)
-  ctx.fillStyle = '#eee6d4';
-  ctx.fillRect(left + w * 0.30, top - h * 0.06, w * 0.40, h * 0.62);
-  ctx.strokeRect(left + w * 0.30, top - h * 0.06, w * 0.40, h * 0.62);
-  if (city.isCapital || tier >= 3) {
-    ctx.fillStyle = city.nationId === 'ottoman' ? '#6a7d8a' : '#7b3e30';
-    ctx.beginPath();
-    ctx.arc(cx, top - h * 0.06, w * 0.20, Math.PI, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = '#a45340';
-    ctx.beginPath();
-    ctx.moveTo(left + w * 0.26, top - h * 0.05);
-    ctx.lineTo(cx, top - h * 0.30);
-    ctx.lineTo(left + w * 0.74, top - h * 0.05);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Ön taş sur duvarı + mazgallar
   const toothW = w / 5;
-  const toothH = wallH * 0.28;
+  const toothH = h * 0.28;
+
   ctx.beginPath();
   ctx.moveTo(left, top + h);
-  ctx.lineTo(left, wallY);
-  ctx.lineTo(left + toothW, wallY);
-  ctx.lineTo(left + toothW, wallY + toothH);
-  ctx.lineTo(left + toothW * 2, wallY + toothH);
-  ctx.lineTo(left + toothW * 2, wallY);
-  ctx.lineTo(left + toothW * 3, wallY);
-  ctx.lineTo(left + toothW * 3, wallY + toothH);
-  ctx.lineTo(left + toothW * 4, wallY + toothH);
-  ctx.lineTo(left + toothW * 4, wallY);
-  ctx.lineTo(left + w, wallY);
+  ctx.lineTo(left, top);
+  ctx.lineTo(left + toothW, top);
+  ctx.lineTo(left + toothW, top + toothH);
+  ctx.lineTo(left + toothW * 2, top + toothH);
+  ctx.lineTo(left + toothW * 2, top);
+  ctx.lineTo(left + toothW * 3, top);
+  ctx.lineTo(left + toothW * 3, top + toothH);
+  ctx.lineTo(left + toothW * 4, top + toothH);
+  ctx.lineTo(left + toothW * 4, top);
+  ctx.lineTo(left + w, top);
   ctx.lineTo(left + w, top + h);
   ctx.closePath();
-  ctx.fillStyle = '#e7dfd0';
+
+  ctx.fillStyle = '#efe7d6';
   ctx.fill();
-  ctx.strokeStyle = '#3b444e';
-  ctx.lineWidth = Math.max(1.3, 1.8 * camera.zoom);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = Math.max(1.5, 2 * camera.zoom);
   ctx.stroke();
 
   // Kapı kemeri
-  ctx.fillStyle = '#2d353e';
+  ctx.fillStyle = nation?.color ?? '#334155';
   ctx.beginPath();
-  ctx.arc(cx, top + h, w * 0.16, Math.PI, 0);
+  ctx.arc(cx, top + h, w * 0.2, Math.PI, 0);
   ctx.fill();
 
-  // EW6 tarzı küçük dikdörtgen ulus bayrağı (direkli)
-  const fx = left - w * 0.04;
-  const fy = top - h * 0.12;
-  ctx.strokeStyle = '#242c34';
-  ctx.lineWidth = Math.max(1.2, 1.5 * camera.zoom);
+  // Şehir bayrağı
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(fx, top + h * 0.52);
-  ctx.lineTo(fx, fy - h * 0.38);
+  ctx.moveTo(cx, top);
+  ctx.lineTo(cx, top - h * 0.58);
   ctx.stroke();
 
-  const flagW = w * 0.38;
-  const flagH = h * 0.28;
   ctx.fillStyle = nation?.color ?? '#475569';
-  ctx.fillRect(fx, fy - h * 0.38, flagW, flagH);
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(fx, fy - h * 0.38, flagW, flagH);
+  ctx.beginPath();
+  ctx.moveTo(cx, top - h * 0.58);
+  ctx.lineTo(cx + w * 0.45, top - h * 0.42);
+  ctx.lineTo(cx, top - h * 0.24);
+  ctx.closePath();
+  ctx.fill();
 
   if (city.isCapital) {
-    ctx.fillStyle = '#facc15';
-    ctx.font = `bold ${Math.max(10, 12 * camera.zoom)}px sans-serif`;
+    ctx.fillStyle = '#eab308';
+    ctx.font = `bold ${Math.max(11, 13 * camera.zoom)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('★', fx + flagW * 0.5, fy - h * 0.44);
+    ctx.fillText('★', cx - w * 0.54, top - 2);
   }
   if (city.isPort) {
     const blockaded = isPortBlockaded(state, city);
-    ctx.fillStyle = blockaded ? '#ef4444' : '#0ea5e9';
-    ctx.font = `bold ${Math.max(9.5, 11.5 * camera.zoom)}px sans-serif`;
+    ctx.fillStyle = blockaded ? '#ef4444' : '#0284c7';
+    ctx.font = `bold ${Math.max(10, 12.5 * camera.zoom)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(blockaded ? '⛔' : `⚓${city.shipyardLevel ? city.shipyardLevel : ''}`, cx + w * 0.68, top + h * 0.2);
+    ctx.fillText(blockaded ? '⛔' : `⚓${city.shipyardLevel ? city.shipyardLevel : ''}`, cx + w * 0.68, top);
   }
 
-  // Şehir sur / savunma dayanıklılık mini çubuğu
+  // Şehir sur / savunma dayanıklılık mini çubuğu (düşman şehirlerde veya hasarlı dost şehirlerde görünür)
   {
     const maxF = computeCityFortMaxHp(state, city);
     const curF = city.fortHp ?? maxF;
     const showWall = maxF > 0 && (curF < maxF || (city.nationId !== state.playerNationId && curF > 0));
     if (showWall) {
       const fw = 26 * camera.zoom;
-      const fy2 = top - h * 0.36;
+      const fy = top - h * 0.25;
       ctx.fillStyle = 'rgba(15,23,42,0.85)';
-      ctx.fillRect(cx - fw / 2 - 1, fy2 - 1, fw + 2, 4.5 * camera.zoom + 2);
+      ctx.fillRect(cx - fw / 2 - 1, fy - 1, fw + 2, 4.5 * camera.zoom + 2);
       ctx.fillStyle = curF === 0 ? '#ef4444' : curF < maxF * 0.5 ? '#f97316' : '#eab308';
-      ctx.fillRect(cx - fw / 2, fy2, fw * (curF / maxF), 4.5 * camera.zoom);
+      ctx.fillRect(cx - fw / 2, fy, fw * (curF / maxF), 4.5 * camera.zoom);
     }
   }
 
-  // EW6 tarzı tertemiz büyük harf beyaz şehir ismi + siyah kontur + Roma rakamı seviye (I..IV)
-  if (camera.zoom >= 0.40 || city.isCapital || isSelected) {
-    const roman = tier === 1 ? 'I' : tier === 2 ? 'II' : tier === 3 ? 'III' : 'IV';
+  // Şehir isim bandı (uzak zoomda 72 şehir birbirine girmesin diye sadece başkent/seçili isimler)
+  if (camera.zoom >= 0.42 || city.isCapital || isSelected) {
     const occLabel = city.occupationTurns > 0 ? ` (${city.occupationTurns}t)` : '';
+    const fortIcon = city.buildings.includes('star_fort') ? '🛡 ' : '';
     const riotIcon = city.satisfaction < 30 ? ' 🔥' : '';
-    const label = `${city.name.toUpperCase()}${occLabel}${riotIcon}`;
-    const fontSize = Math.max(9.5, Math.min(15, (city.isCapital ? 12.2 : 10.8) * camera.zoom));
+    const label = `${fortIcon}${city.name}${occLabel}${riotIcon}`;
+    ctx.font = `700 ${Math.max(9, 10.5 * camera.zoom)}px "Segoe UI", sans-serif`;
+    const textW = ctx.measureText(label).width;
     const ly = pos.y + r * 0.78;
 
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(pos.x - textW / 2 - 5, ly - 9 * camera.zoom, textW + 10, 14 * camera.zoom, 4);
+    ctx.fill();
+    ctx.strokeStyle = city.isCapital ? '#d4af37' : (nation?.color ?? '#64748b');
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-
-    // Seviye Roma rakamı (EW6'daki gibi ismin hemen üstünde)
-    if (camera.zoom >= 0.58) {
-      ctx.font = `700 ${Math.max(8, 9.2 * camera.zoom)}px Georgia, serif`;
-      ctx.lineWidth = Math.max(2.2, 2.8 * camera.zoom);
-      ctx.strokeStyle = 'rgba(14, 20, 28, 0.9)';
-      ctx.strokeText(roman, pos.x, ly - fontSize * 0.86);
-      ctx.fillStyle = city.isCapital ? '#fde047' : '#e2e8f0';
-      ctx.fillText(roman, pos.x, ly - fontSize * 0.86);
-    }
-
-    ctx.font = `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-    ctx.lineWidth = Math.max(2.8, 3.6 * camera.zoom);
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(12, 18, 26, 0.92)';
-    ctx.strokeText(label, pos.x, ly);
-    ctx.fillStyle = city.isCapital ? '#fff6cc' : '#ffffff';
-    ctx.fillText(label, pos.x, ly);
+    ctx.fillText(label, pos.x, ly - 2 * camera.zoom);
   }
 
   ctx.restore();
@@ -1822,232 +1612,120 @@ function drawHexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, radi
   ctx.closePath();
 }
 
-function drawFarmPatch(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, seed: number): void {
-  ctx.save();
-  drawHexPath(ctx, cx, cy, r * 0.84);
-  ctx.clip();
-
-  // EW6 tarzı geometrik yeşil tarla parselleri
-  ctx.fillStyle = 'rgba(142, 178, 92, 0.52)';
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-
-  ctx.strokeStyle = 'rgba(98, 130, 60, 0.48)';
-  ctx.lineWidth = Math.max(0.9, r * 0.035);
-  const angle = (Math.abs(seed) % 3) * 0.45 - 0.3;
-  ctx.translate(cx, cy);
-  ctx.rotate(angle);
-  for (let i = -3; i <= 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(-r, i * r * 0.24);
-    ctx.lineTo(r, i * r * 0.24);
-    ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(176, 198, 108, 0.42)';
-  ctx.fillRect(-r * 0.45, -r * 0.24, r * 0.52, r * 0.48);
-
-  // Minik çiftlik evi
-  ctx.fillStyle = '#d8cbb0';
-  ctx.fillRect(-r * 0.08, -r * 0.08, r * 0.16, r * 0.12);
-  ctx.fillStyle = '#9c523b';
-  ctx.fillRect(-r * 0.10, -r * 0.14, r * 0.20, r * 0.07);
-  ctx.restore();
-}
-
 function drawTerrainDetail(
   ctx: CanvasRenderingContext2D,
   terrain: TerrainType,
   cx: number,
   cy: number,
   r: number,
-  seed: number,
-  col = 40,
-  row = 26
+  seed: number
 ): void {
   ctx.save();
-  const isMed = row >= 35; // Akdeniz / Ege / Anadolu / İspanya biyomu
-  const isAlpine = row >= 23 && row <= 32 && col >= 24 && col <= 44; // Alp / Karpat karlı kuşağı
-
   if (terrain === 'forest') {
-    const clusters = [
-      { dx: -0.28, dy: -0.04, s: 0.22 },
-      { dx: 0.24, dy: -0.02, s: 0.21 },
-      { dx: -0.02, dy: -0.24, s: 0.25 },
-      { dx: -0.14, dy: 0.18, s: 0.20 },
-      { dx: 0.16, dy: 0.20, s: 0.22 },
+    const offsets = [
+      { dx: -0.26, dy: 0.04, s: 0.21 },
+      { dx: 0.24, dy: 0.08, s: 0.2 },
+      { dx: -0.02, dy: -0.2, s: 0.24 },
+      { dx: -0.14, dy: -0.06, s: 0.18 },
+      { dx: 0.14, dy: -0.09, s: 0.19 },
     ];
-    for (let i = 0; i < clusters.length; i++) {
-      const o = clusters[i];
-      const jitterX = (((seed + i * 19) % 7) - 3) * 0.018 * r;
-      const jitterY = (((seed + i * 31) % 7) - 3) * 0.015 * r;
-      const tx = cx + o.dx * r + jitterX;
-      const ty = cy + o.dy * r + jitterY;
+    for (const o of offsets) {
+      const tx = cx + o.dx * r;
+      const ty = cy + o.dy * r;
       const sz = r * o.s;
-
-      // 2.5B yere düşen sağ-alt gölge
-      ctx.fillStyle = 'rgba(22, 34, 24, 0.30)';
+      // Yumuşak ağaç gölgesi
+      ctx.fillStyle = 'rgba(28, 46, 26, 0.26)';
       ctx.beginPath();
-      ctx.ellipse(tx + sz * 0.34, ty + sz * 0.70, sz * 0.68, sz * 0.28, 0, 0, Math.PI * 2);
+      ctx.ellipse(tx + sz * 0.25, ty + sz * 0.65, sz * 0.72, sz * 0.34, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      if (isMed) {
-        // EW6 Akdeniz zeytin / palmiye öbeği (Screenshot 1: Bursa, Atina, İzmir)
-        ctx.fillStyle = '#5c4d35';
-        ctx.fillRect(tx - sz * 0.11, ty + sz * 0.15, sz * 0.22, sz * 0.56);
-        for (let k = 0; k < 5; k++) {
-          const ang = -Math.PI + (k * Math.PI) / 4;
-          ctx.fillStyle = k % 2 === 0 ? '#55723c' : '#6f8c4d';
-          ctx.beginPath();
-          ctx.ellipse(
-            tx + Math.cos(ang) * sz * 0.42,
-            ty + Math.sin(ang) * sz * 0.24,
-            sz * 0.48,
-            sz * 0.20,
-            ang * 0.65,
-            0,
-            Math.PI * 2
-          );
-          ctx.fill();
-        }
-      } else {
-        // EW6 Orta/Kuzey Avrupa & Alp çam/ladin öbeği (Screenshot 2: Fransa, İsviçre, Torino)
-        const darkGreen = isAlpine ? '#4a6b5d' : '#2d5740';
-        const litGreen = isAlpine ? '#8ab09d' : '#4f8562';
-        ctx.fillStyle = darkGreen;
-        ctx.beginPath();
-        ctx.moveTo(tx, ty - sz * 1.15);
-        ctx.lineTo(tx - sz * 0.66, ty + sz * 0.70);
-        ctx.lineTo(tx + sz * 0.66, ty + sz * 0.70);
-        ctx.closePath();
-        ctx.fill();
-
-        // Aydınlık sol yüzey
-        ctx.fillStyle = litGreen;
-        ctx.beginPath();
-        ctx.moveTo(tx, ty - sz * 1.15);
-        ctx.lineTo(tx - sz * 0.62, ty + sz * 0.68);
-        ctx.lineTo(tx + sz * 0.04, ty + sz * 0.56);
-        ctx.closePath();
-        ctx.fill();
-
-        // Alp karlı çam tepesi
-        if (isAlpine) {
-          ctx.fillStyle = 'rgba(242, 248, 252, 0.86)';
-          ctx.beginPath();
-          ctx.moveTo(tx, ty - sz * 1.15);
-          ctx.lineTo(tx - sz * 0.34, ty - sz * 0.12);
-          ctx.lineTo(tx + sz * 0.34, ty - sz * 0.12);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
+      // Koyu çam/meşe gövde gölgesi + sıcak yaprak tepesi
+      ctx.fillStyle = 'rgba(54, 84, 48, 0.56)';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - sz);
+      ctx.lineTo(tx - sz * 0.68, ty + sz * 0.72);
+      ctx.lineTo(tx + sz * 0.68, ty + sz * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(116, 146, 86, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - sz);
+      ctx.lineTo(tx - sz * 0.62, ty + sz * 0.65);
+      ctx.lineTo(tx, ty + sz * 0.45);
+      ctx.closePath();
+      ctx.fill();
     }
   } else if (terrain === 'hill') {
-    // EW6 tarzı 2.5B yumuşak fasetli tepe tümsekleri
-    const lit = isMed ? '#d7ccb2' : '#c6d1cf';
-    const shd = isMed ? '#9a8e74' : '#8d9b9d';
-    const hills = [
-      { ox: -0.22, oy: 0.12, w: 0.36, h: 0.30 },
-      { ox: 0.22, oy: 0.20, w: 0.32, h: 0.25 },
-      { ox: 0.02, oy: -0.08, w: 0.34, h: 0.28 },
-    ];
-    for (const hl of hills) {
-      const hx = cx + hl.ox * r;
-      const hy = cy + hl.oy * r;
-      const topY = hy - hl.h * r;
-      const botY = hy + hl.h * 0.35 * r;
-
-      // Gölge
-      ctx.fillStyle = 'rgba(28, 36, 42, 0.16)';
+    // 19. yy kabartmalı yayla/tepe (aydınlık batı yamacı + gölgeli doğu yamacı)
+    const drawMound = (mx: number, my: number, rw: number, rh: number) => {
       ctx.beginPath();
-      ctx.moveTo(hx, topY);
-      ctx.lineTo(hx + hl.w * 1.25 * r, botY + r * 0.06);
-      ctx.lineTo(hx + hl.w * 0.15 * r, botY + r * 0.06);
+      ctx.moveTo(mx - rw, my);
+      ctx.quadraticCurveTo(mx, my - rh, mx + rw, my);
       ctx.closePath();
+      ctx.fillStyle = 'rgba(235, 222, 184, 0.34)';
       ctx.fill();
-
-      // Sol aydınlık yüz
-      ctx.fillStyle = lit;
       ctx.beginPath();
-      ctx.moveTo(hx, topY);
-      ctx.lineTo(hx - hl.w * r, botY);
-      ctx.lineTo(hx + hl.w * 0.08 * r, botY + r * 0.04);
+      ctx.moveTo(mx, my - rh * 0.52);
+      ctx.quadraticCurveTo(mx + rw * 0.52, my - rh * 0.32, mx + rw, my);
+      ctx.lineTo(mx, my);
       ctx.closePath();
+      ctx.fillStyle = 'rgba(104, 84, 48, 0.24)';
       ctx.fill();
-
-      // Sağ gölgeli yüz
-      ctx.fillStyle = shd;
+      ctx.strokeStyle = 'rgba(96, 78, 46, 0.42)';
+      ctx.lineWidth = Math.max(1, r * 0.036);
       ctx.beginPath();
-      ctx.moveTo(hx, topY);
-      ctx.lineTo(hx + hl.w * 0.08 * r, botY + r * 0.04);
-      ctx.lineTo(hx + hl.w * r, botY);
-      ctx.closePath();
-      ctx.fill();
-    }
+      ctx.moveTo(mx - rw, my);
+      ctx.quadraticCurveTo(mx, my - rh, mx + rw, my);
+      ctx.stroke();
+    };
+    drawMound(cx - r * 0.14, cy + r * 0.18, r * 0.36, r * 0.34);
+    drawMound(cx + r * 0.18, cy + r * 0.28, r * 0.28, r * 0.26);
   } else if (terrain === 'mountain') {
-    // EW6 tarzı keskin 2.5B piramidal fasetli dağlar (Screenshot 1 Arnavutluk + Screenshot 2 Alpler)
-    const litFace = isMed ? '#ded4bc' : '#d2dfe3';
-    const shadeFace = isMed ? '#8d8069' : '#7f929b';
-    const hasSnow = !isMed || isAlpine;
+    // 3 zirveli gölgeli sıra dağ (atlas tarzı)
     const peaks = [
-      { ox: -0.34, oy: 0.16, w: 0.42, h: 0.56, snow: 0.34 },
-      { ox: 0.34, oy: 0.18, w: 0.38, h: 0.50, snow: 0.30 },
-      { ox: 0.0, oy: 0.08, w: 0.54, h: 0.74, snow: 0.40 },
+      { ox: -0.26, oy: 0.08, w: 0.34, h: 0.42, snow: 0.25 },
+      { ox: 0.28, oy: 0.1, w: 0.32, h: 0.38, snow: 0.22 },
+      { ox: 0.0, oy: 0.0, w: 0.46, h: 0.56, snow: 0.36 },
     ];
     for (const pk of peaks) {
       const px = cx + pk.ox * r;
       const py = cy + pk.oy * r;
       const topY = py - pk.h * r;
-      const botY = py + 0.32 * r;
+      const botY = py + 0.28 * r;
 
-      // Yere düşen sağ-alt dağ gölgesi
-      ctx.fillStyle = 'rgba(24, 32, 38, 0.24)';
-      ctx.beginPath();
-      ctx.moveTo(px, topY + (botY - topY) * 0.25);
-      ctx.lineTo(px + pk.w * 1.32 * r, botY + 0.05 * r);
-      ctx.lineTo(px + pk.w * 0.22 * r, botY + 0.05 * r);
-      ctx.closePath();
-      ctx.fill();
-
-      // Aydınlık kuzeybatı yamacı
-      ctx.fillStyle = litFace;
+      // Aydınlık batı yamacı
+      ctx.fillStyle = '#7e766b';
       ctx.beginPath();
       ctx.moveTo(px, topY);
       ctx.lineTo(px - pk.w * r, botY);
-      ctx.lineTo(px + pk.w * 0.06 * r, botY + 0.05 * r);
+      ctx.lineTo(px, botY);
       ctx.closePath();
       ctx.fill();
 
-      // Gölgeli güneydoğu yamacı
-      ctx.fillStyle = shadeFace;
+      // Gölgeli doğu yamacı
+      ctx.fillStyle = '#5a534a';
       ctx.beginPath();
       ctx.moveTo(px, topY);
-      ctx.lineTo(px + pk.w * 0.06 * r, botY + 0.05 * r);
+      ctx.lineTo(px, botY);
       ctx.lineTo(px + pk.w * r, botY);
       ctx.closePath();
       ctx.fill();
 
-      // Karlı zirve (Alpler, Karpatlar, Kafkaslar, Pireneler)
-      if (hasSnow) {
-        const sy = topY + (botY - topY) * pk.snow;
-        ctx.fillStyle = '#f4f8fb';
-        ctx.beginPath();
-        ctx.moveTo(px, topY);
-        ctx.lineTo(px - pk.w * r * pk.snow, sy);
-        ctx.lineTo(px - pk.w * r * pk.snow * 0.25, sy - 0.05 * r);
-        ctx.lineTo(px + pk.w * r * pk.snow * 0.08, sy + 0.05 * r);
-        ctx.lineTo(px + pk.w * r * pk.snow * 0.85, sy - 0.02 * r);
-        ctx.closePath();
-        ctx.fill();
-      }
+      // Karlı zirve
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(px, topY);
+      ctx.lineTo(px - pk.w * r * pk.snow, topY + (botY - topY) * pk.snow);
+      ctx.lineTo(px, topY + (botY - topY) * pk.snow * 1.15);
+      ctx.lineTo(px + pk.w * r * pk.snow, topY + (botY - topY) * pk.snow);
+      ctx.closePath();
+      ctx.fill();
     }
-  } else if (terrain === 'water' && Math.abs(seed) % 3 === 0) {
-    // EW6 ince gravür deniz dalgacıkları
-    ctx.strokeStyle = 'rgba(218, 238, 252, 0.22)';
-    ctx.lineWidth = Math.max(1.0, r * 0.036);
+  } else if (terrain === 'water' && Math.abs(seed) % 2 === 0) {
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(cx - r * 0.28, cy);
-    ctx.quadraticCurveTo(cx - r * 0.14, cy - r * 0.09, cx, cy);
-    ctx.quadraticCurveTo(cx + r * 0.14, cy - r * 0.09, cx + r * 0.28, cy);
+    ctx.moveTo(cx - r * 0.26, cy);
+    ctx.quadraticCurveTo(cx, cy - r * 0.1, cx + r * 0.26, cy);
     ctx.stroke();
   }
   ctx.restore();
