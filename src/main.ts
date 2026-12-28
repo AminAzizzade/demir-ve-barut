@@ -10,8 +10,10 @@ import { Camera } from './renderer/camera.js';
 import {
   CaptureRipple,
   FloatingEffect,
+  MapMode,
   renderGame,
   renderMinimap,
+  setReliefMapLoadedCallback,
   SmokePuff,
   UnitMotionOverride,
 } from './renderer/mapRenderer.js';
@@ -256,6 +258,7 @@ let menuScreen: MainMenuScreen = onlineJoinCode ? 'online' : 'home';
 let pauseOpen = false;
 let guideOpen = false;
 let showHexGrid = false;
+let mapMode: MapMode = 'political';
 
 let selectedUnitId: string | null = null;
 let choosingMarch=false;
@@ -613,6 +616,7 @@ function renderCanvasFrame(now: number): void {
     effects,
     smokePuffs,
     showHexGrid,
+    mapMode,
   });
   renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
 }
@@ -1437,6 +1441,7 @@ function draw(): void {
       },
       onToggleHexGrid: () => {
         showHexGrid = !showHexGrid;
+        syncMapModeButtons();
         draw();
       },
       onToggleGuide: () => {
@@ -1484,6 +1489,36 @@ document.getElementById('cam-center')?.addEventListener('click', () => {
   centerCameraOnPlayerCapital();
   draw();
 });
+
+function syncMapModeButtons(): void {
+  document.getElementById('map-mode-political')?.classList.toggle('active', mapMode === 'political');
+  document.getElementById('map-mode-physical')?.classList.toggle('active', mapMode === 'physical');
+  document.getElementById('map-mode-diplomatic')?.classList.toggle('active', mapMode === 'diplomatic');
+  document.getElementById('map-toggle-grid')?.classList.toggle('active', showHexGrid);
+}
+
+document.getElementById('map-mode-political')?.addEventListener('click', () => {
+  mapMode = 'political';
+  syncMapModeButtons();
+  draw();
+});
+document.getElementById('map-mode-physical')?.addEventListener('click', () => {
+  mapMode = 'physical';
+  syncMapModeButtons();
+  draw();
+});
+document.getElementById('map-mode-diplomatic')?.addEventListener('click', () => {
+  mapMode = 'diplomatic';
+  syncMapModeButtons();
+  draw();
+});
+document.getElementById('map-toggle-grid')?.addEventListener('click', () => {
+  showHexGrid = !showHexGrid;
+  syncMapModeButtons();
+  draw();
+});
+syncMapModeButtons();
+setReliefMapLoadedCallback(() => draw());
 
 miniCanvas.addEventListener('mousedown', (e) => {
   if (isModalBlocking()) return;

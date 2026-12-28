@@ -46,6 +46,8 @@ export interface CaptureRipple {
   durationMs: number;
 }
 
+export type MapMode = 'political' | 'physical' | 'diplomatic';
+
 export interface RenderSelection {
   selectedUnitId: string | null;
   selectedCityId: string | null;
@@ -62,6 +64,7 @@ export interface RenderSelection {
   effects?: FloatingEffect[];
   smokePuffs?: SmokePuff[];
   showHexGrid?: boolean;
+  mapMode?: MapMode;
 }
 
 function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?: Map<string, string | null>): string | null {
@@ -79,6 +82,48 @@ const TERRAIN_PALETTE: Record<TerrainType, { base: string; edge: string }> = {
   mountain: { base: '#a39784', edge: '#8e8270' },
   water: { base: '#244657', edge: '#1b3847' },
 };
+
+// ===== YÜKSEK ÇÖZÜNÜRLÜKLÜ 3B KABARTMALI AVRUPA HARİTASI (2048x1320 PNG) =====
+let reliefImg: HTMLImageElement | null = null;
+let reliefReady = false;
+let reliefRequested = false;
+let reliefLoadedCb: (() => void) | null = null;
+
+export function setReliefMapLoadedCallback(cb: () => void): void {
+  reliefLoadedCb = cb;
+}
+
+function getReliefMapImage(): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (!reliefRequested) {
+    reliefRequested = true;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      reliefReady = true;
+      reliefLoadedCb?.();
+    };
+    img.src = '/assets/maps/europe_relief.png?v=2';
+    reliefImg = img;
+  }
+  return reliefReady && reliefImg && reliefImg.naturalWidth > 0 ? reliefImg : null;
+}
+
+function getDiplomaticTint(state: GameState, ownerId: string): { color: string; alpha: number } {
+  const pid = state.playerNationId;
+  if (ownerId === pid) return { color: '#16a34a', alpha: 0.36 };
+  if (areAtWar(state, pid, ownerId)) return { color: '#dc2626', alpha: 0.42 };
+  const rel = getRelation(state, pid, ownerId);
+  const ownerNation = state.nations[ownerId];
+  const playerNation = state.nations[pid];
+  if (ownerNation?.overlordId === pid || playerNation?.overlordId === ownerId) {
+    return { color: '#d97706', alpha: 0.36 };
+  }
+  if (rel && rel.allied) return { color: '#0284c7', alpha: 0.36 };
+  if (rel && rel.score >= 25) return { color: '#4ade80', alpha: 0.24 };
+  if (rel && rel.score <= -25) return { color: '#f97316', alpha: 0.28 };
+  return { color: '#94a3b8', alpha: 0.14 };
+}
 
 // ===== PROSEDÜREL 19. YY PARŞÖMEN & DENİZ DOKULARI (1 KEZ ÖNBELLEKLENİR — 60 FPS) =====
 let parchmentPattern: CanvasPattern | null = null;
@@ -454,91 +499,93 @@ export function renderGame(
   const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
   ensureAtlasPatterns(ctx);
   const atlasOv = getAtlasOverlay(state, camera.hexSize);
+  const relief = atlasOv ? getReliefMapImage() : null;
+  const mapMode: MapMode = sel.mapMode ?? 'political';
 
   if (atlasOv) {
-    // ===== GERÇEK NATURAL EARTH 1:50m MASKELİ KARA + BATİMETRİK DENİZ + 19. YY PARŞÖMEN =====
+    // ===== GERÇEK 3B KABARTMALI AVRUPA HARİTASI + ŞEFFAF SİYASİ KATMAN =====
     const mapW = state.cols * camera.hexSize * Math.sqrt(3);
     const mapH = state.rows * camera.hexSize * 1.5;
+    const reliefTopY = -0.5 * camera.hexSize * 1.5;
+
     ctx.save();
     ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
     ctx.scale(camera.zoom, camera.zoom);
 
-    // 1a) Derin okyanus gradyanı + deniz dalga dokusu
-    const seaGrad = ctx.createRadialGradient(mapW * 0.48, mapH * 0.52, mapW * 0.08, mapW * 0.48, mapH * 0.52, mapW * 0.72);
-    seaGrad.addColorStop(0, '#2c5568');
-    seaGrad.addColorStop(0.6, '#234454');
-    seaGrad.addColorStop(1, '#193340');
-    ctx.fillStyle = seaGrad;
-    ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
-    if (seaPattern) {
-      ctx.fillStyle = seaPattern;
+    if (relief) {
+      // Harita dışı derin okyanus kenarlığı
+      ctx.fillStyle = '#142d3b';
+      ctx.fillRect(-camera.hexSize * 6, -camera.hexSize * 6, mapW + camera.hexSize * 12, mapH + camera.hexSize * 12);
+
+      // 2048x1320 3B Kabartmalı Fiziksel & Batimetrik Avrupa Haritası (0.00px hizalı)
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(relief, 0, reliefTopY, mapW, mapH);
+    } else {
+      // Yüklenirken anlık yedek batimetrik deniz + kara
+      const seaGrad = ctx.createRadialGradient(mapW * 0.48, mapH * 0.52, mapW * 0.08, mapW * 0.48, mapH * 0.52, mapW * 0.72);
+      seaGrad.addColorStop(0, '#2c5568');
+      seaGrad.addColorStop(0.6, '#234454');
+      seaGrad.addColorStop(1, '#193340');
+      ctx.fillStyle = seaGrad;
       ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
+      if (seaPattern) {
+        ctx.fillStyle = seaPattern;
+        ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
+      }
+      ctx.fillStyle = TERRAIN_PALETTE.plains.base;
+      ctx.fill(atlasOv.coastPath);
     }
-
-    // 3 kademeli sığ kıyı batimetri halosu
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(62, 114, 134, 0.42)';
-    ctx.lineWidth = Math.max(36, 48 / Math.sqrt(camera.zoom));
-    ctx.stroke(atlasOv.coastPath);
-    ctx.strokeStyle = 'rgba(94, 152, 168, 0.44)';
-    ctx.lineWidth = Math.max(17, 23 / Math.sqrt(camera.zoom));
-    ctx.stroke(atlasOv.coastPath);
-    ctx.strokeStyle = 'rgba(148, 202, 208, 0.34)';
-    ctx.lineWidth = Math.max(6.5, 9 / Math.sqrt(camera.zoom));
-    ctx.stroke(atlasOv.coastPath);
-
-    // Kara kıtasının denize düşen 3B kabartma gölgesi
-    ctx.save();
-    ctx.shadowColor = 'rgba(6, 16, 24, 0.55)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetX = 3;
-    ctx.shadowOffsetY = 4;
-    ctx.fillStyle = TERRAIN_PALETTE.plains.base;
-    ctx.fill(atlasOv.coastPath);
     ctx.restore();
 
-    // 1b) Gerçek Natural Earth kıyı poligonunun İÇİNE maskele (clip) -> karalar jilet gibi kıyıya oturur!
-    ctx.clip(atlasOv.coastPath);
-    ctx.fillStyle = TERRAIN_PALETTE.plains.base;
-    ctx.fillRect(-camera.hexSize * 2, -camera.hexSize * 2, mapW + camera.hexSize * 4, mapH + camera.hexSize * 4);
-    ctx.restore();
-
-    // Kara hex'lerinin arazi tonu ve 6gen bazlı siyasi ülke rengi — gerçek kıyı maskesi içinde!
+    // Şeffaf 6gen siyasi ülke rengi + orman tonu + eyalet vurgusu — gerçek kıyı maskesi içinde!
     ctx.save();
     ctx.beginPath();
     ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
     ctx.scale(camera.zoom, camera.zoom);
     ctx.clip(atlasOv.coastPath);
-    // Ekran koordinatlarıyla çizebilmek için ters transform yap (clip bölgesi dünya uzayında korunur!)
     ctx.scale(1 / camera.zoom, 1 / camera.zoom);
     ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
 
-    // Önce hafif geniş (1.22×) kara hex dolgusu -> kıyı çıkıntılarındaki ufak boşluklar da ülkenin rengini alır
-    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
-      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-        const coord = offsetToAxial(col, row);
-        const tileKey = hexKey(coord);
-        const tile = state.tiles[tileKey];
-        if (!tile || tile.terrain === 'water') continue;
+    // 1) Şeffaf siyasi / diplomatik ülke boyaması (multiply ile alttaki 3B dağ & vadi kabartması %100 görünür!)
+    if (mapMode !== 'physical' || !relief) {
+      ctx.save();
+      if (relief) ctx.globalCompositeOperation = 'multiply';
+      for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+        for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+          const coord = offsetToAxial(col, row);
+          const tileKey = hexKey(coord);
+          const tile = state.tiles[tileKey];
+          if (!tile || tile.terrain === 'water') continue;
 
-        const pos = camera.hexToScreen(tile.coord, width, height);
-        const pal = TERRAIN_PALETTE[tile.terrain];
-        drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
-        ctx.fillStyle = pal.base;
-        ctx.fill();
+          const pos = camera.hexToScreen(tile.coord, width, height);
+          const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
 
-        const tileOwner = effectiveOwner(tileKey, tile.ownerNationId, sel.tileOwnerOverrides);
-        if (tileOwner) {
-          const nation = NATIONS[tileOwner];
-          if (nation) {
-            ctx.fillStyle = hexToRgba(nation.color, 0.22);
+          if (!relief) {
+            drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
+            ctx.fillStyle = TERRAIN_PALETTE[tile.terrain].base;
+            ctx.fill();
+          }
+
+          if (tileOwner && mapMode === 'political') {
+            const nation = NATIONS[tileOwner];
+            if (nation) {
+              drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.22);
+              ctx.fillStyle = hexToRgba(nation.color, relief ? 0.33 : 0.24);
+              ctx.fill();
+            }
+          } else if (tileOwner && mapMode === 'diplomatic') {
+            const dip = getDiplomaticTint(state, tileOwner);
+            drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.22);
+            ctx.fillStyle = hexToRgba(dip.color, dip.alpha);
             ctx.fill();
           }
         }
       }
+      ctx.restore();
     }
 
-    // Ardından tam boyutlu kara hex detayları (dağ, orman, tepe, ızgara, eyalet vurgusu)
+    // 2) Taktik orman tonu (sadece ince doğal yeşil gölge), ızgara, eyalet vurgusu ve tabyalar
     for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
       for (let col = bounds.colMin; col <= bounds.colMax; col++) {
         const coord = offsetToAxial(col, row);
@@ -547,12 +594,18 @@ export function renderGame(
         if (!tile || tile.terrain === 'water') continue;
 
         const pos = camera.hexToScreen(tile.coord, width, height);
-        if (showDetail || tile.terrain === 'mountain') {
+        if (relief) {
+          if (tile.terrain === 'forest') {
+            drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.96);
+            ctx.fillStyle = 'rgba(28, 74, 38, 0.13)';
+            ctx.fill();
+          }
+        } else if (showDetail || tile.terrain === 'mountain') {
           drawTerrainDetail(ctx, tile.terrain, pos.x, pos.y, hexRadius, tile.coord.q * 7 + tile.coord.r * 13);
         }
         if (showGrid) {
           drawHexPath(ctx, pos.x, pos.y, hexRadius);
-          ctx.strokeStyle = 'rgba(30, 41, 59, 0.11)';
+          ctx.strokeStyle = 'rgba(25, 36, 48, 0.14)';
           ctx.lineWidth = 0.85;
           ctx.stroke();
         }
@@ -563,11 +616,6 @@ export function renderGame(
         }
         if (tile.redoubt) visibleForts.push({ tile, pos });
       }
-    }
-    // Kara üzerine ince 19. yy parşömen kağıt dokusu giydir
-    if (parchmentPattern) {
-      ctx.fillStyle = parchmentPattern;
-      ctx.fillRect(0, 0, width, height);
     }
     ctx.restore();
 

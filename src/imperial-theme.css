@@ -807,3 +807,42 @@ progress::-webkit-progress-value {
   font-size: 10.5px;
   color: var(--text-muted);
 }
+
+/* ===== MAP MODE SWITCHER (MINIMAP FOOTER) ===== */
+.map-mode-bar {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.map-mode-btn {
+  flex: 1;
+  padding: 4px 5px;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #cbd5c8;
+  background: rgba(12, 23, 25, 0.9);
+  border: 1px solid rgba(228, 191, 125, 0.24);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.map-mode-btn.grid-btn {
+  flex: 0 0 26px;
+  font-size: 12px;
+  padding: 3px 0;
+}
+
+.map-mode-btn:hover {
+  border-color: rgba(228, 191, 125, 0.62);
+  color: #fff6e0;
+}
+
+.map-mode-btn.active {
+  background: linear-gradient(180deg, rgba(228, 191, 125, 0.28), rgba(143, 101, 23, 0.26));
+  border-color: #e4bf7d;
+  color: #fce7b5;
+  box-shadow: 0 0 0 1px rgba(228, 191, 125, 0.25);
+}
