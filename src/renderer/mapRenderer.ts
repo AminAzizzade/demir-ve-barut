@@ -71,12 +71,12 @@ function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?:
   return actualOwner;
 }
 
-/** 19. yy Kartografik Atlas Paleti (Divan II / Victoria 3 uyumlu — sıcak parşömen & zümrüt tonları) */
+/** 19. yy Kartografik Atlas Paleti — dağ/tepe zemini ovayla kaynaşır, 3B kabartma doğrudan zeminden yükselir */
 const TERRAIN_PALETTE: Record<TerrainType, { base: string; edge: string }> = {
   plains: { base: '#d6cca8', edge: '#c7bc96' },
-  forest: { base: '#96a880', edge: '#84966e' },
-  hill: { base: '#cbb88e', edge: '#baa57a' },
-  mountain: { base: '#a39784', edge: '#8e8270' },
+  forest: { base: '#c1c49a', edge: '#b0b38a' },
+  hill: { base: '#d2c7a0', edge: '#c2b68f' },
+  mountain: { base: '#cfc49e', edge: '#bfb38d' },
   water: { base: '#244657', edge: '#1b3847' },
 };
 
@@ -1621,105 +1621,137 @@ function drawTerrainDetail(
   seed: number
 ): void {
   ctx.save();
+  // Deterministik küçük varyasyon (bitişik kareler aynı damga gibi durmasın)
+  let s = ((seed * 2654435761) ^ 0x5f3759df) >>> 0;
+  const rnd = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  /**
+   * Resimlerdeki gibi zeminden doğrudan yükselen, dış çizgisiz (outline-free),
+   * tabanı harita rengiyle kusursuz kaynaşan 3B fasetli piramit dağ/tepe çizicisi.
+   */
+  const drawSculptedPeak = (
+    px: number,
+    py: number,
+    w: number,
+    h: number,
+    litAlpha: number,
+    shadeAlpha: number,
+    shadowAlpha: number
+  ) => {
+    const topY = py - h;
+    const baseY = py + h * 0.24;
+    const ridgeX = px + w * 0.04;
+
+    // 1) Sağ-alta yumuşak yere düşen gölge
+    const castGrad = ctx.createLinearGradient(px, topY + h * 0.25, px + w * 1.45, baseY + h * 0.14);
+    castGrad.addColorStop(0, `rgba(28, 24, 18, ${shadowAlpha})`);
+    castGrad.addColorStop(0.75, `rgba(28, 24, 18, ${shadowAlpha * 0.35})`);
+    castGrad.addColorStop(1, 'rgba(28, 24, 18, 0)');
+    ctx.fillStyle = castGrad;
+    ctx.beginPath();
+    ctx.moveTo(px, topY + h * 0.18);
+    ctx.lineTo(px + w * 1.42, baseY + h * 0.10);
+    ctx.lineTo(ridgeX, baseY + h * 0.14);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2) Sol aydınlık yamaç (zirveden tabana harita rengine eriyen yumuşak ışık gradyanı)
+    const litGrad = ctx.createLinearGradient(px - w * 0.15, topY, px - w * 0.85, baseY);
+    litGrad.addColorStop(0, `rgba(255, 252, 242, ${litAlpha})`);
+    litGrad.addColorStop(0.55, `rgba(246, 240, 224, ${litAlpha * 0.45})`);
+    litGrad.addColorStop(1, 'rgba(246, 240, 224, 0)');
+    ctx.fillStyle = litGrad;
+    ctx.beginPath();
+    ctx.moveTo(px, topY);
+    ctx.lineTo(px - w, baseY);
+    ctx.lineTo(ridgeX, baseY + h * 0.14);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3) Sağ gölgeli yamaç (keskin merkez sırttan sağ tabana eriyen derin 3B gölge)
+    const shdGrad = ctx.createLinearGradient(px, topY, px + w * 0.92, baseY);
+    shdGrad.addColorStop(0, `rgba(38, 34, 26, ${shadeAlpha})`);
+    shdGrad.addColorStop(0.62, `rgba(48, 42, 32, ${shadeAlpha * 0.58})`);
+    shdGrad.addColorStop(1, 'rgba(48, 42, 32, 0)');
+    ctx.fillStyle = shdGrad;
+    ctx.beginPath();
+    ctx.moveTo(px, topY);
+    ctx.lineTo(ridgeX, baseY + h * 0.14);
+    ctx.lineTo(px + w, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4) Zirve sırtı boyunca çok ince parlak ışık çizgisi (heykelimsi keskinlik)
+    const crestGrad = ctx.createLinearGradient(px, topY, ridgeX, baseY);
+    crestGrad.addColorStop(0, `rgba(255, 254, 248, ${Math.min(0.82, litAlpha * 1.1)})`);
+    crestGrad.addColorStop(0.45, `rgba(255, 252, 240, ${litAlpha * 0.25})`);
+    crestGrad.addColorStop(1, 'rgba(255, 252, 240, 0)');
+    ctx.strokeStyle = crestGrad;
+    ctx.lineWidth = Math.max(1.0, r * 0.032);
+    ctx.beginPath();
+    ctx.moveTo(px, topY);
+    ctx.lineTo(ridgeX, baseY + h * 0.10);
+    ctx.stroke();
+  };
+
   if (terrain === 'forest') {
-    const offsets = [
-      { dx: -0.26, dy: 0.04, s: 0.21 },
-      { dx: 0.24, dy: 0.08, s: 0.2 },
-      { dx: -0.02, dy: -0.2, s: 0.24 },
-      { dx: -0.14, dy: -0.06, s: 0.18 },
-      { dx: 0.14, dy: -0.09, s: 0.19 },
+    // EW6 tarzı dış çizgisiz, sağa gölge düşüren temiz 2.5B ağaç öbekleri
+    const trees = [
+      { dx: -0.26, dy: -0.20, sc: 0.22 },
+      { dx: 0.18, dy: -0.18, sc: 0.21 },
+      { dx: -0.34, dy: 0.06, sc: 0.23 },
+      { dx: 0.02, dy: -0.02, sc: 0.26 },
+      { dx: 0.30, dy: 0.08, sc: 0.22 },
+      { dx: -0.12, dy: 0.22, sc: 0.24 },
+      { dx: 0.16, dy: 0.24, sc: 0.20 },
     ];
-    for (const o of offsets) {
-      const tx = cx + o.dx * r;
-      const ty = cy + o.dy * r;
-      const sz = r * o.s;
-      // Yumuşak ağaç gölgesi
-      ctx.fillStyle = 'rgba(28, 46, 26, 0.26)';
+
+    for (const t of trees) {
+      const tx = cx + (t.dx + (rnd() - 0.5) * 0.08) * r;
+      const ty = cy + (t.dy + (rnd() - 0.5) * 0.06) * r;
+      const sz = r * t.sc * (0.9 + rnd() * 0.2);
+
+      // Sağ-alta düşen yumuşak ağaç gölgesi
+      ctx.fillStyle = 'rgba(24, 38, 22, 0.26)';
       ctx.beginPath();
-      ctx.ellipse(tx + sz * 0.25, ty + sz * 0.65, sz * 0.72, sz * 0.34, 0, 0, Math.PI * 2);
+      ctx.ellipse(tx + sz * 0.38, ty + sz * 0.58, sz * 0.62, sz * 0.24, 0.15, 0, Math.PI * 2);
       ctx.fill();
-      // Koyu çam/meşe gövde gölgesi + sıcak yaprak tepesi
-      ctx.fillStyle = 'rgba(54, 84, 48, 0.56)';
+
+      // Koyu çam konisi (dış çizgisiz, yumuşak yuvarlatılmış taban)
+      const treeGrad = ctx.createLinearGradient(tx - sz * 0.5, ty - sz, tx + sz * 0.5, ty + sz * 0.5);
+      treeGrad.addColorStop(0, '#6a9652');
+      treeGrad.addColorStop(0.48, '#3f6d3d');
+      treeGrad.addColorStop(1, '#264628');
+      ctx.fillStyle = treeGrad;
       ctx.beginPath();
-      ctx.moveTo(tx, ty - sz);
-      ctx.lineTo(tx - sz * 0.68, ty + sz * 0.72);
-      ctx.lineTo(tx + sz * 0.68, ty + sz * 0.72);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(116, 146, 86, 0.42)';
-      ctx.beginPath();
-      ctx.moveTo(tx, ty - sz);
-      ctx.lineTo(tx - sz * 0.62, ty + sz * 0.65);
-      ctx.lineTo(tx, ty + sz * 0.45);
+      ctx.moveTo(tx, ty - sz * 1.15);
+      ctx.quadraticCurveTo(tx - sz * 0.58, ty + sz * 0.15, tx - sz * 0.46, ty + sz * 0.55);
+      ctx.quadraticCurveTo(tx, ty + sz * 0.72, tx + sz * 0.46, ty + sz * 0.55);
+      ctx.quadraticCurveTo(tx + sz * 0.58, ty + sz * 0.15, tx, ty - sz * 1.15);
       ctx.closePath();
       ctx.fill();
     }
   } else if (terrain === 'hill') {
-    // 19. yy kabartmalı yayla/tepe (aydınlık batı yamacı + gölgeli doğu yamacı)
-    const drawMound = (mx: number, my: number, rw: number, rh: number) => {
-      ctx.beginPath();
-      ctx.moveTo(mx - rw, my);
-      ctx.quadraticCurveTo(mx, my - rh, mx + rw, my);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(235, 222, 184, 0.34)';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(mx, my - rh * 0.52);
-      ctx.quadraticCurveTo(mx + rw * 0.52, my - rh * 0.32, mx + rw, my);
-      ctx.lineTo(mx, my);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(104, 84, 48, 0.24)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(96, 78, 46, 0.42)';
-      ctx.lineWidth = Math.max(1, r * 0.036);
-      ctx.beginPath();
-      ctx.moveTo(mx - rw, my);
-      ctx.quadraticCurveTo(mx, my - rh, mx + rw, my);
-      ctx.stroke();
-    };
-    drawMound(cx - r * 0.14, cy + r * 0.18, r * 0.36, r * 0.34);
-    drawMound(cx + r * 0.18, cy + r * 0.28, r * 0.28, r * 0.26);
+    // Zeminden yumuşakça yükselen, daha alçak 3B kabartma tepeler (resimlerdeki gibi)
+    const jx = (rnd() - 0.5) * 0.08;
+    const jy = (rnd() - 0.5) * 0.06;
+    drawSculptedPeak(cx + (-0.28 + jx) * r, cy + (0.04 + jy) * r, r * 0.44, r * 0.34, 0.42, 0.32, 0.16);
+    drawSculptedPeak(cx + (0.28 + jx) * r, cy + (0.10 + jy) * r, r * 0.40, r * 0.30, 0.40, 0.30, 0.15);
+    drawSculptedPeak(cx + (0.02 + jx) * r, cy + (0.24 + jy) * r, r * 0.48, r * 0.36, 0.44, 0.34, 0.17);
   } else if (terrain === 'mountain') {
-    // 3 zirveli gölgeli sıra dağ (atlas tarzı)
-    const peaks = [
-      { ox: -0.26, oy: 0.08, w: 0.34, h: 0.42, snow: 0.25 },
-      { ox: 0.28, oy: 0.1, w: 0.32, h: 0.38, snow: 0.22 },
-      { ox: 0.0, oy: 0.0, w: 0.46, h: 0.56, snow: 0.36 },
-    ];
-    for (const pk of peaks) {
-      const px = cx + pk.ox * r;
-      const py = cy + pk.oy * r;
-      const topY = py - pk.h * r;
-      const botY = py + 0.28 * r;
-
-      // Aydınlık batı yamacı
-      ctx.fillStyle = '#7e766b';
-      ctx.beginPath();
-      ctx.moveTo(px, topY);
-      ctx.lineTo(px - pk.w * r, botY);
-      ctx.lineTo(px, botY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Gölgeli doğu yamacı
-      ctx.fillStyle = '#5a534a';
-      ctx.beginPath();
-      ctx.moveTo(px, topY);
-      ctx.lineTo(px, botY);
-      ctx.lineTo(px + pk.w * r, botY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Karlı zirve
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(px, topY);
-      ctx.lineTo(px - pk.w * r * pk.snow, topY + (botY - topY) * pk.snow);
-      ctx.lineTo(px, topY + (botY - topY) * pk.snow * 1.15);
-      ctx.lineTo(px + pk.w * r * pk.snow, topY + (botY - topY) * pk.snow);
-      ctx.closePath();
-      ctx.fill();
-    }
+    // Resimlerdeki gibi iri, birbirine geçen, zeminden oyulmuş 3B piramidal sıradağlar!
+    const jx = (rnd() - 0.5) * 0.07;
+    const jy = (rnd() - 0.5) * 0.05;
+    // Arka/yan zirveler (komşu dağ kareleriyle kesintisiz sıradağ oluşturur)
+    drawSculptedPeak(cx + (-0.42 + jx) * r, cy + (-0.06 + jy) * r, r * 0.58, r * 0.62, 0.66, 0.54, 0.24);
+    drawSculptedPeak(cx + (0.42 + jx) * r, cy + (-0.02 + jy) * r, r * 0.54, r * 0.58, 0.64, 0.52, 0.23);
+    // Ana heybetli orta zirve
+    drawSculptedPeak(cx + (0.0 + jx) * r, cy + (0.12 + jy) * r, r * 0.74, r * 0.86, 0.74, 0.60, 0.28);
+    // Ön küçük etek zirvesi
+    drawSculptedPeak(cx + (-0.24 + jx) * r, cy + (0.34 + jy) * r, r * 0.44, r * 0.44, 0.58, 0.46, 0.20);
   } else if (terrain === 'water' && Math.abs(seed) % 2 === 0) {
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.16)';
     ctx.lineWidth = 1.1;
