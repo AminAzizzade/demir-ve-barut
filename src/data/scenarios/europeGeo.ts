@@ -164,7 +164,7 @@ function distToPolyline(pt: LonLat, line: readonly LonLat[]): number {
 
 // ===== GERÇEK DAĞ SIRALARI (STRATEJİK GEÇİTLERLE) =====
 const MOUNTAIN_RANGES: readonly (readonly LonLat[])[] = [
-  [[-1.6, 43.0], [2.4, 42.5]], // Pireneler
+  [[-0.95, 42.92], [1.95, 42.56]], // Pireneler (merkez yüksek sırt; iki kıyı geçidi açık)
   [[6.6, 44.6], [8.6, 46.2], [11.0, 46.8], [13.8, 47.0]], // Alpler
   [[19.4, 49.1], [23.2, 48.2], [25.6, 45.8], [23.2, 45.3]], // Karpatlar
   [[16.8, 43.8], [19.5, 42.4]], // Dinar Alpleri
@@ -175,11 +175,13 @@ const MOUNTAIN_RANGES: readonly (readonly LonLat[])[] = [
 
 // Stratejik dağ geçitleri (buralarda dağ yerine tepe/geçit olur — ordular tıkanmaz)
 const MOUNTAIN_PASSES: readonly LonLat[] = [
-  [11.5, 47.0], // Brenner Geçidi (Alpler)
-  [6.9, 45.2], // Mont Cenis (Fransa-İtalya)
-  [22.4, 48.7], // Karpat Geçidi
-  [34.8, 37.3], // Gülek Boğazı (Toroslar)
-  [41.5, 42.9], // Daryal Geçidi (Kafkaslar)
+  [-1.75, 43.30], // Bask / Bayonne-Irun Geçidi (Batı Pireneler — Atlantik koridoru)
+  [2.75, 42.46],  // Katalonya / Perpignan-Girona Geçidi (Doğu Pireneler — Akdeniz koridoru)
+  [11.5, 47.0],   // Brenner Geçidi (Alpler)
+  [6.9, 45.2],    // Mont Cenis (Fransa-İtalya)
+  [22.4, 48.7],   // Karpat Geçidi
+  [34.8, 37.3],   // Gülek Boğazı (Toroslar)
+  [41.5, 42.9],   // Daryal Geçidi (Kafkaslar)
 ];
 
 // ===== DAR BOĞAZ NEHİRLERİNDEN KARŞI DENİZE GEMİ GEÇİŞ ÇİFTLERİ (KARE DEĞİL, SADECE NEHİR KENARI!) =====
@@ -212,11 +214,11 @@ const EMPIRE_POLYGONS: Array<{ id: EuropeNationId; poly: readonly LonLat[] }> = 
     id: 'britain',
     poly: [[-10.5, 49.9], [2.2, 50.6], [2.2, 59.5], [-10.5, 59.5]],
   },
-  // Fransa İmparatorluğu (1806: Bretanya, Normandiya, Belçika/Valonya, Ren Sol Yakası, Piedmont, Liguria)
+  // Fransa İmparatorluğu (1806: Bretanya, Normandiya, Belçika/Valonya, Ren Sol Yakası, Piedmont, Liguria — 1659 Pireneler Antlaşması sınırı)
   {
     id: 'france',
     poly: [
-      [-5.4, 48.9], [-5.2, 47.2], [-2.2, 43.3], [3.4, 42.3], [7.2, 43.5], [9.6, 44.3],
+      [-5.4, 48.9], [-5.2, 47.2], [-1.85, 43.35], [3.35, 42.42], [7.2, 43.5], [9.6, 44.3],
       [9.1, 44.8], [8.5, 46.1], [6.8, 46.4], [8.2, 49.0], [6.4, 51.4], [2.4, 51.3],
       [-2.0, 50.1],
     ],
@@ -276,10 +278,10 @@ const EMPIRE_POLYGONS: Array<{ id: EuropeNationId; poly: readonly LonLat[] }> = 
       [26.5, 62.0], [23.8, 59.5], [20.5, 56.5],
     ],
   },
-  // İspanya & Portekiz (İber Yarımadası + Balear Adaları — Pireneler güneyinde net sınır!)
+  // İspanya & Portekiz (İber Yarımadası + Balear Adaları — 1659 Pireneler Antlaşması sınırı)
   {
     id: 'spain',
-    poly: [[-10.2, 36.0], [3.6, 36.0], [3.6, 42.3], [-1.8, 43.4], [-10.2, 43.8]],
+    poly: [[-10.2, 36.0], [3.6, 36.0], [3.6, 42.42], [-1.85, 43.35], [-10.2, 43.8]],
   },
   // İtalya Krallığı, Papalık & Napoli + Sicilya + Sardinya
   {

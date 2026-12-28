@@ -1,6 +1,58 @@
 import {UNIT_TYPES} from '../../data/units.js';
 import type { GameState } from '../types.js';
 import { HEX_DIRECTIONS, hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
+import { gridToLonLat } from '../../data/scenarios/europeGeo.js';
+
+/** 1806 Avrupa haritasında tarihsel eyalet sınırları (İberya & Fransa bölgeleri) */
+function historicalProvinceForTile(
+  state: GameState,
+  col: number,
+  row: number,
+  coreNationId: string | null | undefined,
+  provinces: Map<string, string[]>
+): string | null {
+  if (state.cols !== 80 || state.rows !== 52 || !coreNationId) return null;
+  const [lon, lat] = gridToLonLat(col, row, state.cols, state.rows);
+  const pick = (id: string) => (provinces.has(id) && state.cities[id]?.coreNationId === coreNationId ? id : null);
+
+  if (coreNationId === 'spain') {
+    // Portekiz (Minho güneyi, tarihi Portekiz sınırı)
+    if (lon < -6.4 && lat < 42.05) return pick('lisbon');
+    // Endülüs & Granada (Guadalquivir havzası)
+    if (lat < 38.95 && lon >= -7.45 && lon < -1.8) return pick('seville');
+    // Katalonya & Aragon (Ebro havzası -> Pireneler'e kadar)
+    if (lat >= 40.55 && lon >= -1.05) return pick('barcelona');
+    // Valensiya & Mursiya
+    if (lat < 40.55 && lat >= 37.4 && lon >= -2.3) return pick('valencia');
+    // Kastilya, Leon, Galiçya, Bask & Navarra
+    return pick('madrid');
+  }
+
+  if (coreNationId === 'france') {
+    // Korsika + Provence
+    if ((lon >= 8.1 && lat < 43.3) || (lon >= 3.85 && lat < 44.55)) return pick('marseille');
+    // Piedmont & Liguria (Alpler doğusu)
+    if (lon >= 6.75 && lat >= 43.75 && lat < 46.2) return pick('turin');
+    // Belçika / Valonya
+    if (lat >= 49.65 && lon >= 2.65) return pick('brussels');
+    // Flandre / Pikardiya / Artois
+    if (lat >= 49.65 && lon < 2.65) return pick('calais');
+    // Alsas & Loren (Ren sol yakası)
+    if (lon >= 5.15 && lat >= 47.35 && lat < 49.65) return pick('strasbourg');
+    // Bretanya & Batı Normandiya
+    if (lon < -0.55 && lat >= 46.75) return pick('brest');
+    // Akitanya / Gaskonya / Poitou (Biskay kıyısı -> Batı Pireneler)
+    if (lon < 0.85 && lat < 46.75) return pick('bordeaux');
+    // Languedoc & Roussillon (Orta ve Doğu Pireneler)
+    if (lon >= 0.85 && lon < 3.85 && lat < 45.15) return pick('toulouse');
+    // Burgonya / Rhône-Alpes / Auvergne
+    if (lon >= 3.25 && lat >= 44.55 && lat < 47.35) return pick('lyon');
+    // Île-de-France / Şampanya / Loire
+    return pick('paris');
+  }
+
+  return null;
+}
 
 // The tile is authoritative across saves. The reverse index is rebuilt once per state.
 const maps = new WeakMap<GameState, Map<string,string[]>>();
@@ -71,10 +123,10 @@ export function initializeProvinces(state:GameState){
         if (tileCore && tileCore !== cur.coreNationId) continue;
 
         let step = 1.0;
-        if (curTile.riverEdges && curTile.riverEdges.includes(dir)) step += 1.65;
-        if (nt.terrain === 'mountain') step += 2.1;
-        else if (nt.terrain === 'hill') step += 0.32;
-        else if (nt.terrain === 'forest') step += 0.14;
+        if (curTile.riverEdges && curTile.riverEdges.includes(dir)) step += 0.95;
+        if (nt.terrain === 'mountain') step += 1.35;
+        else if (nt.terrain === 'hill') step += 0.25;
+        else if (nt.terrain === 'forest') step += 0.12;
 
         const nextCost = cur.cost + step;
         if (nextCost < (bestCost.get(nk) ?? Infinity)) {
@@ -85,15 +137,25 @@ export function initializeProvinces(state:GameState){
       }
     }
 
-    // 3) Yayılımdan atananları yaz; deniz aşırı şehirsize adalar için en yakın (öncelik liman) aynı devlet şehrini seç
+    // 3) Önce tarihsel eyalet sınırları (Fransa & İberya), kalanı coğrafi Dijkstra + adalar için liman yedeği
     for (const key of needsAssign) {
       const tile = state.tiles[key];
+      if (tile.cityId && provinces.has(tile.cityId)) {
+        tile.provinceCityId = tile.cityId;
+        continue;
+      }
+      const core = tile.cityId ? state.cities[tile.cityId]?.coreNationId : tile.ownerNationId;
+      const col = tile.coord.q + ((tile.coord.r - (tile.coord.r & 1)) >> 1);
+      const hist = historicalProvinceForTile(state, col, tile.coord.r, core, provinces);
+      if (hist) {
+        tile.provinceCityId = hist;
+        continue;
+      }
       const assigned = bestCity.get(key);
       if (assigned) {
         tile.provinceCityId = assigned;
         continue;
       }
-      const core = tile.cityId ? state.cities[tile.cityId]?.coreNationId : tile.ownerNationId;
       const candidates = (core && byCore.get(core)) || cities;
       let bestScore = Infinity;
       for (const city of candidates) {
