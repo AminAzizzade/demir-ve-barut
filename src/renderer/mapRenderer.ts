@@ -71,20 +71,81 @@ function effectiveOwner(tileKey: string, actualOwner: string | null, overrides?:
   return actualOwner;
 }
 
-/** 19. yy Kartografik Atlas Paleti (Divan II / Victoria 3 uyumlu) */
+/** 19. yy Kartografik Atlas Paleti (Divan II / Victoria 3 uyumlu — sıcak parşömen & zümrüt tonları) */
 const TERRAIN_PALETTE: Record<TerrainType, { base: string; edge: string }> = {
-  plains: { base: '#cec7a5', edge: '#bfb894' },
-  forest: { base: '#8fa37e', edge: '#7f946f' },
-  hill: { base: '#c5b58f', edge: '#b5a47d' },
-  mountain: { base: '#9e9585', edge: '#8b8272' },
-  water: { base: '#2f5466', edge: '#264758' },
+  plains: { base: '#d6cca8', edge: '#c7bc96' },
+  forest: { base: '#96a880', edge: '#84966e' },
+  hill: { base: '#cbb88e', edge: '#baa57a' },
+  mountain: { base: '#a39784', edge: '#8e8270' },
+  water: { base: '#244657', edge: '#1b3847' },
 };
 
-// ===== NATURAL EARTH 1:50m VEKTÖR KIYI & NEHİR KATMANI (60 FPS Path2D ÖNBELLEK) =====
+// ===== PROSEDÜREL 19. YY PARŞÖMEN & DENİZ DOKULARI (1 KEZ ÖNBELLEKLENİR — 60 FPS) =====
+let parchmentPattern: CanvasPattern | null = null;
+let seaPattern: CanvasPattern | null = null;
+
+function ensureAtlasPatterns(ctx: CanvasRenderingContext2D): void {
+  if (parchmentPattern && seaPattern) return;
+  if (typeof document === 'undefined') return;
+
+  // 1) İnce 19. yy parşömen kağıt granülü
+  const pc = document.createElement('canvas');
+  pc.width = 192;
+  pc.height = 192;
+  const pctx = pc.getContext('2d');
+  if (pctx) {
+    let s = 18061815;
+    const rnd = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = 0; i < 2400; i++) {
+      const x = rnd() * 192;
+      const y = rnd() * 192;
+      const r = 0.6 + rnd() * 1.6;
+      const dark = rnd() > 0.48;
+      pctx.fillStyle = dark ? 'rgba(68, 52, 28, 0.055)' : 'rgba(255, 248, 224, 0.06)';
+      pctx.fillRect(x, y, r, r);
+    }
+    // Çok hafif diyagonal gravür lifleri
+    pctx.strokeStyle = 'rgba(84, 65, 36, 0.032)';
+    pctx.lineWidth = 0.7;
+    for (let y = 0; y < 192; y += 12) {
+      pctx.beginPath();
+      pctx.moveTo(0, y);
+      pctx.lineTo(192, y + 4);
+      pctx.stroke();
+    }
+    parchmentPattern = ctx.createPattern(pc, 'repeat');
+  }
+
+  // 2) İnce 19. yy deniz dalga / kartografik çizgi dokusu
+  const sc = document.createElement('canvas');
+  sc.width = 160;
+  sc.height = 160;
+  const sctx = sc.getContext('2d');
+  if (sctx) {
+    sctx.strokeStyle = 'rgba(195, 228, 238, 0.055)';
+    sctx.lineWidth = 0.9;
+    for (let row = 0; row < 160; row += 16) {
+      for (let col = (row % 32 === 0 ? 0 : 20); col < 160; col += 40) {
+        sctx.beginPath();
+        sctx.moveTo(col, row + 8);
+        sctx.quadraticCurveTo(col + 10, row + 5, col + 20, row + 8);
+        sctx.stroke();
+      }
+    }
+    seaPattern = ctx.createPattern(sc, 'repeat');
+  }
+}
+
+// ===== NATURAL EARTH 1:50m VEKTÖR KIYI, NEHİR & ENLEM-BOYLAM KATMANI (60 FPS Path2D ÖNBELLEK) =====
 interface CachedAtlasOverlay {
   key: string;
   coastPath: Path2D;
   riverPath: Path2D;
+  gridPath: Path2D;
+  compassPos: [number, number];
   seaLabels: Array<{ text: string; wx: number; wy: number; size: number }>;
 }
 
@@ -185,11 +246,31 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     }
   }
 
+  const gridPath = new Path2D();
+  for (const seg of EUROPE_GEO.grid.split('M')) {
+    if (!seg.trim()) continue;
+    const re = /([-\d.]+),([-\d.]+)/g;
+    let m: RegExpExecArray | null;
+    let first = true;
+    while ((m = re.exec(seg))) {
+      const [lon, lat] = atlasXYToLonLat(Number(m[1]), Number(m[2]));
+      const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
+      if (first) {
+        gridPath.moveTo(wx, wy);
+        first = false;
+      } else {
+        gridPath.lineTo(wx, wy);
+      }
+    }
+  }
+
+  const compassPos = lonLatToWorld(-9.4, 46.2, state.cols, state.rows, hexSize);
+
   const seaDefs: Array<[string, number, number, number]> = [
-    ['ATLAS OKYANUSU', -7.2, 46.8, 22],
+    ['ATLAS OKYANUSU', -8.0, 48.8, 22],
     ['KUZEY DENİZİ', 3.2, 56.2, 18],
     ['BALTIK DENİZİ', 19.2, 57.6, 17],
-    ['AKDENİZ', 15.8, 35.4, 23],
+    ['AKDENİZ', 15.8, 34.4, 24],
     ['KARADENİZ', 34.0, 43.2, 19],
   ];
   const seaLabels = seaDefs.map(([text, lon, lat, size]) => {
@@ -197,8 +278,58 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     return { text, wx, wy, size };
   });
 
-  cachedOverlay = { key, coastPath, riverPath, seaLabels };
+  cachedOverlay = { key, coastPath, riverPath, gridPath, compassPos, seaLabels };
   return cachedOverlay;
+}
+
+function drawCompassRose(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = 0.52;
+  ctx.strokeStyle = '#d4b46e';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.9, 0, Math.PI * 2);
+  ctx.stroke();
+
+  for (let i = 0; i < 8; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 4);
+    const len = i % 2 === 0 ? radius * 1.12 : radius * 0.72;
+    const hw = i % 2 === 0 ? radius * 0.16 : radius * 0.11;
+    ctx.beginPath();
+    ctx.moveTo(0, -len);
+    ctx.lineTo(hw, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#f0d48f';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, -len);
+    ctx.lineTo(-hw, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#735b2e';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.14, 0, Math.PI * 2);
+  ctx.fillStyle = '#1b3440';
+  ctx.fill();
+  ctx.strokeStyle = '#f0d48f';
+  ctx.stroke();
+
+  ctx.fillStyle = '#f0d48f';
+  ctx.font = `600 ${Math.round(radius * 0.34)}px Divan, Georgia, serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('K', 0, -radius * 1.18);
+  ctx.restore();
 }
 
 function drawNaturalEarthOverlay(
@@ -228,17 +359,23 @@ function drawNaturalEarthOverlay(
   ctx.stroke(ov.riverPath);
   ctx.restore();
 
-  // 2) Kıyı sığ su parıltısı + gerçek 1:50m mürekkep kıyı konturu
-  ctx.strokeStyle = 'rgba(154, 198, 206, 0.28)';
-  ctx.lineWidth = Math.max(4.5, 6.5 / Math.sqrt(camera.zoom));
+  // 2) Kıyı iç sıcak parıltısı + keskin 19. yy mürekkep kıyı konturu
+  ctx.strokeStyle = 'rgba(240, 228, 192, 0.28)';
+  ctx.lineWidth = Math.max(3.2, 4.4 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.coastPath);
 
-  ctx.strokeStyle = 'rgba(58, 52, 34, 0.62)';
-  ctx.lineWidth = Math.max(1.2, 1.6 / Math.sqrt(camera.zoom));
+  ctx.strokeStyle = 'rgba(54, 44, 26, 0.72)';
+  ctx.lineWidth = Math.max(1.25, 1.75 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.coastPath);
 
-  // 3) Kartografik deniz isimleri
-  ctx.fillStyle = 'rgba(232, 224, 188, 0.42)';
+  // 3) İnce enlem-boylam ızgarası + Pusula Gülü + Kartografik deniz isimleri
+  ctx.strokeStyle = 'rgba(235, 224, 186, 0.08)';
+  ctx.lineWidth = Math.max(0.7, 1.0 / Math.sqrt(camera.zoom));
+  ctx.stroke(ov.gridPath);
+
+  drawCompassRose(ctx, ov.compassPos[0], ov.compassPos[1], 56);
+
+  ctx.fillStyle = 'rgba(238, 228, 192, 0.46)';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const lbl of ov.seaLabels) {
@@ -315,27 +452,50 @@ export function renderGame(
   const showGrid = sel.showHexGrid !== false && camera.zoom >= 0.42;
 
   const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
+  ensureAtlasPatterns(ctx);
   const atlasOv = getAtlasOverlay(state, camera.hexSize);
 
   if (atlasOv) {
-    // ===== GERÇEK NATURAL EARTH 1:50m MASKELİ KARA + BATİMETRİK DENİZ =====
-    // 1a) Tüm harita alanını pürüzsüz derin atlas denizi + kıyı sığ su halosuyla boya
+    // ===== GERÇEK NATURAL EARTH 1:50m MASKELİ KARA + BATİMETRİK DENİZ + 19. YY PARŞÖMEN =====
     const mapW = state.cols * camera.hexSize * Math.sqrt(3);
     const mapH = state.rows * camera.hexSize * 1.5;
     ctx.save();
     ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
     ctx.scale(camera.zoom, camera.zoom);
-    ctx.fillStyle = TERRAIN_PALETTE.water.base;
-    ctx.fillRect(-camera.hexSize * 2, -camera.hexSize * 2, mapW + camera.hexSize * 4, mapH + camera.hexSize * 4);
 
-    // Sığ kıyı batimetri haloları (sıfır altıgen zikzağı!)
+    // 1a) Derin okyanus gradyanı + deniz dalga dokusu
+    const seaGrad = ctx.createRadialGradient(mapW * 0.48, mapH * 0.52, mapW * 0.08, mapW * 0.48, mapH * 0.52, mapW * 0.72);
+    seaGrad.addColorStop(0, '#2c5568');
+    seaGrad.addColorStop(0.6, '#234454');
+    seaGrad.addColorStop(1, '#193340');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
+    if (seaPattern) {
+      ctx.fillStyle = seaPattern;
+      ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
+    }
+
+    // 3 kademeli sığ kıyı batimetri halosu
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(73, 124, 143, 0.55)';
-    ctx.lineWidth = Math.max(22, 30 / Math.sqrt(camera.zoom));
+    ctx.strokeStyle = 'rgba(62, 114, 134, 0.42)';
+    ctx.lineWidth = Math.max(36, 48 / Math.sqrt(camera.zoom));
     ctx.stroke(atlasOv.coastPath);
-    ctx.strokeStyle = 'rgba(116, 174, 186, 0.34)';
-    ctx.lineWidth = Math.max(10, 14 / Math.sqrt(camera.zoom));
+    ctx.strokeStyle = 'rgba(94, 152, 168, 0.44)';
+    ctx.lineWidth = Math.max(17, 23 / Math.sqrt(camera.zoom));
     ctx.stroke(atlasOv.coastPath);
+    ctx.strokeStyle = 'rgba(148, 202, 208, 0.34)';
+    ctx.lineWidth = Math.max(6.5, 9 / Math.sqrt(camera.zoom));
+    ctx.stroke(atlasOv.coastPath);
+
+    // Kara kıtasının denize düşen 3B kabartma gölgesi
+    ctx.save();
+    ctx.shadowColor = 'rgba(6, 16, 24, 0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 3;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = TERRAIN_PALETTE.plains.base;
+    ctx.fill(atlasOv.coastPath);
+    ctx.restore();
 
     // 1b) Gerçek Natural Earth kıyı poligonunun İÇİNE maskele (clip) -> karalar jilet gibi kıyıya oturur!
     ctx.clip(atlasOv.coastPath);
@@ -403,6 +563,11 @@ export function renderGame(
         }
         if (tile.redoubt) visibleForts.push({ tile, pos });
       }
+    }
+    // Kara üzerine ince 19. yy parşömen kağıt dokusu giydir
+    if (parchmentPattern) {
+      ctx.fillStyle = parchmentPattern;
+      ctx.fillRect(0, 0, width, height);
     }
     ctx.restore();
 
@@ -1458,30 +1623,62 @@ function drawTerrainDetail(
   ctx.save();
   if (terrain === 'forest') {
     const offsets = [
-      { dx: -0.24, dy: -0.04, s: 0.2 },
-      { dx: 0.22, dy: 0.05, s: 0.19 },
-      { dx: 0.0, dy: -0.22, s: 0.22 },
+      { dx: -0.26, dy: 0.04, s: 0.21 },
+      { dx: 0.24, dy: 0.08, s: 0.2 },
+      { dx: -0.02, dy: -0.2, s: 0.24 },
+      { dx: -0.14, dy: -0.06, s: 0.18 },
+      { dx: 0.14, dy: -0.09, s: 0.19 },
     ];
     for (const o of offsets) {
       const tx = cx + o.dx * r;
       const ty = cy + o.dy * r;
-      ctx.fillStyle = 'rgba(56, 82, 52, 0.42)';
+      const sz = r * o.s;
+      // Yumuşak ağaç gölgesi
+      ctx.fillStyle = 'rgba(28, 46, 26, 0.26)';
       ctx.beginPath();
-      ctx.moveTo(tx, ty - r * o.s);
-      ctx.lineTo(tx - r * o.s * 0.72, ty + r * o.s * 0.78);
-      ctx.lineTo(tx + r * o.s * 0.72, ty + r * o.s * 0.78);
+      ctx.ellipse(tx + sz * 0.25, ty + sz * 0.65, sz * 0.72, sz * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Koyu çam/meşe gövde gölgesi + sıcak yaprak tepesi
+      ctx.fillStyle = 'rgba(54, 84, 48, 0.56)';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - sz);
+      ctx.lineTo(tx - sz * 0.68, ty + sz * 0.72);
+      ctx.lineTo(tx + sz * 0.68, ty + sz * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(116, 146, 86, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - sz);
+      ctx.lineTo(tx - sz * 0.62, ty + sz * 0.65);
+      ctx.lineTo(tx, ty + sz * 0.45);
       ctx.closePath();
       ctx.fill();
     }
   } else if (terrain === 'hill') {
-    ctx.strokeStyle = 'rgba(104, 88, 56, 0.35)';
-    ctx.lineWidth = Math.max(1.2, r * 0.04);
-    ctx.beginPath();
-    ctx.arc(cx, cy + r * 0.22, r * 0.35, Math.PI * 1.1, Math.PI * 1.9);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.04, cy + r * 0.3, r * 0.2, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
+    // 19. yy kabartmalı yayla/tepe (aydınlık batı yamacı + gölgeli doğu yamacı)
+    const drawMound = (mx: number, my: number, rw: number, rh: number) => {
+      ctx.beginPath();
+      ctx.moveTo(mx - rw, my);
+      ctx.quadraticCurveTo(mx, my - rh, mx + rw, my);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(235, 222, 184, 0.34)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(mx, my - rh * 0.52);
+      ctx.quadraticCurveTo(mx + rw * 0.52, my - rh * 0.32, mx + rw, my);
+      ctx.lineTo(mx, my);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(104, 84, 48, 0.24)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(96, 78, 46, 0.42)';
+      ctx.lineWidth = Math.max(1, r * 0.036);
+      ctx.beginPath();
+      ctx.moveTo(mx - rw, my);
+      ctx.quadraticCurveTo(mx, my - rh, mx + rw, my);
+      ctx.stroke();
+    };
+    drawMound(cx - r * 0.14, cy + r * 0.18, r * 0.36, r * 0.34);
+    drawMound(cx + r * 0.18, cy + r * 0.28, r * 0.28, r * 0.26);
   } else if (terrain === 'mountain') {
     // 3 zirveli gölgeli sıra dağ (atlas tarzı)
     const peaks = [
