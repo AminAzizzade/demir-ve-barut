@@ -269,13 +269,18 @@ export function createGrandEuropeScenario(
     let coord = offsetToAxial(col, row);
     let key = hexKey(coord);
 
-    // 80x52 ölçekte iki yakın şehir aynı altıgene düşerse en yakın boş kara karesine kaydır
-    if (tiles[key]?.cityId) {
+    // Şehir başka şehirle çakışırsa veya kıyı çizgisinin deniz tarafına düşerse en yakın doğal kara karesine kaydır
+    if (tiles[key]?.cityId || tiles[key]?.terrain === 'water') {
+      const landNeighbors = hexNeighbors(coord).filter((n) => {
+        const t = tiles[hexKey(n)];
+        return t && !t.cityId && t.terrain !== 'water';
+      });
+      const coastalLand = s.isPort
+        ? landNeighbors.find((n) => hexNeighbors(n).some((nn) => tiles[hexKey(nn)]?.terrain === 'water'))
+        : undefined;
       const freeAdj =
-        hexNeighbors(coord).find((n) => {
-          const t = tiles[hexKey(n)];
-          return t && !t.cityId && t.terrain !== 'water';
-        }) ??
+        coastalLand ??
+        landNeighbors[0] ??
         hexNeighbors(coord).find((n) => {
           const t = tiles[hexKey(n)];
           return t && !t.cityId;

@@ -79,12 +79,16 @@ function pointInAtlasPoly(x: number, y: number, poly: AtlasPoly): boolean {
   return inside;
 }
 
-function isNaturalEarthPointLand(lon: number, lat: number): boolean {
+/**
+ * Gerçek Natural Earth 1:50m kıyı eşleşmesi:
+ * Belirsiz kıyı kareleri karaya verilir (görsel kıyı çizgisi ile oyun içi kara/deniz %99+ birebir uyumlu).
+ */
+export function isNaturalEarthEuropeLand(lon: number, lat: number): boolean {
   // Marmara Denizi ortasını açık su tut (boğaz geçitleri grandEurope.ts içinde tanımlı)
-  if (lon > 27.0 && lon < 29.2 && lat > 40.3 && lat < 41.02) return false;
+  if (lon > 27.1 && lon < 29.15 && lat > 40.35 && lat < 40.98) return false;
   const [ax, ay] = lonLatToAtlasXY(lon, lat);
   if (ax > 1236 && lat > 36.2 && lat < 61.5) return true;
-  if (ay < 2 && lon > 5.0) return true;
+  if (ay <= 0 && lon > 4.5) return true;
   const polys = getNaturalEarthLandPolys();
   for (const poly of polys) {
     if (pointInAtlasPoly(ax, ay, poly)) return true;
@@ -92,34 +96,10 @@ function isNaturalEarthPointLand(lon: number, lat: number): boolean {
   return false;
 }
 
-/**
- * 7 noktalı kıyı alan örneklemesi (deniz lehine hafif genişletme: >= 5/7 kara şartı).
- * Kıyıya ucundan dokunan yarım kareler denize katılır -> Ege, Adriyatik, Manş, Baltık ferahlar;
- * gemi ve asker kareleri üst üste binmez.
- */
-export function isNaturalEarthEuropeLand(lon: number, lat: number): boolean {
-  if (!isNaturalEarthPointLand(lon, lat)) return false;
-  let votes = 1;
-  const dLon = 0.24;
-  const dLat = 0.16;
-  const offsets: ReadonlyArray<[number, number]> = [
-    [dLon, 0],
-    [-dLon, 0],
-    [dLon * 0.5, dLat],
-    [-dLon * 0.5, dLat],
-    [dLon * 0.5, -dLat],
-    [-dLon * 0.5, -dLat],
-  ];
-  for (const [ox, oy] of offsets) {
-    if (isNaturalEarthPointLand(lon + ox, lat + oy)) votes++;
-  }
-  return votes >= 5;
-}
-
 export const EUROPE_BOUNDS = {
-  minLon: -10.5,
+  minLon: -12.0,
   maxLon: 38.8,
-  minLat: 33.5,
+  minLat: 32.5,
   maxLat: 61.5,
 };
 

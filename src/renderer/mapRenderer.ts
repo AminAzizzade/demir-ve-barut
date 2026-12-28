@@ -152,7 +152,7 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     for (let i = 0; i < pts.length; i++) {
       let [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
       if (pts[i][0] >= 1236) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 2.5);
-      if (pts[i][1] <= 0) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 2.5);
+      if (pts[i][1] <= 0 && lon > 4.5) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 2.5);
       const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
       if (i === 0) coastPath.moveTo(wx, wy);
       else coastPath.lineTo(wx, wy);
