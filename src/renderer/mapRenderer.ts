@@ -215,12 +215,18 @@ function drawNaturalEarthOverlay(
   ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
   ctx.scale(camera.zoom, camera.zoom);
 
-  // 1) Gerçek Natural Earth 1:50m kıvrımlı Avrupa nehirleri
-  ctx.strokeStyle = 'rgba(56, 108, 132, 0.55)';
-  ctx.lineWidth = Math.max(1.1, 1.5 / Math.sqrt(camera.zoom));
+  // 1) Gerçek Natural Earth 1:50m kıvrımlı Avrupa nehirleri (kara maskesi içinde — denize taşmaz!)
+  ctx.save();
+  ctx.clip(ov.coastPath);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(130, 185, 206, 0.34)';
+  ctx.lineWidth = Math.max(2.6, 3.6 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.riverPath);
+  ctx.strokeStyle = 'rgba(42, 98, 128, 0.78)';
+  ctx.lineWidth = Math.max(1.3, 1.85 / Math.sqrt(camera.zoom));
+  ctx.stroke(ov.riverPath);
+  ctx.restore();
 
   // 2) Kıyı sığ su parıltısı + gerçek 1:50m mürekkep kıyı konturu
   ctx.strokeStyle = 'rgba(154, 198, 206, 0.28)';
@@ -904,8 +910,8 @@ function drawSmoothBordersAndCoasts(
     ctx.stroke();
   }
 
-  // Altıgen sınırlarından akan akıcı nehirler (Chaikin yumuşatmalı)
-  if (riverSegments.length > 0) {
+  // Altıgen sınırlarından akan nehirler (gerçek Natural Earth atlas nehirleri varsa çift çizimi önle)
+  if (!skipHexCoast && riverSegments.length > 0) {
     const riverChains = chainSegments(riverSegments);
     for (const chain of riverChains) {
       const smooth = chaikinSmooth(chain.points, chain.closed, 2);

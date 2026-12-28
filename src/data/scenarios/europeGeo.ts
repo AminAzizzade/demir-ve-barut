@@ -342,7 +342,46 @@ export function sampleEuropeTile(
   return { terrain, ownerNationId };
 }
 
-/** İki doğru parçasının kesişip kesişmediğini test eder (nehirleri altıgen kenarlarına oturtmak için) */
+interface AtlasRiver {
+  pts: Array<[number, number]>;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+let cachedAtlasRivers: AtlasRiver[] | null = null;
+
+function getNaturalEarthRivers(): AtlasRiver[] {
+  if (cachedAtlasRivers) return cachedAtlasRivers;
+  const list: AtlasRiver[] = [];
+  for (const seg of EUROPE_GEO.river.split('M')) {
+    if (!seg.trim()) continue;
+    const pts: Array<[number, number]> = [];
+    const re = /([-\d.]+),([-\d.]+)/g;
+    let m: RegExpExecArray | null;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    while ((m = re.exec(seg))) {
+      const x = Number(m[1]);
+      const y = Number(m[2]);
+      pts.push([x, y]);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    if (pts.length >= 2) {
+      list.push({ pts, x0, x1, y0, y1 });
+    }
+  }
+  cachedAtlasRivers = list;
+  return list;
+}
+
+/** İki doğru parçasının kesişip kesişmediğini test eder (Natural Earth nehirlerini altıgen kenarlarına oturtmak için) */
 function segmentsIntersect(a: LonLat, b: LonLat, c: LonLat, d: LonLat): boolean {
   const ccw = (p1: LonLat, p2: LonLat, p3: LonLat): number =>
     (p3[1] - p1[1]) * (p2[0] - p1[0]) - (p2[1] - p1[1]) * (p3[0] - p1[0]);
@@ -354,9 +393,17 @@ function segmentsIntersect(a: LonLat, b: LonLat, c: LonLat, d: LonLat): boolean 
 }
 
 export function doesRiverCrossBetween(a: LonLat, b: LonLat): boolean {
-  for (const river of MAJOR_RIVERS) {
-    for (let i = 0; i < river.length - 1; i++) {
-      if (segmentsIntersect(a, b, river[i], river[i + 1])) {
+  const pa = lonLatToAtlasXY(a[0], a[1]);
+  const pb = lonLatToAtlasXY(b[0], b[1]);
+  const minX = Math.min(pa[0], pb[0]);
+  const maxX = Math.max(pa[0], pb[0]);
+  const minY = Math.min(pa[1], pb[1]);
+  const maxY = Math.max(pa[1], pb[1]);
+  const rivers = getNaturalEarthRivers();
+  for (const r of rivers) {
+    if (maxX < r.x0 || minX > r.x1 || maxY < r.y0 || minY > r.y1) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      if (segmentsIntersect(pa, pb, r.pts[i], r.pts[i + 1])) {
         return true;
       }
     }
