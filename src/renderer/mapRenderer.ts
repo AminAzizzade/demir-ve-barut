@@ -721,7 +721,33 @@ export function renderGame(
       const tile = state.tiles[hexKey(unit.coord)];
       const onCity = Boolean(tile?.cityId);
       const basePos = camera.hexToScreen(unit.coord, width, height);
-      pos = onCity ? { x: basePos.x + hexRadius * 0.24, y: basePos.y + hexRadius * 0.1 } : basePos;
+      if (onCity) {
+        pos = { x: basePos.x + hexRadius * 0.24, y: basePos.y + hexRadius * 0.1 };
+      } else {
+        // Kıyıya bitişik birlikleri görsel olarak kendi ortamına doğru hafifçe it:
+        // Gemiler açık denize, kara birlikleri kara içine kayar -> asla kıyı üstünde çakışmazlar!
+        const isWaterTile = tile?.terrain === 'water';
+        let pushX = 0;
+        let pushY = 0;
+        for (const d of HEX_DIRECTIONS) {
+          const nCoord = { q: unit.coord.q + d.q, r: unit.coord.r + d.r };
+          const nt = state.tiles[hexKey(nCoord)];
+          if (!nt) continue;
+          const isOpposite = isWaterTile ? nt.terrain !== 'water' : nt.terrain === 'water';
+          if (isOpposite) {
+            const np = camera.hexToScreen(nCoord, width, height);
+            pushX += basePos.x - np.x;
+            pushY += basePos.y - np.y;
+          }
+        }
+        const len = Math.hypot(pushX, pushY);
+        if (len > 0.01) {
+          const shift = hexRadius * (isWaterTile ? 0.28 : 0.22);
+          pos = { x: basePos.x + (pushX / len) * shift, y: basePos.y + (pushY / len) * shift };
+        } else {
+          pos = basePos;
+        }
+      }
     }
 
     drawMiniatureArmy(
