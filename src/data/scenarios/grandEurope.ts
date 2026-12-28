@@ -180,7 +180,7 @@ export function createGrandEuropeScenario(
 
     // Fransa İmparatorluğu — 1806 sınırları: Belçika, Ren Sol Yakası, Piedmont & Liguria dahil (10)
     { id: 'paris', name: 'Paris', nationId: 'france', lon: 2.3, lat: 48.9, level: 3, isPort: false, isCapital: true },
-    { id: 'calais', name: 'Calais', nationId: 'france', lon: 1.8, lat: 50.4, level: 2, isPort: true, isCapital: false },
+    { id: 'calais', name: 'Calais', nationId: 'france', lon: 2.4, lat: 50.5, level: 2, isPort: true, isCapital: false },
     { id: 'brussels', name: 'Brüksel', nationId: 'france', lon: 4.4, lat: 50.8, level: 2, isPort: false, isCapital: false },
     { id: 'brest', name: 'Brest', nationId: 'france', lon: -4.2, lat: 48.3, level: 2, isPort: true, isCapital: false },
     { id: 'bordeaux', name: 'Bordeaux', nationId: 'france', lon: -0.6, lat: 44.8, level: 2, isPort: true, isCapital: false },
@@ -232,35 +232,35 @@ export function createGrandEuropeScenario(
     { id: 'smolensk', name: 'Smolensk', nationId: 'russia', lon: 32.0, lat: 54.8, level: 2, isPort: false, isCapital: false },
     { id: 'kiev', name: 'Kiev', nationId: 'russia', lon: 30.5, lat: 50.4, level: 2, isPort: false, isCapital: false },
     { id: 'odessa', name: 'Odesa', nationId: 'russia', lon: 30.7, lat: 46.6, level: 2, isPort: true, isCapital: false },
-    { id: 'sevastopol', name: 'Sivastopol', nationId: 'russia', lon: 33.6, lat: 44.7, level: 2, isPort: true, isCapital: false },
+    { id: 'sevastopol', name: 'Sivastopol', nationId: 'russia', lon: 33.9, lat: 45.1, level: 2, isPort: true, isCapital: false },
     { id: 'kharkov', name: 'Harkov', nationId: 'russia', lon: 36.2, lat: 50.0, level: 2, isPort: true, isCapital: false },
 
     // İspanya & Portekiz (5)
     { id: 'madrid', name: 'Madrid', nationId: 'spain', lon: -3.7, lat: 40.4, level: 3, isPort: false, isCapital: true },
     { id: 'lisbon', name: 'Lizbon', nationId: 'spain', lon: -9.0, lat: 38.7, level: 2, isPort: true, isCapital: false },
     { id: 'seville', name: 'Sevilla', nationId: 'spain', lon: -5.9, lat: 37.4, level: 2, isPort: false, isCapital: false },
-    { id: 'valencia', name: 'Valensiya', nationId: 'spain', lon: -0.4, lat: 39.5, level: 2, isPort: true, isCapital: false },
-    { id: 'barcelona', name: 'Barselona', nationId: 'spain', lon: 2.1, lat: 41.4, level: 2, isPort: true, isCapital: false },
+    { id: 'valencia', name: 'Valensiya', nationId: 'spain', lon: -1.0, lat: 40.2, level: 2, isPort: true, isCapital: false },
+    { id: 'barcelona', name: 'Barselona', nationId: 'spain', lon: 2.4, lat: 41.8, level: 2, isPort: true, isCapital: false },
 
     // İtalya Krallığı, Papalık & Napoli (5)
     { id: 'milano', name: 'Milano', nationId: 'italy', lon: 9.2, lat: 45.5, level: 3, isPort: false, isCapital: true },
     { id: 'venice', name: 'Venedik', nationId: 'italy', lon: 12.4, lat: 45.4, level: 2, isPort: true, isCapital: false },
     { id: 'florence', name: 'Floransa', nationId: 'italy', lon: 11.3, lat: 43.8, level: 2, isPort: false, isCapital: false },
     { id: 'rome', name: 'Roma', nationId: 'italy', lon: 12.5, lat: 41.9, level: 2, isPort: true, isCapital: false },
-    { id: 'naples', name: 'Napoli', nationId: 'italy', lon: 14.3, lat: 40.9, level: 2, isPort: true, isCapital: false },
+    { id: 'naples', name: 'Napoli', nationId: 'italy', lon: 14.8, lat: 40.8, level: 2, isPort: true, isCapital: false },
 
     // Ren Konfederasyonu, Hollanda, Bavyera, Saksonya (5)
     { id: 'munich', name: 'Münih', nationId: 'rhine', lon: 11.6, lat: 48.2, level: 3, isPort: false, isCapital: true },
-    { id: 'amsterdam', name: 'Amsterdam', nationId: 'rhine', lon: 4.9, lat: 52.4, level: 2, isPort: true, isCapital: false },
+    { id: 'amsterdam', name: 'Amsterdam', nationId: 'rhine', lon: 5.5, lat: 52.6, level: 2, isPort: true, isCapital: false },
     { id: 'hanover', name: 'Hannover', nationId: 'rhine', lon: 9.7, lat: 52.4, level: 2, isPort: false, isCapital: false },
     { id: 'frankfurt', name: 'Frankfurt', nationId: 'rhine', lon: 8.7, lat: 50.1, level: 2, isPort: false, isCapital: false },
     { id: 'dresden', name: 'Dresden', nationId: 'rhine', lon: 13.7, lat: 51.0, level: 2, isPort: false, isCapital: false },
 
     // İsveç, Norveç & Danimarka (4)
-    { id: 'stockholm', name: 'Stockholm', nationId: 'sweden', lon: 18.0, lat: 59.3, level: 3, isPort: true, isCapital: true },
+    { id: 'stockholm', name: 'Stockholm', nationId: 'sweden', lon: 17.5, lat: 59.6, level: 3, isPort: true, isCapital: true },
     { id: 'copenhagen', name: 'Kopenhag', nationId: 'sweden', lon: 10.2, lat: 56.2, level: 2, isPort: true, isCapital: false },
     { id: 'oslo', name: 'Oslo', nationId: 'sweden', lon: 10.7, lat: 59.9, level: 2, isPort: true, isCapital: false },
-    { id: 'helsinki', name: 'Helsinki', nationId: 'sweden', lon: 25.0, lat: 60.2, level: 2, isPort: true, isCapital: false },
+    { id: 'helsinki', name: 'Helsinki', nationId: 'sweden', lon: 25.8, lat: 60.2, level: 2, isPort: true, isCapital: false },
   ];
 
   const cities: Record<string, City> = {};
