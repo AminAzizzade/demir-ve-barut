@@ -58,8 +58,12 @@ function getNaturalEarthLandPolys(): AtlasPoly[] {
     if (pts.length < 3) continue;
     // Exclude North Africa landmass (Maghreb south of Mediterranean: y0 >= 630 && x1 <= 600)
     if (y0 >= 630 && x1 <= 600) continue;
-    // Exclude tiny islets (< 6px span) so sea lanes stay crisp
-    if (x1 - x0 < 5 && y1 - y0 < 5) continue;
+    // Küçük adaları (Ege, İyonya, Balear, Dalmaçya, Gotland vb.) deniz say;
+    // yalnızca ana kara ve büyük adalar (Britanya, İrlanda, Sicilya, Sardinya, Korsika, Girit, Kıbrıs, Zealand) kara kalır
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const isMajorLandOrIsland = Math.max(w, h) >= 39 || (w >= 23 && h >= 33);
+    if (!isMajorLandOrIsland) continue;
     list.push({ pts, x0, x1, y0, y1 });
   }
   cachedAtlasPolys = list;

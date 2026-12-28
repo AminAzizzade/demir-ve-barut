@@ -148,7 +148,10 @@ function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay 
     }
     if (pts.length < 3) continue;
     if (y0 >= 630 && x1 <= 600) continue; // Kuzey Afrika hariç
-    if (x1 - x0 < 5 && y1 - y0 < 5) continue;
+    // Oyun mantığıyla birebir uyum: küçük adacıklar deniz sayıldığı için ana kara + büyük adalar çizilir
+    const pw = x1 - x0;
+    const ph = y1 - y0;
+    if (!(Math.max(pw, ph) >= 39 || (pw >= 23 && ph >= 33))) continue;
     for (let i = 0; i < pts.length; i++) {
       let [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
       if (pts[i][0] >= 1236) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 2.5);
