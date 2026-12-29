@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+    <defs>
+      <linearGradient id="cwL" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f7f1e3"/><stop offset="100%" stop-color="#d2c5aa"/></linearGradient>
+      <linearGradient id="cwR" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#c6b89c"/><stop offset="100%" stop-color="#96886f"/></linearGradient>
+      <linearGradient id="domeB" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6b8ba4"/><stop offset="100%" stop-color="#2c4356"/></linearGradient>
+      <linearGradient id="roofC" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#d66548"/><stop offset="100%" stop-color="#8b3320"/></linearGradient>
+    </defs>
+    <ellipse cx="64" cy="98" rx="52" ry="18" fill="rgba(14,22,30,0.38)"/>
+    <!-- Grand cathedral dome in center -->
+    <rect x="44" y="42" width="40" height="36" fill="url(#cwL)" stroke="#332e26" stroke-width="1.6"/>
+    <path d="M44,44 C44,20 84,20 84,44 Z" fill="url(#domeB)" stroke="#233240" stroke-width="1.6"/>
+    <rect x="61" y="16" width="6" height="9" fill="#e5d9be" stroke="#332e26" stroke-width="1.2"/>
+    <polygon points="60,16 64,8 68,16" fill="#eab308" stroke="#713f12" stroke-width="1"/>
+    <!-- Twin flanking spires -->
+    <rect x="28" y="38" width="14" height="42" fill="url(#cwL)" stroke="#332e26" stroke-width="1.5"/>
+    <polygon points="26,39 35,17 44,39" fill="url(#domeB)" stroke="#233240" stroke-width="1.5"/>
+    <rect x="86" y="38" width="14" height="42" fill="url(#cwR)" stroke="#332e26" stroke-width="1.5"/>
+    <polygon points="84,39 93,17 102,39" fill="url(#domeB)" stroke="#233240" stroke-width="1.5"/>
+    <!-- Side palace wings -->
+    <rect x="18" y="56" width="22" height="24" fill="url(#cwL)" stroke="#332e26" stroke-width="1.5"/>
+    <polygon points="15,57 29,46 42,57" fill="url(#roofC)" stroke="#332e26" stroke-width="1.4"/>
+    <rect x="88" y="56" width="22" height="24" fill="url(#cwR)" stroke="#332e26" stroke-width="1.5"/>
+    <polygon points="86,57 99,46 113,57" fill="url(#roofC)" stroke="#332e26" stroke-width="1.4"/>
+    <!-- Grand imperial fortress rampart -->
+    <path d="M14,96 L14,72 L24,72 L24,78 L33,78 L33,72 L43,72 L43,78 L52,78 L52,72 L76,72 L76,78 L85,78 L85,72 L95,72 L95,78 L104,78 L104,72 L114,72 L114,96 Z" fill="url(#cwL)" stroke="#302a22" stroke-width="1.8" stroke-linejoin="round"/>
+    <polygon points="78,72 114,72 114,96 78,96" fill="rgba(64,54,40,0.24)"/>
+    <!-- Golden triumphal gatehouse -->
+    <rect x="52" y="68" width="24" height="28" fill="url(#cwL)" stroke="#302a22" stroke-width="1.6"/>
+    <path d="M57,96 L57,82 A7,7 0 0,1 71,82 L71,96 Z" fill="#261f18"/>
+    <polygon points="50,69 64,58 78,69" fill="url(#roofC)" stroke="#302a22" stroke-width="1.4"/>
+    <circle cx="64" cy="66" r="2.6" fill="#facc15"/>
+  </svg>

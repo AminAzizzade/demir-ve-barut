@@ -3,10 +3,11 @@ import { getCityProvinceTileKeys } from '../core/systems/provinces.js';
 import { ArtilleryFacility, City, GameState, HexCoord, TerrainType } from '../core/types.js';
 import { NATIONS } from '../data/nations.js';
 import { UNIT_TYPES } from '../data/units.js';
-import { axialToPixel, HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/coords.js';
+import { HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/coords.js';
 import { getUnitAt } from '../core/hex/pathfinding.js';
 import { Camera } from './camera.js';
 import { drawMiniatureArmy } from './unitArt.js';
+import { drawNationalFlag, getMapSprite } from './mapSprites.js';
 import { areAtWar, getRelation } from '../core/systems/diplomacy.js';
 import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.js';
 import { EUROPE_GEO } from '../data/europeMap.js';
@@ -183,88 +184,43 @@ function lonLatToWorld(lon: number, lat: number, cols: number, rows: number, hex
   return [wx, wy];
 }
 
-/** Directed edge chainer that preserves exact CW/CCW winding for land islands & inland sea holes */
-function chainDirectedSegments(segments: Array<[Point, Point]>): Point[][] {
-  const unused = segments.map((s) => ({ a: s[0], b: s[1], used: false }));
-  const outgoing = new Map<string, number[]>();
-  unused.forEach((seg, idx) => {
-    const ka = pointKey(seg.a);
-    let list = outgoing.get(ka);
-    if (!list) {
-      list = [];
-      outgoing.set(ka, list);
-    }
-    list.push(idx);
-  });
-
-  const loops: Point[][] = [];
-  for (let i = 0; i < unused.length; i++) {
-    if (unused[i].used) continue;
-    unused[i].used = true;
-    const pts: Point[] = [unused[i].a, unused[i].b];
-    const startKey = pointKey(unused[i].a);
-
-    while (true) {
-      const tail = pts[pts.length - 1];
-      const tk = pointKey(tail);
-      if (tk === startKey) {
-        pts.pop();
-        break;
-      }
-      const cands = outgoing.get(tk);
-      if (!cands) break;
-      let picked = -1;
-      for (const idx of cands) {
-        if (!unused[idx].used) {
-          picked = idx;
-          break;
-        }
-      }
-      if (picked < 0) break;
-      unused[picked].used = true;
-      pts.push(unused[picked].b);
-    }
-
-    if (pts.length >= 3) loops.push(pts);
-  }
-  return loops;
-}
-
 function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay | null {
   if (state.cols !== 80 || state.rows !== 52) return null;
-  const key = `${state.cols}x${state.rows}:${hexSize}:hexcoast`;
+  const key = `${state.cols}x${state.rows}:${hexSize}`;
   if (cachedOverlay && cachedOverlay.key === key) return cachedOverlay;
 
-  // Seçenek 1: Kıyı çizgisi doğrudan gerçek kara altıgenlerinin deniz kenarlarından üretilir
-  // ve 2 kademeli Chaikin yumuşatmasıyla akıcı, doğal ama %100 altıgenle uyumlu kıyıya dönüşür!
-  const coastSegs: Array<[Point, Point]> = [];
-  for (let row = 0; row < state.rows; row++) {
-    for (let col = 0; col < state.cols; col++) {
-      const coord = offsetToAxial(col, row);
-      const tile = state.tiles[hexKey(coord)];
-      if (!tile || tile.terrain === 'water') continue;
-
-      const center = axialToPixel(coord, hexSize);
-      const verts = getHexVertices(center.x, center.y, hexSize);
-      for (let dirIdx = 0; dirIdx < 6; dirIdx++) {
-        const d = HEX_DIRECTIONS[dirIdx];
-        const nt = state.tiles[hexKey({ q: coord.q + d.q, r: coord.r + d.r })];
-        if (!nt || nt.terrain === 'water') {
-          const [vA, vB] = DIR_TO_EDGE[dirIdx];
-          coastSegs.push([verts[vA], verts[vB]]);
-        }
-      }
-    }
-  }
-
   const coastPath = new Path2D();
-  const loops = chainDirectedSegments(coastSegs);
-  for (const loop of loops) {
-    const smooth = chaikinSmooth(loop, true, 2);
-    if (smooth.length < 3) continue;
-    coastPath.moveTo(smooth[0].x, smooth[0].y);
-    for (let i = 1; i < smooth.length; i++) {
-      coastPath.lineTo(smooth[i].x, smooth[i].y);
+  for (const raw of EUROPE_GEO.coast.split('Z')) {
+    if (!raw.trim()) continue;
+    const pts: Array<[number, number]> = [];
+    const re = /[ML]([-\d.]+),([-\d.]+)/g;
+    let m: RegExpExecArray | null;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    while ((m = re.exec(raw))) {
+      const x = Number(m[1]);
+      const y = Number(m[2]);
+      pts.push([x, y]);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    if (pts.length < 3) continue;
+    if (y0 >= 630 && x1 <= 600) continue; // Kuzey Afrika hariç
+    // Oyun mantığıyla birebir uyum: küçük adacıklar deniz sayıldığı için ana kara + büyük adalar çizilir
+    const pw = x1 - x0;
+    const ph = y1 - y0;
+    if (!(Math.max(pw, ph) >= 39 || (pw >= 23 && ph >= 33))) continue;
+    for (let i = 0; i < pts.length; i++) {
+      let [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
+      if (pts[i][0] >= 1236) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 2.5);
+      if (pts[i][1] <= 0 && lon > 4.5) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 2.5);
+      const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
+      if (i === 0) coastPath.moveTo(wx, wy);
+      else coastPath.lineTo(wx, wy);
     }
     coastPath.closePath();
   }
@@ -404,12 +360,8 @@ function drawNaturalEarthOverlay(
   ctx.stroke(ov.riverPath);
   ctx.restore();
 
-  // 2) Kıyı iç sıcak parıltısı + keskin 19. yy mürekkep kıyı konturu
-  ctx.strokeStyle = 'rgba(240, 228, 192, 0.28)';
-  ctx.lineWidth = Math.max(3.2, 4.4 / Math.sqrt(camera.zoom));
-  ctx.stroke(ov.coastPath);
-
-  ctx.strokeStyle = 'rgba(54, 44, 26, 0.72)';
+  // 2) Keskin 19. yy mürekkep kıyı konturu (beyazımsı halo olmadan)
+  ctx.strokeStyle = 'rgba(42, 36, 24, 0.76)';
   ctx.lineWidth = Math.max(1.25, 1.75 / Math.sqrt(camera.zoom));
   ctx.stroke(ov.coastPath);
 
@@ -520,16 +472,13 @@ export function renderGame(
       ctx.fillRect(-camera.hexSize * 3, -camera.hexSize * 3, mapW + camera.hexSize * 6, mapH + camera.hexSize * 6);
     }
 
-    // 3 kademeli sığ kıyı batimetri halosu
+    // 2 kademeli derin petrol-mavi kıyı batimetri halosu (beyazımsı parlama yok)
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(62, 114, 134, 0.42)';
-    ctx.lineWidth = Math.max(36, 48 / Math.sqrt(camera.zoom));
+    ctx.strokeStyle = 'rgba(44, 92, 114, 0.40)';
+    ctx.lineWidth = Math.max(26, 36 / Math.sqrt(camera.zoom));
     ctx.stroke(atlasOv.coastPath);
-    ctx.strokeStyle = 'rgba(94, 152, 168, 0.44)';
-    ctx.lineWidth = Math.max(17, 23 / Math.sqrt(camera.zoom));
-    ctx.stroke(atlasOv.coastPath);
-    ctx.strokeStyle = 'rgba(148, 202, 208, 0.34)';
-    ctx.lineWidth = Math.max(6.5, 9 / Math.sqrt(camera.zoom));
+    ctx.strokeStyle = 'rgba(62, 118, 142, 0.30)';
+    ctx.lineWidth = Math.max(11, 15 / Math.sqrt(camera.zoom));
     ctx.stroke(atlasOv.coastPath);
 
     // Kara kıtasının denize düşen 3B kabartma gölgesi
@@ -558,7 +507,37 @@ export function renderGame(
     ctx.scale(1 / camera.zoom, 1 / camera.zoom);
     ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
 
-    // Önce hafif geniş (1.22×) kara hex dolgusu -> kıyı çıkıntılarındaki ufak boşluklar da ülkenin rengini alır
+    // 1. Geçiş: Kıyıya taşan deniz karelerini komşu kara ülkesiyle alt-katman olarak boya (burun/ada uçlarında beyaz/bej leke kalmaz, sahip değişince anında güncellenir!)
+    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+      for (let col = bounds.colMin; col <= bounds.colMax; col++) {
+        const coord = offsetToAxial(col, row);
+        const tileKey = hexKey(coord);
+        const tile = state.tiles[tileKey];
+        if (!tile || tile.terrain !== 'water') continue;
+
+        let tileOwner: string | null = null;
+        for (const d of HEX_DIRECTIONS) {
+          const nk = hexKey({ q: coord.q + d.q, r: coord.r + d.r });
+          const nt = state.tiles[nk];
+          if (nt && nt.terrain !== 'water') {
+            tileOwner = effectiveOwner(nk, nt.ownerNationId, sel.tileOwnerOverrides);
+            if (tileOwner) break;
+          }
+        }
+        if (!tileOwner) continue;
+        const nation = NATIONS[tileOwner];
+        if (!nation) continue;
+
+        const pos = camera.hexToScreen(tile.coord, width, height);
+        drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.48);
+        ctx.fillStyle = TERRAIN_PALETTE.plains.base;
+        ctx.fill();
+        ctx.fillStyle = hexToRgba(nation.color, 0.22);
+        ctx.fill();
+      }
+    }
+
+    // 2. Geçiş: Gerçek kara karelerini üstüne boya -> her kara karesi her zaman %100 kendi güncel sahibinin rengini gösterir!
     for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
       for (let col = bounds.colMin; col <= bounds.colMax; col++) {
         const coord = offsetToAxial(col, row);
@@ -568,7 +547,7 @@ export function renderGame(
 
         const pos = camera.hexToScreen(tile.coord, width, height);
         const pal = TERRAIN_PALETTE[tile.terrain];
-        drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.24);
+        drawHexPath(ctx, pos.x, pos.y, hexRadius * 1.48);
         ctx.fillStyle = pal.base;
         ctx.fill();
 
@@ -616,7 +595,8 @@ export function renderGame(
     }
     ctx.restore();
 
-    // Maske DIŞINDA: deniz hex ızgarası (açıksa) + tüm hareket menzili vurguları (kara + deniz)
+    // Maske DIŞINDA: deniz hex ızgarası + kara hareket menzili vurguları
+    const seaReachable: Array<{ x: number; y: number }> = [];
     for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
       for (let col = bounds.colMin; col <= bounds.colMax; col++) {
         const coord = offsetToAxial(col, row);
@@ -632,19 +612,51 @@ export function renderGame(
           ctx.stroke();
         }
         if (sel.reachableHexes.has(tileKey)) {
-          drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
+          if (tile.terrain === 'water') {
+            seaReachable.push(pos);
+          } else {
+            drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
 
-          ctx.beginPath();
-          ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
-          ctx.fill();
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+            ctx.fill();
+          }
         }
       }
+    }
+
+    // Deniz hareket vurgularını yalnızca deniz alanına kırp (karaların üstüne beyazımsı taşma olmaz!)
+    if (seaReachable.length > 0) {
+      ctx.save();
+      const seaOnly = new Path2D();
+      seaOnly.rect(-camera.hexSize * 8, -camera.hexSize * 8, mapW + camera.hexSize * 16, mapH + camera.hexSize * 16);
+      seaOnly.addPath(atlasOv.coastPath);
+      ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+      ctx.scale(camera.zoom, camera.zoom);
+      ctx.clip(seaOnly, 'evenodd');
+      ctx.scale(1 / camera.zoom, 1 / camera.zoom);
+      ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
+
+      for (const pos of seaReachable) {
+        drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+        ctx.fillStyle = 'rgba(14, 116, 168, 0.30)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, Math.max(2.5, 3.4 * camera.zoom), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.9)';
+        ctx.fill();
+      }
+      ctx.restore();
     }
   } else {
     // 1) Küçük/özel senaryolar için standart altıgen arazi çizimi
@@ -744,16 +756,13 @@ export function renderGame(
     ctx.restore();
   }
 
-  // 3) Hover çerçevesi (kara: sıcak altın-krem, deniz: açık mavi — kıyı ayrımı anında belli olur)
-  if (sel.hoveredHex) {
-    const hoverTile = state.tiles[hexKey(sel.hoveredHex)];
-    if (hoverTile) {
-      const hp = camera.hexToScreen(sel.hoveredHex, width, height);
-      drawHexPath(ctx, hp.x, hp.y, hexRadius * 0.94);
-      ctx.strokeStyle = hoverTile.terrain === 'water' ? 'rgba(125, 211, 252, 0.72)' : 'rgba(255, 244, 200, 0.70)';
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-    }
+  // 3) Hover çerçevesi (ince ve zarif)
+  if (sel.hoveredHex && state.tiles[hexKey(sel.hoveredHex)]) {
+    const hp = camera.hexToScreen(sel.hoveredHex, width, height);
+    drawHexPath(ctx, hp.x, hp.y, hexRadius * 0.94);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
   }
 
   // 4) Seçili birimin ikmal hattı (kesikli lojistik yolu)
@@ -1530,73 +1539,82 @@ function drawCity(
     ctx.stroke();
   }
 
-  // Kale gölgesi
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + h * 0.54, w * 0.56, h * 0.18, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Taş kale silueti
+  // 2.5B İzometrik Şehir Sprite'ı (Osmanlı / Avrupa + Başkent / Kasaba ayrımı)
   const left = cx - w / 2;
   const top = cy - h / 2;
-  const toothW = w / 5;
-  const toothH = h * 0.28;
+  const isOttomanStyle = city.coreNationId === 'ottoman' || city.nationId === 'ottoman';
+  const isGrand = city.isCapital || (city.level ?? 1) >= 3;
+  const citySpriteKey = isOttomanStyle
+    ? isGrand
+      ? 'city_ottoman_capital'
+      : 'city_ottoman_town'
+    : isGrand
+      ? 'city_euro_capital'
+      : 'city_euro_town';
+  const cityImg = getMapSprite(citySpriteKey);
 
+  // Şehir gölgesi
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
   ctx.beginPath();
-  ctx.moveTo(left, top + h);
-  ctx.lineTo(left, top);
-  ctx.lineTo(left + toothW, top);
-  ctx.lineTo(left + toothW, top + toothH);
-  ctx.lineTo(left + toothW * 2, top + toothH);
-  ctx.lineTo(left + toothW * 2, top);
-  ctx.lineTo(left + toothW * 3, top);
-  ctx.lineTo(left + toothW * 3, top + toothH);
-  ctx.lineTo(left + toothW * 4, top + toothH);
-  ctx.lineTo(left + toothW * 4, top);
-  ctx.lineTo(left + w, top);
-  ctx.lineTo(left + w, top + h);
-  ctx.closePath();
-
-  ctx.fillStyle = '#efe7d6';
-  ctx.fill();
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = Math.max(1.5, 2 * camera.zoom);
-  ctx.stroke();
-
-  // Kapı kemeri
-  ctx.fillStyle = nation?.color ?? '#334155';
-  ctx.beginPath();
-  ctx.arc(cx, top + h, w * 0.2, Math.PI, 0);
+  ctx.ellipse(cx, cy + h * 0.42, r * (isGrand ? 0.68 : 0.58), r * 0.24, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Şehir bayrağı
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx, top);
-  ctx.lineTo(cx, top - h * 0.58);
-  ctx.stroke();
+  if (cityImg) {
+    const drawSz = r * (isGrand ? 1.56 : 1.32);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(cityImg, cx - drawSz * 0.5, cy - drawSz * 0.54, drawSz, drawSz);
+  } else {
+    // Yüklenirken yedek taş kale silueti
+    const toothW = w / 5;
+    const toothH = h * 0.28;
+    ctx.beginPath();
+    ctx.moveTo(left, top + h);
+    ctx.lineTo(left, top);
+    ctx.lineTo(left + toothW, top);
+    ctx.lineTo(left + toothW, top + toothH);
+    ctx.lineTo(left + toothW * 2, top + toothH);
+    ctx.lineTo(left + toothW * 2, top);
+    ctx.lineTo(left + toothW * 3, top);
+    ctx.lineTo(left + toothW * 3, top + toothH);
+    ctx.lineTo(left + toothW * 4, top + toothH);
+    ctx.lineTo(left + toothW * 4, top);
+    ctx.lineTo(left + w, top);
+    ctx.lineTo(left + w, top + h);
+    ctx.closePath();
+    ctx.fillStyle = '#efe7d6';
+    ctx.fill();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = Math.max(1.5, 2 * camera.zoom);
+    ctx.stroke();
+  }
 
-  ctx.fillStyle = nation?.color ?? '#475569';
-  ctx.beginPath();
-  ctx.moveTo(cx, top - h * 0.58);
-  ctx.lineTo(cx + w * 0.45, top - h * 0.42);
-  ctx.lineTo(cx, top - h * 0.24);
-  ctx.closePath();
-  ctx.fill();
+  // Gerçekçi 1806 ulus bayrağı (şehrin sol-üst burcunda)
+  const flagW = Math.max(10, 14 * camera.zoom);
+  const flagH = Math.max(6.5, 9 * camera.zoom);
+  const flagX = cx - r * 0.44;
+  const flagY = cy - r * 0.64;
+  drawNationalFlag(ctx, city.nationId, nation?.color ?? '#475569', flagX, flagY, flagW, flagH, true);
 
   if (city.isCapital) {
-    ctx.fillStyle = '#eab308';
-    ctx.font = `bold ${Math.max(11, 13 * camera.zoom)}px sans-serif`;
+    ctx.fillStyle = '#facc15';
+    ctx.font = `bold ${Math.max(10, 12.5 * camera.zoom)}px Georgia, serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('★', cx - w * 0.54, top - 2);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.lineWidth = 2.4;
+    ctx.strokeText('★', flagX + flagW * 0.5, flagY - 3 * camera.zoom);
+    ctx.fillText('★', flagX + flagW * 0.5, flagY - 3 * camera.zoom);
   }
   if (city.isPort) {
     const blockaded = isPortBlockaded(state, city);
-    ctx.fillStyle = blockaded ? '#ef4444' : '#0284c7';
-    ctx.font = `bold ${Math.max(10, 12.5 * camera.zoom)}px sans-serif`;
+    ctx.fillStyle = blockaded ? '#ef4444' : '#38bdf8';
+    ctx.font = `bold ${Math.max(9.5, 11.5 * camera.zoom)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(blockaded ? '⛔' : `⚓${city.shipyardLevel ? city.shipyardLevel : ''}`, cx + w * 0.68, top);
+    ctx.strokeStyle = 'rgba(10, 18, 28, 0.9)';
+    ctx.lineWidth = 2.2;
+    const portTxt = blockaded ? '⛔' : `⚓${city.shipyardLevel ? city.shipyardLevel : ''}`;
+    ctx.strokeText(portTxt, cx + r * 0.52, cy - r * 0.36);
+    ctx.fillText(portTxt, cx + r * 0.52, cy - r * 0.36);
   }
 
   // Şehir sur / savunma dayanıklılık mini çubuğu (düşman şehirlerde veya hasarlı dost şehirlerde görünür)
@@ -1606,36 +1624,44 @@ function drawCity(
     const showWall = maxF > 0 && (curF < maxF || (city.nationId !== state.playerNationId && curF > 0));
     if (showWall) {
       const fw = 26 * camera.zoom;
-      const fy = top - h * 0.25;
+      const fy = cy - r * 0.68;
       ctx.fillStyle = 'rgba(15,23,42,0.85)';
-      ctx.fillRect(cx - fw / 2 - 1, fy - 1, fw + 2, 4.5 * camera.zoom + 2);
+      ctx.fillRect(cx - fw / 2 - 1, fy - 1, fw + 2, 4.2 * camera.zoom + 2);
       ctx.fillStyle = curF === 0 ? '#ef4444' : curF < maxF * 0.5 ? '#f97316' : '#eab308';
-      ctx.fillRect(cx - fw / 2, fy, fw * (curF / maxF), 4.5 * camera.zoom);
+      ctx.fillRect(cx - fw / 2, fy, fw * (curF / maxF), 4.2 * camera.zoom);
     }
   }
 
-  // Şehir isim bandı (uzak zoomda 72 şehir birbirine girmesin diye sadece başkent/seçili isimler)
+  // Temiz siyah konturlu büyük harf şehir ismi + Roma rakamı seviye (I..IV)
   if (camera.zoom >= 0.42 || city.isCapital || isSelected) {
+    const tier = Math.max(1, Math.min(4, city.level || 1));
+    const roman = tier === 1 ? 'I' : tier === 2 ? 'II' : tier === 3 ? 'III' : 'IV';
     const occLabel = city.occupationTurns > 0 ? ` (${city.occupationTurns}t)` : '';
     const fortIcon = city.buildings.includes('star_fort') ? '🛡 ' : '';
     const riotIcon = city.satisfaction < 30 ? ' 🔥' : '';
-    const label = `${fortIcon}${city.name}${occLabel}${riotIcon}`;
-    ctx.font = `700 ${Math.max(9, 10.5 * camera.zoom)}px "Segoe UI", sans-serif`;
-    const textW = ctx.measureText(label).width;
-    const ly = pos.y + r * 0.78;
+    const label = `${fortIcon}${city.name.toUpperCase()}${occLabel}${riotIcon}`;
+    const fontSize = Math.max(9.5, Math.min(14.5, (city.isCapital ? 12 : 10.5) * camera.zoom));
+    const ly = pos.y + r * 0.72;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.beginPath();
-    ctx.roundRect(pos.x - textW / 2 - 5, ly - 9 * camera.zoom, textW + 10, 14 * camera.zoom, 4);
-    ctx.fill();
-    ctx.strokeStyle = city.isCapital ? '#d4af37' : (nation?.color ?? '#64748b');
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, pos.x, ly - 2 * camera.zoom);
+    ctx.lineJoin = 'round';
+
+    if (camera.zoom >= 0.56) {
+      ctx.font = `700 ${Math.max(8, 9 * camera.zoom)}px Georgia, serif`;
+      ctx.lineWidth = Math.max(2.2, 2.8 * camera.zoom);
+      ctx.strokeStyle = 'rgba(12, 18, 26, 0.92)';
+      ctx.strokeText(roman, pos.x, ly - fontSize * 0.85);
+      ctx.fillStyle = city.isCapital ? '#fde047' : '#e2e8f0';
+      ctx.fillText(roman, pos.x, ly - fontSize * 0.85);
+    }
+
+    ctx.font = `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+    ctx.lineWidth = Math.max(2.8, 3.6 * camera.zoom);
+    ctx.strokeStyle = 'rgba(10, 16, 24, 0.94)';
+    ctx.strokeText(label, pos.x, ly);
+    ctx.fillStyle = city.isCapital ? '#fff6cc' : '#ffffff';
+    ctx.fillText(label, pos.x, ly);
   }
 
   ctx.restore();

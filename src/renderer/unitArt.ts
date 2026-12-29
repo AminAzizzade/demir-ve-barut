@@ -3,6 +3,7 @@ import { NATIONS } from '../data/nations.js';
 import { UNIT_TYPES } from '../data/units.js';
 import { getGeneralDef } from '../data/generals.js';
 import { getUnitRank } from '../core/systems/combat.js';
+import { drawNationalFlag, getMapSprite, MapSpriteKey } from './mapSprites.js';
 
 interface UniformPalette {
   coat: string;
@@ -117,7 +118,34 @@ export function drawMiniatureArmy(
     unit.typeId.includes('cuirassier') ||
     unit.typeId.includes('imperial_cav');
   const isModernSteel = tier >= 3 || unit.typeId.includes('steel') || unit.typeId.includes('imperial_artillery');
+
+  // 2.5B Yüksek Detaylı İzometrik Minyatür Sprite (yüklenirken yedek vektör çizimi çalışır)
+  let spriteKey: MapSpriteKey | null = null;
   if (def.unitClass === 'naval' || unit.embarked) {
+    const isBigShip = !unit.embarked && (unit.typeId.includes('ship_of') || unit.typeId.includes('battleship') || unit.typeId.includes('ironclad') || tier >= 3);
+    spriteKey = isBigShip ? 'unit_ship_of_line' : 'unit_frigate';
+  } else if (def.unitClass === 'cavalry') {
+    spriteKey = 'unit_cavalry';
+  } else if (def.unitClass === 'artillery') {
+    spriteKey = 'unit_artillery';
+  } else if (def.unitClass === 'skirmisher') {
+    spriteKey = 'unit_skirmisher';
+  } else if (def.unitClass !== 'depot') {
+    spriteKey = 'unit_infantry';
+  }
+
+  const spriteImg = spriteKey ? getMapSprite(spriteKey) : null;
+  if (spriteImg) {
+    ctx.save();
+    // Sprite'lar sağa dönük; sola bakan birlikler için yatay çevir
+    if (facing < 0) ctx.scale(-1, 1);
+    const isNaval = def.unitClass === 'naval' || Boolean(unit.embarked);
+    const drawSz = (isNaval ? 44 : def.unitClass === 'cavalry' ? 42 : 38) * scale;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(spriteImg, -drawSz * 0.5, -drawSz * 0.68, drawSz, drawSz);
+    ctx.restore();
+  } else if (def.unitClass === 'naval' || unit.embarked) {
     drawNavalShip(ctx, pal, scale, facing, unit.embarked ? 'corvette' : unit.typeId, unit.embarked ? 1 : tier);
   } else if (def.unitClass === 'cavalry') {
     drawCavalry(ctx, pal, scale, facing, isHeavyCav, tier);
@@ -177,24 +205,37 @@ export function drawMiniatureArmy(
     ctx.fillText('⬆ YÜK', 0, -17 * scale);
   }
 
-  // 6) Duruş / Bozgun etiketi + Tarihi General Altın Rozeti
+  // 6) Duruş / Bozgun etiketi + Sade Yuvarlak Altın General Nişanı (seçili/yakın zoomda ince isim)
   const gen = unit.generalId ? getGeneralDef(state, unit.generalId) : null;
   if (gen) {
-    const label = `★ ${gen.shortName}`;
-    ctx.font = `800 ${Math.max(8, 9 * scale)}px "Segoe UI", sans-serif`;
-    const bw = ctx.measureText(label).width + 10;
-    const gy = -30 * scale;
-    ctx.fillStyle = 'rgba(20, 14, 6, 0.92)';
+    const gx = facing * 15 * scale;
+    const gy = -22 * scale;
+    const gr = Math.max(5.5, 6.8 * scale);
     ctx.beginPath();
-    ctx.roundRect(-bw / 2, gy - 6 * scale, bw, 12.5 * scale, 4);
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fillStyle = '#1f1608';
     ctx.fill();
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = Math.max(1.1, 1.4 * scale);
+    ctx.lineWidth = Math.max(1.3, 1.6 * scale);
     ctx.stroke();
     ctx.fillStyle = '#fde047';
+    ctx.font = `900 ${Math.max(7.5, 9 * scale)}px Georgia, serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, gy + 0.3 * scale);
+    ctx.fillText('★', gx, gy + 0.4 * scale);
+
+    if (isSelected || scale >= 0.92) {
+      const label = gen.shortName;
+      ctx.font = `700 ${Math.max(8, 8.8 * scale)}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = Math.max(2.4, 3 * scale);
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(12, 18, 26, 0.92)';
+      ctx.strokeText(label, 0, -29 * scale);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(label, 0, -29 * scale);
+    }
   }
 
   if (unit.stance !== 'line' || unit.routedTurns > 0) {
@@ -698,37 +739,22 @@ function drawBannerFlag(
   facing: number,
   unit: Unit
 ): void {
-  const fx = -facing * 13 * scale;
-  const fy = -18 * scale;
+  const fw = Math.max(9.5, 12.5 * scale);
+  const fh = Math.max(6.2, 8.2 * scale);
+  const fx = -facing * 14 * scale - (facing > 0 ? fw : 0);
+  const fy = -22 * scale;
 
-  // Sancak direği
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.5 * scale;
-  ctx.beginPath();
-  ctx.moveTo(fx, 8 * scale);
-  ctx.lineTo(fx, fy);
-  ctx.stroke();
+  // Gerçekçi 1806 ulus bayrağı
+  drawNationalFlag(ctx, unit.nationId, pal.flag, fx, fy, fw, fh, true);
 
-  // Dalgalı alay sancağı
-  ctx.fillStyle = pal.flag;
-  ctx.beginPath();
-  ctx.moveTo(fx, fy);
-  ctx.lineTo(fx - facing * 10 * scale, fy + 2.5 * scale);
-  ctx.lineTo(fx, fy + 6.5 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 0.7 * scale;
-  ctx.stroke();
-
-  // İkmal durumu noktası (sancağın hemen üstünde)
+  // İkmal durumu noktası (bayrak direğinin hemen altında)
   const supColor =
     unit.supplyStatus === 'green' ? '#4ade80' : unit.supplyStatus === 'yellow' ? '#facc15' : '#ef4444';
   ctx.beginPath();
-  ctx.arc(fx, fy - 3.5 * scale, 3.3 * scale, 0, Math.PI * 2);
+  ctx.arc(fx, fy - 3.2 * scale, 2.8 * scale, 0, Math.PI * 2);
   ctx.fillStyle = supColor;
   ctx.fill();
   ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.1 * scale;
+  ctx.lineWidth = 1.0 * scale;
   ctx.stroke();
 }

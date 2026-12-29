@@ -104,14 +104,25 @@ export function createGrandEuropeScenario(
     englandFill.ownerNationId = 'britain';
   }
 
+  const setSeaTile = (col: number, row: number): void => {
+    const t = tiles[hexKey(offsetToAxial(col, row))];
+    if (t && !t.cityId) {
+      t.terrain = 'water';
+      t.ownerNationId = null;
+    }
+  };
+
+  // Kullanıcı kıyı düzeltmeleri (İstanbul Boğazı, Halkidiki, Gelibolu/Çanakkale girişi)
   const bos = lonLatToGrid(29, 41, cols, rows);
   const dar = lonLatToGrid(26.3, 40.2, cols, rows);
   setOttomanLand(bos.col, bos.row);
   setOttomanLand(bos.col + 1, bos.row);
+  setOttomanLand(64, 36); // İstanbul Boğazı kara köprüsü (yeşil işaret)
+  setOttomanLand(56, 38); // Selanik güneydoğusu / Halkidiki yarımadası (yeşil işaret)
   setOttomanLand(dar.col, dar.row);
-  setOttomanLand(dar.col + (dar.row % 2), dar.row + 1);
   setOttomanLand(dar.col + 1, dar.row - 1);
   setOttomanLand(bos.col + 2, bos.row + 1);
+  setSeaTile(60, 38); // Çanakkale / Gelibolu önü Ege girişi (mavi işaret)
   setRiverEdgeBetween(bos.col, bos.row, bos.col + 1, bos.row);
   setRiverEdgeBetween(dar.col, dar.row, dar.col + (dar.row % 2), dar.row + 1);
 
@@ -138,6 +149,23 @@ export function createGrandEuropeScenario(
       if (!tA.navalStraitLinks.includes(keyB)) tA.navalStraitLinks.push(keyB);
       if (!tB.navalStraitLinks.includes(keyA)) tB.navalStraitLinks.push(keyA);
     }
+  }
+
+  // Boş/sahipsiz kara karesi kalmasın: herhangi bir kara karesi poligon dışında kaldıysa en yakın kara komşusunun ülkesine bağla
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    for (const tile of Object.values(tiles)) {
+      if (tile.terrain === 'water' || tile.ownerNationId) continue;
+      for (const n of hexNeighbors(tile.coord)) {
+        const nt = tiles[hexKey(n)];
+        if (nt && nt.terrain !== 'water' && nt.ownerNationId) {
+          tile.ownerNationId = nt.ownerNationId;
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) break;
   }
 
   // Gerçek Avrupa nehirlerini altıgen kenarlarına (riverEdges) oturt

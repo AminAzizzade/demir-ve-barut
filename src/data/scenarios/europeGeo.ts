@@ -214,12 +214,12 @@ const EMPIRE_POLYGONS: Array<{ id: EuropeNationId; poly: readonly LonLat[] }> = 
     id: 'britain',
     poly: [[-10.5, 49.9], [2.2, 50.6], [2.2, 59.5], [-10.5, 59.5]],
   },
-  // Fransa İmparatorluğu (1806: Bretanya, Normandiya, Belçika/Valonya, Ren Sol Yakası, Piedmont, Liguria — 1659 Pireneler Antlaşması sınırı)
+  // Fransa İmparatorluğu (1806: Bretanya, Normandiya, Belçika/Valonya, Ren Sol Yakası, İsviçre/Helvetia, Piedmont, Liguria)
   {
     id: 'france',
     poly: [
       [-5.4, 48.9], [-5.2, 47.2], [-1.85, 43.35], [3.35, 42.42], [7.2, 43.5], [9.6, 44.3],
-      [9.1, 44.8], [8.5, 46.1], [6.8, 46.4], [8.2, 49.0], [6.4, 51.4], [2.4, 51.3],
+      [9.1, 44.8], [10.0, 46.0], [10.0, 47.4], [7.5, 47.6], [8.2, 49.0], [6.4, 51.4], [2.4, 51.3],
       [-2.0, 50.1],
     ],
   },
@@ -249,8 +249,8 @@ const EMPIRE_POLYGONS: Array<{ id: EuropeNationId; poly: readonly LonLat[] }> = 
   {
     id: 'austria',
     poly: [
-      [9.8, 47.3], [10.0, 46.0], [13.2, 45.6], [15.2, 44.2], [17.8, 45.1],
-      [21.8, 44.8], [26.0, 45.5], [26.2, 49.0], [24.2, 50.6], [19.5, 50.4],
+      [9.8, 47.4], [10.0, 46.0], [13.2, 45.6], [15.2, 44.2], [17.8, 45.1],
+      [21.8, 44.8], [26.0, 45.5], [26.2, 49.0], [24.2, 50.8], [19.5, 51.3],
       [17.8, 50.0], [15.0, 50.8], [13.0, 50.2], [13.4, 48.2],
     ],
   },
@@ -259,13 +259,21 @@ const EMPIRE_POLYGONS: Array<{ id: EuropeNationId; poly: readonly LonLat[] }> = 
     id: 'serbia',
     poly: [[19.2, 44.9], [22.2, 44.8], [22.3, 42.5], [19.4, 42.7]],
   },
-  // Osmanlı İmparatorluğu (Bosna, Sırbistan, Bulgaristan, Eflak, Boğdan, Yunanistan, Girit, Kıbrıs, Anadolu, Suriye + Cezayir/Tunus!)
+  // İtalya Krallığı, Papalık & Napoli + Sicilya + Sardinya (Otranto Boğazı batısı — Osmanlı'dan önce!)
+  {
+    id: 'italy',
+    poly: [
+      [8.0, 36.4], [18.8, 36.4], [18.8, 41.2], [16.5, 43.8], [13.5, 45.8], [9.5, 46.2],
+      [8.6, 44.6], [9.7, 43.8], [8.0, 41.2],
+    ],
+  },
+  // Osmanlı İmparatorluğu (Bosna, Bulgaristan, Eflak, Boğdan, Yunanistan, Girit, Kıbrıs, Anadolu, Suriye/Levant)
   {
     id: 'ottoman',
     poly: [
-      [15.4, 44.2], [17.8, 45.1], [21.8, 44.8], [26.0, 45.5], [27.0, 48.4],
-      [29.8, 46.2], [29.2, 41.4], [41.8, 41.6], [44.5, 41.5], [44.5, 33.5],
-      [22.0, 34.5], [18.5, 39.0],
+      [15.4, 44.2], [17.8, 45.1], [21.8, 44.8], [26.0, 45.5], [26.2, 49.0],
+      [29.8, 46.2], [29.2, 42.2], [41.8, 42.2], [44.5, 41.5], [44.5, 32.0],
+      [22.0, 32.0], [19.2, 39.0], [19.1, 41.0],
     ],
   },
 
@@ -274,22 +282,14 @@ const EMPIRE_POLYGONS: Array<{ id: EuropeNationId; poly: readonly LonLat[] }> = 
     id: 'russia',
     poly: [
       [22.6, 55.6], [23.2, 53.0], [19.5, 51.2], [24.2, 50.6], [26.2, 49.0],
-      [27.0, 48.4], [29.8, 46.2], [41.8, 41.6], [44.5, 41.5], [44.5, 62.0],
+      [27.0, 48.4], [29.8, 46.2], [32.0, 44.0], [41.8, 42.2], [44.5, 41.5], [44.5, 62.0],
       [26.5, 62.0], [23.8, 59.5], [20.5, 56.5],
     ],
   },
   // İspanya & Portekiz (İber Yarımadası + Balear Adaları — 1659 Pireneler Antlaşması sınırı)
   {
     id: 'spain',
-    poly: [[-10.2, 36.0], [3.6, 36.0], [3.6, 42.42], [-1.85, 43.35], [-10.2, 43.8]],
-  },
-  // İtalya Krallığı, Papalık & Napoli + Sicilya + Sardinya
-  {
-    id: 'italy',
-    poly: [
-      [8.0, 36.4], [19.0, 36.4], [19.0, 43.8], [13.5, 45.8], [9.5, 46.2],
-      [8.6, 44.6], [9.7, 43.8], [8.0, 41.2],
-    ],
+    poly: [[-12.2, 35.5], [3.6, 35.5], [3.6, 42.42], [-1.85, 43.35], [-12.2, 44.3]],
   },
   // İsveç, Norveç & Danimarka (İskandinavya + Jutland + Gotland)
   {

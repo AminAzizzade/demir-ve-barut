@@ -390,14 +390,44 @@ export function evaluatePeaceDesire(state: GameState, nationId: string, enemyId:
   const integrity = getArmyIntegrity(state, nationId);
 
   let desire = 0;
-  // V14: Savaş yorgunluğu kaldırıldı — barış yalnızca gerçek cephe kaybı, ordu erimesi, mali çöküş veya kesin zaferle istenir
-  if (enemyWarScore > 0 || myWarScore >= 25) desire += Math.max(0, (rel.warTurns - 3) * 5);
-  if (enemyWarScore >= 25) desire += enemyWarScore * 0.95;
-  if (myWarScore >= 50 && rel.warTurns >= 5) desire += 30; // Kazandığını cebe indirmek ister
-  if (integrity < 0.55) desire += 35;
-  else if (integrity < 0.7) desire += 15;
-  if ((nation.bankruptcyTurns ?? 0) >= 2 || (nation.hunger ?? 0) >= 40) desire += 25;
-  if (countActiveWars(state, nationId) >= 2) desire += 22;
+  // Gerçek stratejik barış etkenleri: sırf 5-10 tur savaşmak tek başına barış sebebi OLAMAZ!
+  const occupiedEnemyCities = Object.values(state.cities).filter(
+    (c) => c.nationId === nationId && (c.legalOwnerId ?? c.coreNationId) === enemyId
+  ).length;
+  const lostMyCities = Object.values(state.cities).filter(
+    (c) => c.nationId === enemyId && (c.legalOwnerId ?? c.coreNationId) === nationId
+  ).length;
+
+  // 1) Kaybeden taraf baskısı (gerçek şehir kaybı, yüksek düşman skoru, ordu erimesi, mali çöküş)
+  if (lostMyCities > 0) desire += Math.min(48, lostMyCities * 22);
+  if (enemyWarScore >= 20) desire += enemyWarScore * 1.15;
+  if (integrity < 0.55) desire += 38;
+  else if (integrity < 0.7) desire += 16;
+  if ((nation.bankruptcyTurns ?? 0) >= 2 || (nation.hunger ?? 0) >= 40) desire += 28;
+  if (countActiveWars(state, nationId) >= 2) desire += 25;
+
+  // 2) Kazanan taraf hedefi: fiilen şehir fethedildiyse ve ilhak kredisi yetiyorsa fethi kalıcılaştırmak ister!
+  if (occupiedEnemyCities > 0 && myWarScore >= 28) {
+    desire += 48 + Math.min(24, occupiedEnemyCities * 14);
+  } else if (myWarScore >= 55 && rel.warTurns >= 6) {
+    desire += 32;
+  }
+
+  // 3) Kazanan tarafın ordusu sağlamsa ve henüz tek bir şehir bile almadıysa sırf ganimet için barışmaz — şehir almaya zorlar!
+  if (
+    occupiedEnemyCities === 0 &&
+    lostMyCities === 0 &&
+    myWarScore >= 10 &&
+    hasIntactArmy(state, nationId) &&
+    countActiveWars(state, nationId) <= 1
+  ) {
+    desire -= 34;
+  }
+
+  // Uzun süren gerçek yıpranmada (yalnızca 16+ tur ve belirgin kayıp/çıkmaz varsa) çok hafif kademeli yorgunluk
+  if (rel.warTurns >= 16 && (enemyWarScore > 0 || (Math.abs(myWarScore) <= 15 && occupiedEnemyCities === 0))) {
+    desire += Math.min(24, (rel.warTurns - 15) * 3);
+  }
 
   // V14: Zayıf devletler büyük güçlere karşı barışa daha istekli olur (Osmanlı-Sırbistan bağımsızlık savaşı hariç!)
   const isSerbiaIndependence = nationId === 'serbia' && enemyId === 'ottoman';
@@ -410,11 +440,24 @@ export function evaluatePeaceDesire(state: GameState, nationId: string, enemyId:
     desire += 28;
   }
 
-  // V14: Ordusu hâlâ sağlam olan veya düşman şehrinin kapısına dayanmış taraf erken barışa yanaşmaz
-  if (!weakSide && hasIntactArmy(state, nationId) && enemyWarScore < 35 && myWarScore < 50 && countActiveWars(state, nationId) <= 1) {
+  // V14: Ordusu hâlâ sağlam olan veya düşman şehrinin kapısına dayanmış taraf erken barışa yanaşmaz (şehir zaten fethedildiyse hariç!)
+  if (
+    !weakSide &&
+    occupiedEnemyCities === 0 &&
+    hasIntactArmy(state, nationId) &&
+    enemyWarScore < 35 &&
+    myWarScore < 50 &&
+    countActiveWars(state, nationId) <= 1
+  ) {
     desire -= 25;
   }
-  if (!weakSide && hasActiveSiegeMomentum(state, nationId, enemyId) && enemyWarScore < 30 && myWarScore < 50) {
+  if (
+    !weakSide &&
+    occupiedEnemyCities === 0 &&
+    hasActiveSiegeMomentum(state, nationId, enemyId) &&
+    enemyWarScore < 30 &&
+    myWarScore < 50
+  ) {
     desire -= 30;
   }
 
@@ -667,17 +710,32 @@ export function runDiplomacyAI(
     const otherDesire = evaluatePeaceDesire(state, otherId, nationId);
     const myWarScore = rel.nationA===nationId?rel.warScore:-rel.warScore;
 
-    // V14: Ordular sağlamken veya kuşatma sürerken erken barış frenlenir (belirgin >=50 zafer hariç)
+    // Gerçekçi barış tetikleyicisi: sırf 5-10 tur geçti diye barış yapılmaz; şehir fethi, ordu çöküşü, çift cephe veya gerçek uzun çıkmaz gerekir!
     const activeMomentum =
       hasActiveSiegeMomentum(state, nationId, otherId) || hasActiveSiegeMomentum(state, otherId, nationId);
     const bothIntact = hasIntactArmy(state, nationId) && hasIntactArmy(state, otherId);
-    const minMutualTurns = Math.abs(myWarScore) < 50 && (bothIntact || activeMomentum) ? 12 : 8;
-    const stalemateTurns = activeMomentum ? 28 : 20;
+    const anyOccupiedBetween = Object.values(state.cities).some(
+      (c) =>
+        (c.nationId === nationId && (c.legalOwnerId ?? c.coreNationId) === otherId) ||
+        (c.nationId === otherId && (c.legalOwnerId ?? c.coreNationId) === nationId)
+    );
+    const trueStalemate =
+      rel.warTurns >= 28 && !activeMomentum && !anyOccupiedBetween && Math.abs(myWarScore) <= 15;
+    const minMutualTurns = anyOccupiedBetween ? 6 : bothIntact || activeMomentum ? 14 : 9;
+    // Kazanan taraf henüz şehir almadıysa ve ordusu sağlamsa sadece +120 altın için savaşı kesmez (ezici >=55 zafer hariç)!
+    const prematureGoldPeace =
+      !anyOccupiedBetween &&
+      !trueStalemate &&
+      Math.abs(myWarScore) < 55 &&
+      urgentPeaceFront(state, nationId) !== otherId &&
+      urgentPeaceFront(state, otherId) !== nationId &&
+      bothIntact;
     if (
-      (rel.warTurns >= 7 && urgentPeaceFront(state,nationId)===otherId && otherDesire>=40) ||
-      (rel.warTurns >= minMutualTurns && myDesire >= 60 && otherDesire >= 50) ||
-      (rel.warTurns >= 5 && Math.abs(myWarScore) >= 75) ||
-      rel.warTurns >= stalemateTurns
+      !prematureGoldPeace &&
+      ((rel.warTurns >= 7 && urgentPeaceFront(state, nationId) === otherId && otherDesire >= 40) ||
+        (rel.warTurns >= minMutualTurns && myDesire >= 60 && otherDesire >= 50) ||
+        (rel.warTurns >= 5 && Math.abs(myWarScore) >= 55) ||
+        trueStalemate)
     ) {
       if(myWarScore===0){
         const tie=signPeaceTreaty(state,nationId,otherId,[],true);

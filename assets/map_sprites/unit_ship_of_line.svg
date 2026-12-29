@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+    <defs>
+      <linearGradient id="hull2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#6e4220"/><stop offset="100%" stop-color="#2c1709"/></linearGradient>
+      <linearGradient id="sail2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#d4c6aa"/></linearGradient>
+    </defs>
+    <ellipse cx="64" cy="104" rx="52" ry="12" fill="rgba(8,24,38,0.46)"/>
+    <!-- Tall 3 masts -->
+    <line x1="38" y1="18" x2="38" y2="88" stroke="#3e2410" stroke-width="3.4"/>
+    <line x1="64" y1="8" x2="64" y2="90" stroke="#3e2410" stroke-width="4.2"/>
+    <line x1="90" y1="20" x2="90" y2="88" stroke="#3e2410" stroke-width="3.4"/>
+    <line x1="98" y1="78" x2="122" y2="62" stroke="#3e2410" stroke-width="3"/>
+    <!-- Double-tier towering sails -->
+    <path d="M25,24 Q38,19 50,24 Q53,36 49,44 Q38,40 25,44 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.3"/>
+    <path d="M22,46 Q38,40 52,46 Q56,60 51,74 Q38,69 22,74 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.4"/>
+    <path d="M49,14 Q64,9 79,14 Q83,28 78,40 Q64,36 49,40 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.4"/>
+    <path d="M46,42 Q64,36 82,42 Q87,58 81,74 Q64,69 46,74 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.5"/>
+    <path d="M77,26 Q90,21 102,26 Q105,38 101,46 Q90,42 77,46 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.3"/>
+    <path d="M75,48 Q90,42 104,48 Q108,60 103,74 Q90,69 75,74 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.4"/>
+    <path d="M96,42 L119,62 L98,70 Z" fill="url(#sail2)" stroke="#635645" stroke-width="1.3"/>
+    <!-- Massive 3-deck timber hull + gilded stern -->
+    <path d="M14,72 L28,74 L106,76 L116,85 L100,102 L26,102 L14,88 Z" fill="url(#hull2)" stroke="#1f1006" stroke-width="2"/>
+    <rect x="15" y="74" width="10" height="16" fill="#eab308" stroke="#713f12" stroke-width="1.2"/>
+    <path d="M24,81 L108,82 L106,87 L24,86 Z" fill="#e0ab43"/>
+    <path d="M25,90 L104,91 L102,96 L26,95 Z" fill="#e0ab43"/>
+    <rect x="30" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="30" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="41" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="41" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="52" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="52" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="63" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="63" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="74" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="74" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="85" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="85" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="96" y="82.5" width="4.5" height="3.2" fill="#1a0e06"/><rect x="96" y="91.5" width="4.5" height="3.2" fill="#1a0e06"/>
+  </svg>

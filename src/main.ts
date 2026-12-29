@@ -15,6 +15,7 @@ import {
   SmokePuff,
   UnitMotionOverride,
 } from './renderer/mapRenderer.js';
+import { setMapSpritesLoadedCallback } from './renderer/mapSprites.js';
 import { CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
 import { MainMenuScreen, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
 import { CombatPreview, Difficulty, GameState, HexCoord } from './core/types.js';
@@ -1719,4 +1720,5 @@ canvas.addEventListener(
 );
 
 window.addEventListener('resize', resizeCanvas);
+setMapSpritesLoadedCallback(() => draw());
 resizeCanvas();
