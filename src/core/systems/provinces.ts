@@ -3,7 +3,7 @@ import type { GameState } from '../types.js';
 import { HEX_DIRECTIONS, hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
 import { gridToLonLat } from '../../data/scenarios/europeGeo.js';
 
-/** 1806 Avrupa haritasında tarihsel eyalet sınırları (İberya & Fransa bölgeleri) */
+/** 1806 Avrupa haritasında Hibrit Tarihsel Eyalet Sınırları (tüm ana bölgeler kilitli, ortak ovalar nehir/dağ Dijkstra ile) */
 function historicalProvinceForTile(
   state: GameState,
   col: number,
@@ -14,6 +14,14 @@ function historicalProvinceForTile(
   if (state.cols !== 80 || state.rows !== 52 || !coreNationId) return null;
   const [lon, lat] = gridToLonLat(col, row, state.cols, state.rows);
   const pick = (id: string) => (provinces.has(id) && state.cities[id]?.coreNationId === coreNationId ? id : null);
+
+  if (coreNationId === 'britain') {
+    // İrlanda (ada bütünü)
+    if (lon < -5.4 && lat < 55.45) return pick('dublin');
+    // İskoçya (Hadrian / Solway-Tweed kuzeyi)
+    if (lat >= 55.05 && lon >= -5.4) return pick('edinburgh');
+    return null; // İngiltere şehirleri (Londra, Portsmouth, Bristol, Manchester, York) coğrafi Dijkstra ile bölünür
+  }
 
   if (coreNationId === 'spain') {
     // Portekiz (Minho güneyi, tarihi Portekiz sınırı)
@@ -49,6 +57,99 @@ function historicalProvinceForTile(
     if (lon >= 3.25 && lat >= 44.55 && lat < 47.35) return pick('lyon');
     // Île-de-France / Şampanya / Loire
     return pick('paris');
+  }
+
+  if (coreNationId === 'ottoman') {
+    // Boğdan (Moldova)
+    if (lat >= 45.45 && lon >= 26.0) return pick('iasi');
+    // Eflak (Tuna kuzeyi - Karpatlar güneyi)
+    if (lat >= 43.85 && lat < 45.45 && lon >= 23.2 && lon < 28.9) return pick('bucharest');
+    // Bosna & Hersek
+    if (lon < 20.1 && lat >= 42.1) return pick('sarajevo');
+    // Mora, Attika & Girit
+    if (lat < 39.35 && lon < 26.1) return pick('athens');
+    // Makedonya, Epir & Teselya
+    if (lat >= 39.35 && lat < 41.75 && lon < 25.5) return pick('selanik');
+    // İç & Doğu Anadolu + Kıbrıs
+    if (lon >= 30.15) return pick('ankara');
+    // Batı Anadolu / Ege
+    if (lon >= 26.1 && lon < 30.15 && lat < 39.95) return pick('izmir');
+    // Trakya & Boğazlar
+    if (lon >= 25.5 && lon < 30.15 && lat >= 39.95 && lat < 42.45) return pick('istanbul');
+    // Bulgaristan / Rumeli
+    if (lat >= 41.75 && lat < 43.85 && lon >= 20.1 && lon < 28.9) return pick('sofia');
+    return null;
+  }
+
+  if (coreNationId === 'austria') {
+    // Tirol & Vorarlberg
+    if (lon < 13.45 && lat < 47.95) return pick('innsbruck');
+    // Hırvatistan & Slavonya
+    if (lat < 46.55 && lon >= 13.45 && lon < 19.2) return pick('zagreb');
+    // Transilvanya (Erdel)
+    if (lon >= 21.8 && lat < 48.2) return pick('kolozsvar');
+    // Doğu Galiçya
+    if (lon >= 21.6 && lat >= 48.2) return pick('lemberg');
+    // Batı Galiçya / Küçük Polonya
+    if (lon >= 18.6 && lon < 21.6 && lat >= 49.15) return pick('krakow');
+    // Bohemya
+    if (lon < 15.65 && lat >= 48.75) return pick('prague');
+    // Moravya
+    if (lon >= 15.65 && lon < 18.6 && lat >= 48.75) return pick('brno');
+    return null; // Viyana & Budapeşte (Avusturya + Macaristan ovası) coğrafi Dijkstra ile bölünür
+  }
+
+  if (coreNationId === 'prussia') {
+    // Doğu Prusya
+    if (lon >= 19.65 && lat >= 53.3) return pick('konigsberg');
+    // Batı Prusya / Danzig
+    if (lon >= 17.5 && lon < 19.65 && lat >= 53.2) return pick('danzig');
+    // Silezya
+    if (lat < 51.75 && lon >= 14.8) return pick('breslau');
+    // Pomeranya
+    if (lat >= 53.05 && lon < 17.5) return pick('stettin');
+    return null; // Berlin, Magdeburg, Posen nehir/coğrafi Dijkstra ile bölünür
+  }
+
+  if (coreNationId === 'italy') {
+    // Napoli Krallığı & Sicilya
+    if (lat < 41.35 && lon >= 12.8) return pick('naples');
+    // Lombardiya & Sardinya
+    if ((lat >= 44.6 && lon < 11.15) || (lon < 10.2 && lat < 41.5)) return pick('milano');
+    // Venedik
+    if (lat >= 44.85 && lon >= 11.15) return pick('venice');
+    return null; // Floransa & Roma coğrafi Dijkstra ile bölünür
+  }
+
+  if (coreNationId === 'rhine') {
+    // Hollanda Krallığı
+    if (lon < 7.2 && lat >= 51.2) return pick('amsterdam');
+    // Bavyera
+    if (lat < 49.45 && lon >= 9.7) return pick('munich');
+    // Saksonya
+    if (lon >= 11.9 && lat >= 50.1) return pick('dresden');
+    return null; // Hannover & Frankfurt coğrafi Dijkstra ile bölünür
+  }
+
+  if (coreNationId === 'sweden') {
+    // Finlandiya
+    if (lon >= 20.5) return pick('helsinki');
+    // Danimarka (Jutland + adalar)
+    if (lat < 57.8 && lon < 13.0) return pick('copenhagen');
+    // Norveç
+    if (lat >= 57.8 && lon < 12.8) return pick('oslo');
+    // İsveç
+    return pick('stockholm');
+  }
+
+  if (coreNationId === 'russia') {
+    // Kırım
+    if (lon >= 32.3 && lat < 46.2) return pick('sevastopol');
+    // Livonya / Baltık
+    if (lat >= 55.8 && lon < 27.6) return pick('riga');
+    // İngriya / St. Petersburg kuzeyi
+    if (lat >= 57.8 && lon >= 27.6) return pick('stpetersburg');
+    return null; // Moskova, Smolensk, Minsk, Vilnius, Kiev, Odesa, Harkov Dinyeper/Volga Dijkstra ile bölünür
   }
 
   return null;
