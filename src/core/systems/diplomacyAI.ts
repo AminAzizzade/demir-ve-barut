@@ -380,6 +380,152 @@ export function hasActiveSiegeMomentum(state: GameState, nationId: string, enemy
   return false;
 }
 
+export interface FrontlineFeasibility {
+  verdict: 'can_capture' | 'contested' | 'cannot_capture';
+  winChance: number; // 0..1
+  targetCityId: string | null;
+  localRatio: number;
+  hasReachableFront: boolean;
+}
+
+/**
+ * Clausewitz tarzı cephe & kuşatma yapılabilirlik değerlendirmesi:
+ * AI "ordumuz düşmanı yenip hedef şehri alabilir mi, denemeye değer mi, yoksa güç yetmiyor mu?" sorusunu somut hesaplar.
+ */
+export function evaluateFrontlineFeasibility(
+  state: GameState,
+  nationId: string,
+  enemyId: string
+): FrontlineFeasibility {
+  const nation = state.nations[nationId];
+  const enemyCities = Object.values(state.cities).filter((c) => c.nationId === enemyId);
+  if (!nation || enemyCities.length === 0) {
+    return { verdict: 'cannot_capture', winChance: 0, targetCityId: null, localRatio: 0, hasReachableFront: false };
+  }
+
+  // Ekonomik / lojistik çöküşte taarruz sürdürülemez
+  if ((nation.bankruptcyTurns ?? 0) >= 2 || (nation.hunger ?? 0) >= 40) {
+    return { verdict: 'cannot_capture', winChance: 0.1, targetCityId: null, localRatio: 0.4, hasReachableFront: true };
+  }
+
+  const allUnits = Object.values(state.units);
+  const myCombatLand = allUnits.filter((u) => {
+    if (u.nationId !== nationId || u.isHomelandMilitia || u.routedTurns > 0) return false;
+    const def = UNIT_TYPES[u.typeId];
+    return Boolean(def && def.unitClass !== 'naval' && def.unitClass !== 'depot' && def.attack > 0);
+  });
+  const myShips = allUnits.filter((u) => u.nationId === nationId && UNIT_TYPES[u.typeId]?.unitClass === 'naval');
+  const enemyShips = allUnits.filter((u) => u.nationId === enemyId && UNIT_TYPES[u.typeId]?.unitClass === 'naval');
+  const enemyCombatLand = allUnits.filter((u) => {
+    if (u.nationId !== enemyId || u.routedTurns > 0) return false;
+    const def = UNIT_TYPES[u.typeId];
+    return Boolean(def && def.unitClass !== 'naval' && def.unitClass !== 'depot');
+  });
+
+  if (myCombatLand.length < 2) {
+    return { verdict: 'cannot_capture', winChance: 0.08, targetCityId: null, localRatio: 0.25, hasReachableFront: false };
+  }
+
+  const unitCombatScore = (u: GameState['units'][string]): number => {
+    const def = UNIT_TYPES[u.typeId];
+    if (!def) return 0;
+    const hpRatio = Math.max(0.15, u.hp / Math.max(1, u.maxHp));
+    const moraleRatio = Math.max(0.45, Math.min(1.15, u.morale / 90));
+    const artBonus = def.unitClass === 'artillery' ? 1.25 : 1.0;
+    return (def.attack + def.defense) * hpRatio * moraleRatio * artBonus;
+  };
+
+  const totalMyPow = myCombatLand.reduce((s, u) => s + unitCombatScore(u), 0);
+  const totalEnPow = Math.max(20, enemyCombatLand.reduce((s, u) => s + unitCombatScore(u), 0));
+  const myNavalPow = myShips.reduce((s, u) => s + unitCombatScore(u), 0);
+  const enemyNavalPow = enemyShips.reduce((s, u) => s + unitCombatScore(u), 0);
+  const landBorder = sharesLandBorder(state, nationId, enemyId);
+  const myCities = Object.values(state.cities).filter((c) => c.nationId === nationId);
+  const navalControl = Math.min(1.15, myNavalPow / Math.max(25, enemyNavalPow));
+  // Deniz çıkarması için en az 2 savaş gemisi ve düşman donanmasına karşı makul deniz hakimiyeti gerekir
+  const canCrossSea = myShips.length >= 2 && myNavalPow >= enemyNavalPow * 0.75 && enemyCities.some((c) => c.isPort);
+
+  // En ulaşılabilir ve gerçekçi cephe hedef şehrini bul
+  let bestTarget: (typeof enemyCities)[number] | null = null;
+  let bestScore = -Infinity;
+  let bestLocalRatio = 0;
+  let bestIsSeaFront = false;
+
+  for (const ec of enemyCities) {
+    // Şehre yaklaşabilmiş kendi birliklerimiz (<= 7 hex)
+    const nearAttackers = myCombatLand.filter((u) => hexDistance(u.coord, ec.coord) <= 7);
+    const minDistFromMe = myCities.length
+      ? Math.min(...myCities.map((mc) => hexDistance(mc.coord, ec.coord)))
+      : 99;
+    const minUnitDist = Math.min(...myCombatLand.map((u) => hexDistance(u.coord, ec.coord)));
+    // Kara cephesi: doğrudan kara sınırı varsa veya düşman şehrinin gerçekten karadan dibindeysek (adanın karşısı sayılmaz)
+    const isLandFront =
+      (landBorder && (nearAttackers.length >= 1 || minDistFromMe <= 10 || minUnitDist <= 10)) ||
+      (!ec.isPort && (nearAttackers.length >= 2 || minUnitDist <= 10));
+    const isSeaFront = !isLandFront && canCrossSea && ec.isPort;
+    if (!isLandFront && !isSeaFront) continue;
+
+    // Yerel taarruz gücü: cephedeki gerçek birlikler; yoksa mesafeye göre kademeli sefer gücü
+    let atkForce: number;
+    if (nearAttackers.length > 0 && isLandFront) {
+      atkForce = nearAttackers.reduce((sum, u) => sum + unitCombatScore(u), 0);
+    } else if (isSeaFront) {
+      atkForce = Math.min(totalMyPow * 0.25, myShips.length * 24) * Math.min(1, navalControl);
+    } else {
+      const distFactor = Math.max(0.14, 0.42 - Math.min(minDistFromMe, minUnitDist) * 0.025);
+      atkForce = totalMyPow * distFactor;
+    }
+    const hasArtilleryNear = nearAttackers.some((u) => UNIT_TYPES[u.typeId]?.unitClass === 'artillery');
+
+    // Yerel savunma gücü: 6 kare içindeki düşman birlikleri + şehir sur direnci + düşmanın genel ihtiyat baskısı
+    const nearDefenders = enemyCombatLand.filter((u) => hexDistance(u.coord, ec.coord) <= 6);
+    const defUnitsPower = nearDefenders.reduce((sum, u) => sum + unitCombatScore(u), 0);
+    const maxF = ec.fortMaxHp ?? (20 + 10 * ec.level);
+    const curF = ec.fortHp ?? maxF;
+    const wallPower = curF * 1.15 + ec.level * 22;
+    const reserveThreat = Math.min(totalEnPow * 0.22, 65);
+    const totalDefPower = Math.max(45, defUnitsPower + wallPower + reserveThreat);
+
+    const siegeMult = hasArtilleryNear ? 1.2 : 1.0;
+    const wallDamagedBonus = curF < maxF * 0.55 ? 1.22 : 1.0;
+    const localRatio = (atkForce * siegeMult * wallDamagedBonus) / totalDefPower;
+    const proximityBonus = nearAttackers.length >= 2 && isLandFront ? 0.22 : 0;
+    const score = localRatio + proximityBonus - (ec.isCapital ? 0.12 : 0);
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestTarget = ec;
+      bestLocalRatio = localRatio;
+      bestIsSeaFront = isSeaFront;
+    }
+  }
+
+  if (!bestTarget) {
+    return { verdict: 'cannot_capture', winChance: 0.05, targetCityId: null, localRatio: 0, hasReachableFront: false };
+  }
+
+  // Genel güç oranı ile yerel cephe oranını harmanla (deniz cephesinde kara gücü deniz hakimiyetiyle sınırlanır)
+  const rawStrategicRatio = Math.min(2.2, totalMyPow / totalEnPow);
+  const strategicRatio = bestIsSeaFront ? rawStrategicRatio * Math.min(1, navalControl) : rawStrategicRatio;
+  const integrity = getArmyIntegrity(state, nationId);
+  const integrityPenalty = integrity < 0.55 ? 0.65 : integrity < 0.68 ? 0.85 : 1.0;
+  const blended = (bestLocalRatio * 0.72 + strategicRatio * 0.28) * integrityPenalty;
+  const winChance = Math.max(0.05, Math.min(0.95, (blended - 0.35) / 1.15));
+
+  let verdict: FrontlineFeasibility['verdict'];
+  if (blended >= 1.12) verdict = 'can_capture';
+  else if (blended >= 0.76) verdict = 'contested';
+  else verdict = 'cannot_capture';
+
+  return {
+    verdict,
+    winChance: Number(winChance.toFixed(2)),
+    targetCityId: bestTarget.id,
+    localRatio: Number(bestLocalRatio.toFixed(2)),
+    hasReachableFront: true,
+  };
+}
+
 export function evaluatePeaceDesire(state: GameState, nationId: string, enemyId: string): number {
   const rel = getRelation(state, nationId, enemyId);
   if (!rel || !rel.atWar) return 0;
@@ -413,15 +559,19 @@ export function evaluatePeaceDesire(state: GameState, nationId: string, enemyId:
     desire += 32;
   }
 
-  // 3) Kazanan tarafın ordusu sağlamsa ve henüz tek bir şehir bile almadıysa sırf ganimet için barışmaz — şehir almaya zorlar!
-  if (
-    occupiedEnemyCities === 0 &&
-    lostMyCities === 0 &&
-    myWarScore >= 10 &&
-    hasIntactArmy(state, nationId) &&
-    countActiveWars(state, nationId) <= 1
-  ) {
-    desire -= 34;
+  // 3) Cephe yapılabilirlik değerlendirmesi: "Ordumuz yenip şehir alabilir mi, denemeye değer mi?"
+  const feasibility = evaluateFrontlineFeasibility(state, nationId, enemyId);
+  if (occupiedEnemyCities === 0 && lostMyCities === 0 && countActiveWars(state, nationId) <= 1) {
+    if (feasibility.verdict === 'can_capture' && integrity >= 0.6 && enemyWarScore < 30) {
+      // Şehir düşürme şansı yüksek -> erken ganimet barışına yanaşma, şehri al!
+      desire -= 36;
+    } else if (feasibility.verdict === 'contested' && rel.warTurns < 14 && integrity >= 0.6 && enemyWarScore < 30) {
+      // Dengeli cephe: şansını denemeye değer, hemen pes etme
+      desire -= 16;
+    } else if (feasibility.verdict === 'cannot_capture') {
+      // Bu cephede düşmanı yenip şehir alma şansı yok -> boşuna ordu eritme, barışa yönel
+      desire += feasibility.hasReachableFront ? 22 : 34;
+    }
   }
 
   // Uzun süren gerçek yıpranmada (yalnızca 16+ tur ve belirgin kayıp/çıkmaz varsa) çok hafif kademeli yorgunluk
@@ -722,19 +872,24 @@ export function runDiplomacyAI(
     const trueStalemate =
       rel.warTurns >= 28 && !activeMomentum && !anyOccupiedBetween && Math.abs(myWarScore) <= 15;
     const minMutualTurns = anyOccupiedBetween ? 6 : bothIntact || activeMomentum ? 14 : 9;
-    // Kazanan taraf henüz şehir almadıysa ve ordusu sağlamsa sadece +120 altın için savaşı kesmez (ezici >=55 zafer hariç)!
+    // Kazanan taraf henüz şehir almadıysa ve cephe değerlendirmesi "şehri alabiliriz" diyorsa sadece +120 altın için savaşı kesmez!
+    const myFeas = evaluateFrontlineFeasibility(state, nationId, otherId);
+    const otherFeas = evaluateFrontlineFeasibility(state, otherId, nationId);
+    const winnerFeas = myWarScore >= 0 ? myFeas : otherFeas;
     const prematureGoldPeace =
       !anyOccupiedBetween &&
       !trueStalemate &&
       Math.abs(myWarScore) < 55 &&
       urgentPeaceFront(state, nationId) !== otherId &&
       urgentPeaceFront(state, otherId) !== nationId &&
-      bothIntact;
+      (winnerFeas.verdict === 'can_capture' || (winnerFeas.verdict === 'contested' && rel.warTurns < 14));
+    const hopelessFront = !myFeas.hasReachableFront && !otherFeas.hasReachableFront && rel.warTurns >= 10;
     if (
       !prematureGoldPeace &&
       ((rel.warTurns >= 7 && urgentPeaceFront(state, nationId) === otherId && otherDesire >= 40) ||
         (rel.warTurns >= minMutualTurns && myDesire >= 60 && otherDesire >= 50) ||
         (rel.warTurns >= 5 && Math.abs(myWarScore) >= 55) ||
+        hopelessFront ||
         trueStalemate)
     ) {
       if(myWarScore===0){
@@ -871,9 +1026,14 @@ export function runDiplomacyAI(
         const desire = evaluatePeaceDesire(state, nationId, pId);
         const stalemate = relP.warScore === 0 && relP.warTurns >= 20;
         const myScoreP = getWarScoreFor(state, nationId, pId);
-        // V14: Güçlü ve oyuncunun şehrinin kapısına dayanmış AI, şehri düşürmeden erken barış teklifi atmaz!
+        // V14: Henüz şehir düşürmemiş ama oyuncunun şehrini alabilecek durumdaki AI, erken barış teklifi atmaz!
+        const occupiedEnemyCitiesP = Object.values(state.cities).filter(
+          (c) => c.nationId === nationId && (c.legalOwnerId ?? c.coreNationId) === pId
+        ).length;
+        const feasibilityP = evaluateFrontlineFeasibility(state, nationId, pId);
         const pressingSiege =
-          hasActiveSiegeMomentum(state, nationId, pId) &&
+          occupiedEnemyCitiesP === 0 &&
+          (hasActiveSiegeMomentum(state, nationId, pId) || feasibilityP.verdict === 'can_capture') &&
           hasIntactArmy(state, nationId) &&
           myScoreP < 70 &&
           countActiveWars(state, nationId) <= 1;
