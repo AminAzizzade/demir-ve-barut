@@ -74,8 +74,8 @@ it('İki cephede Fransız birlikleri tek orduya bağlı kalır',()=>{
 it('Küçük devlet tek bir hazır birlikle savaşa giremez',()=>{
   const s=createGrandEuropeScenario();
   const own=Object.values(s.units).filter(u=>u.nationId==='rhine');
-  assert.equal(own.length,2);
-  own[1].routedTurns=1;
+  assert.ok(own.length>=2);
+  for(let i=1;i<own.length;i++) own[i].routedTurns=1;
   assert.equal(frontReadiness(s,'rhine','france').ready,false);
 });
 
@@ -336,8 +336,8 @@ import {findLongPath} from '../dist/core/hex/pathfinding.js';
 function belgradeWar(score){
   const s=createGrandEuropeScenario('ottoman'),g=new GameEngine(s);
   const r=getRelation(s,'austria','ottoman');
-  Object.assign(r,{atWar:true,warTurns:16,militaryAccess:false,allied:false,warScore:r.nationA==='austria'?score:-score});
-  s.turn=16;
+  Object.assign(r,{atWar:true,warTurns:24,militaryAccess:false,allied:false,warScore:r.nationA==='austria'?score:-score});
+  s.turn=24;
   s.cities.belgrade.nationId='ottoman';s.cities.belgrade.legalOwnerId='ottoman';s.cities.belgrade.coreNationId='ottoman';s.cities.belgrade.isCapital=false;
   transferCityWithRegion(s,'belgrade','austria',true);
   return {s,g,r};

@@ -983,7 +983,7 @@ describe('Demir ve Barut — Faz 1 Çekirdek Motor Testleri', () => {
     // 6) BRİTANYA KITASAL HEGEMON: Britanya kıtada 11+ şehir alıp 18 şehre ulaşırsa hegemon sayılır!
     const mainlandIds = [
       'paris', 'calais', 'brussels', 'brest', 'bordeaux', 'lyon',
-      'marseille', 'amsterdam', 'toulouse', 'strasbourg', 'turin', 'frankfurt', 'munich', 'hannover', 'dresden',
+      'marseille', 'amsterdam', 'toulouse', 'strasbourg', 'turin', 'frankfurt', 'munich', 'hannover', 'dresden', 'milan', 'berlin', 'madrid', 'barcelona',
     ];
     for (const cid of mainlandIds) {
       if (engine.state.cities[cid]) engine.state.cities[cid].nationId = 'britain';

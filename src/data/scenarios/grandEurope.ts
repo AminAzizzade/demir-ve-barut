@@ -351,16 +351,20 @@ export function createGrandEuropeScenario(
   }
 
   const unitSeeds: GeoUnitSeed[] = [
-    // Büyük Britanya
+    // Büyük Britanya (5 kara + 6 gemi — Kraliyet Donanması + sefer kolordusu)
     { id: 'uk_inf_1', typeId: 'line_infantry', nationId: 'britain', lon: -1.0, lat: 52.2, generalId: 'wellington' },
     { id: 'uk_inf_2', typeId: 'line_infantry', nationId: 'britain', lon: -2.0, lat: 54.4 },
     { id: 'uk_cav_1', typeId: 'hussar', nationId: 'britain', lon: -0.5, lat: 52.8 },
+    { id: 'uk_skir_1', typeId: 'skirmisher', nationId: 'britain', cityId: 'london', lon: -0.1, lat: 51.5 },
+    { id: 'uk_art_1', typeId: 'field_artillery', nationId: 'britain', lon: -2.4, lat: 51.4 },
     { id: 'uk_ship_1', typeId: 'ship_of_the_line', nationId: 'britain', lon: -1.5, lat: 49.8, generalId: 'nelson' },
     { id: 'uk_ship_2', typeId: 'frigate', nationId: 'britain', lon: 3.0, lat: 54.5 },
     { id: 'uk_ship_3', typeId: 'frigate', nationId: 'britain', lon: -4.8, lat: 49.6 },
     { id: 'uk_ship_4', typeId: 'ship_of_the_line', nationId: 'britain', lon: -6.5, lat: 48.0 },
+    { id: 'uk_ship_5', typeId: 'frigate', nationId: 'britain', lon: -5.6, lat: 35.9 },
+    { id: 'uk_ship_6', typeId: 'frigate', nationId: 'britain', lon: -5.5, lat: 54.2 },
 
-    // Fransa
+    // Fransa (12 kara + 2 gemi — 1806 Grande Armée: Ren, İtalya, Pireneler, Manş)
     { id: 'fr_inf_1', typeId: 'line_infantry', nationId: 'france', lon: 5.5, lat: 48.8, generalId: 'davout' },
     { id: 'fr_inf_2', typeId: 'line_infantry', nationId: 'france', lon: 5.2, lat: 46.2 },
     { id: 'fr_cav_1', typeId: 'cuirassier', nationId: 'france', lon: 6.2, lat: 47.6, generalId: 'murat' },
@@ -368,26 +372,47 @@ export function createGrandEuropeScenario(
     { id: 'fr_inf_3', typeId: 'line_infantry', nationId: 'france', cityId: 'brest', lon: -4.2, lat: 48.3 },
     { id: 'fr_cav_2', typeId: 'heavy_cavalry', nationId: 'france', cityId: 'paris', lon: 2.35, lat: 48.86 },
     { id: 'fr_art_2', typeId: 'field_artillery', nationId: 'france', cityId: 'strasbourg', lon: 7.5, lat: 48.6 },
+    { id: 'fr_inf_4', typeId: 'line_infantry', nationId: 'france', cityId: 'lyon', lon: 4.8, lat: 45.75 },
+    { id: 'fr_inf_5', typeId: 'line_infantry', nationId: 'france', cityId: 'bordeaux', lon: -0.6, lat: 44.8 },
+    { id: 'fr_skir_1', typeId: 'skirmisher', nationId: 'france', cityId: 'toulouse', lon: 1.4, lat: 43.6 },
+    { id: 'fr_inf_6', typeId: 'line_infantry', nationId: 'france', cityId: 'brussels', lon: 4.35, lat: 50.85 },
+    { id: 'fr_inf_7', typeId: 'line_infantry', nationId: 'france', cityId: 'turin', lon: 7.68, lat: 45.07 },
     { id: 'fr_ship_1', typeId: 'frigate', nationId: 'france', lon: 5.5, lat: 41.8 },
+    { id: 'fr_ship_2', typeId: 'frigate', nationId: 'france', lon: -5.4, lat: 47.4 },
 
-    // Prusya
+    // Prusya (7 kara + 1 gemi — Berlin, Saksonya/Ren, Silezya, Doğu Prusya)
     { id: 'pr_inf_1', typeId: 'line_infantry', nationId: 'prussia', lon: 12.6, lat: 52.2, generalId: 'scharnhorst' },
     { id: 'pr_inf_2', typeId: 'line_infantry', nationId: 'prussia', lon: 15.8, lat: 51.6 },
     { id: 'pr_cav_1', typeId: 'hussar', nationId: 'prussia', lon: 18.0, lat: 53.0, generalId: 'blucher' },
     { id: 'pr_art_1', typeId: 'field_artillery', nationId: 'prussia', lon: 14.2, lat: 52.0 },
+    { id: 'pr_inf_3', typeId: 'line_infantry', nationId: 'prussia', cityId: 'berlin', lon: 13.4, lat: 52.5 },
+    { id: 'pr_skir_1', typeId: 'skirmisher', nationId: 'prussia', cityId: 'magdeburg', lon: 11.6, lat: 52.1 },
+    { id: 'pr_inf_4', typeId: 'line_infantry', nationId: 'prussia', cityId: 'konigsberg', lon: 20.5, lat: 54.7 },
+    { id: 'pr_ship_1', typeId: 'frigate', nationId: 'prussia', lon: 18.8, lat: 55.3 },
 
-    // Avusturya
+    // Avusturya (8 kara + 1 gemi — Viyana, Bohemya, Macaristan, İtalya & Tuna sınırı)
     { id: 'au_inf_1', typeId: 'line_infantry', nationId: 'austria', lon: 14.8, lat: 48.4, generalId: 'archduke_charles' },
     { id: 'au_skirm_1', typeId: 'skirmisher', nationId: 'austria', lon: 13.0, lat: 47.0 },
     { id: 'au_cav_1', typeId: 'hussar', nationId: 'austria', lon: 18.2, lat: 47.0, generalId: 'radetzky' },
     { id: 'au_art_1', typeId: 'field_artillery', nationId: 'austria', lon: 17.5, lat: 48.6 },
+    { id: 'au_inf_2', typeId: 'line_infantry', nationId: 'austria', cityId: 'prague', lon: 14.4, lat: 50.08 },
+    { id: 'au_inf_3', typeId: 'line_infantry', nationId: 'austria', cityId: 'budapest', lon: 19.04, lat: 47.5 },
+    { id: 'au_inf_4', typeId: 'line_infantry', nationId: 'austria', lon: 14.2, lat: 46.2 },
+    { id: 'au_cav_2', typeId: 'hussar', nationId: 'austria', lon: 20.2, lat: 46.2 },
+    { id: 'au_ship_1', typeId: 'frigate', nationId: 'austria', lon: 14.4, lat: 44.3 },
 
-    // Osmanlı İmparatorluğu
+    // Osmanlı İmparatorluğu (8 kara + 2 gemi — Rumeli/Sırbistan, Tuna, Selanik, Anadolu)
     { id: 'ot_inf_1', typeId: 'line_infantry', nationId: 'ottoman', lon: 22.0, lat: 43.8, generalId: 'alemdar' },
     { id: 'ot_inf_2', typeId: 'line_infantry', nationId: 'ottoman', lon: 26.8, lat: 45.2 },
     { id: 'ot_cav_1', typeId: 'hussar', nationId: 'ottoman', lon: 25.0, lat: 43.4, generalId: 'tepedelenli' },
     { id: 'ot_art_1', typeId: 'field_artillery', nationId: 'ottoman', lon: 30.8, lat: 40.4 },
+    { id: 'ot_inf_3', typeId: 'line_infantry', nationId: 'ottoman', cityId: 'istanbul', lon: 28.97, lat: 41.01 },
+    { id: 'ot_inf_4', typeId: 'line_infantry', nationId: 'ottoman', cityId: 'selanik', lon: 22.94, lat: 40.64 },
+    { id: 'ot_skir_1', typeId: 'skirmisher', nationId: 'ottoman', cityId: 'sarajevo', lon: 18.41, lat: 43.85 },
+    { id: 'ot_inf_5', typeId: 'line_infantry', nationId: 'ottoman', cityId: 'ankara', lon: 32.85, lat: 39.93 },
     { id: 'ot_ship_1', typeId: 'frigate', nationId: 'ottoman', lon: 25.0, lat: 38.8, generalId: 'cezzar' },
+    { id: 'ot_ship_2', typeId: 'frigate', nationId: 'ottoman', lon: 31.2, lat: 42.4 },
+
     // Sırbistan (1806 Birinci Sırp İsyanı kuvvetleri — 5 birlik)
     { id: 'sr_inf_1', typeId: 'line_infantry', nationId: 'serbia', lon: 20.5, lat: 44.5, generalId: 'karadjordje' },
     { id: 'sr_skir_1', typeId: 'skirmisher', nationId: 'serbia', lon: 21.2, lat: 43.8 },
@@ -395,32 +420,71 @@ export function createGrandEuropeScenario(
     { id: 'sr_cav_1', typeId: 'hussar', nationId: 'serbia', lon: 20.4, lat: 43.2 },
     { id: 'sr_inf_3', typeId: 'line_infantry', nationId: 'serbia', lon: 21.5, lat: 44.2 },
 
-    // Rusya
+    // Rusya (10 kara + 2 gemi — Polonya, Ukrayna/Balkan, Merkez, Baltık)
     { id: 'ru_inf_1', typeId: 'line_infantry', nationId: 'russia', lon: 27.5, lat: 50.5, generalId: 'kutuzov' },
     { id: 'ru_inf_2', typeId: 'line_infantry', nationId: 'russia', lon: 29.0, lat: 47.8 },
     { id: 'ru_cav_1', typeId: 'hussar', nationId: 'russia', lon: 29.5, lat: 46.5, generalId: 'bagration' },
     { id: 'ru_art_1', typeId: 'field_artillery', nationId: 'russia', lon: 33.5, lat: 52.5 },
     { id: 'ru_inf_3', typeId: 'line_infantry', nationId: 'russia', lon: 30.6, lat: 49.2 },
     { id: 'ru_inf_4', typeId: 'line_infantry', nationId: 'russia', lon: 25.5, lat: 54.3 },
+    { id: 'ru_inf_5', typeId: 'line_infantry', nationId: 'russia', cityId: 'moscow', lon: 37.6, lat: 55.75 },
+    { id: 'ru_skir_1', typeId: 'skirmisher', nationId: 'russia', cityId: 'kiev', lon: 30.52, lat: 50.45 },
+    { id: 'ru_cav_2', typeId: 'hussar', nationId: 'russia', lon: 27.5, lat: 53.2 },
+    { id: 'ru_art_2', typeId: 'field_artillery', nationId: 'russia', lon: 24.5, lat: 52.0 },
     { id: 'ru_ship_1', typeId: 'frigate', nationId: 'russia', lon: 32.5, lat: 43.5 },
+    { id: 'ru_ship_2', typeId: 'frigate', nationId: 'russia', lon: 22.8, lat: 58.6 },
 
-    // Bölgesel Güçler Garnizonları
+    // İspanya & Portekiz (5 kara + 2 gemi — Madrid, Pireneler geçitleri, Lizbon, Endülüs)
     { id: 'sp_inf_1', typeId: 'line_infantry', nationId: 'spain', lon: -3.2, lat: 40.9, generalId: 'castanos' },
     { id: 'sp_cav_1', typeId: 'hussar', nationId: 'spain', lon: -1.5, lat: 41.5 },
+    { id: 'sp_inf_2', typeId: 'line_infantry', nationId: 'spain', cityId: 'barcelona', lon: 2.17, lat: 41.39 },
+    { id: 'sp_skir_1', typeId: 'skirmisher', nationId: 'spain', cityId: 'lisbon', lon: -9.14, lat: 38.72 },
+    { id: 'sp_inf_3', typeId: 'line_infantry', nationId: 'spain', cityId: 'seville', lon: -5.98, lat: 37.39 },
+    { id: 'sp_ship_1', typeId: 'frigate', nationId: 'spain', lon: -8.5, lat: 36.2 },
+    { id: 'sp_ship_2', typeId: 'frigate', nationId: 'spain', lon: 1.4, lat: 39.2 },
+
+    // İtalya & Napoli (4 kara + 1 gemi)
     { id: 'it_inf_1', typeId: 'line_infantry', nationId: 'italy', lon: 10.6, lat: 45.0, generalId: 'eugene' },
     { id: 'it_inf_2', typeId: 'line_infantry', nationId: 'italy', lon: 13.8, lat: 41.4 },
+    { id: 'it_inf_3', typeId: 'line_infantry', nationId: 'italy', cityId: 'rome', lon: 12.5, lat: 41.9 },
+    { id: 'it_cav_1', typeId: 'hussar', nationId: 'italy', cityId: 'milan', lon: 9.19, lat: 45.46 },
+    { id: 'it_ship_1', typeId: 'frigate', nationId: 'italy', lon: 11.8, lat: 40.4 },
+
+    // Ren Konfederasyonu (4 kara)
     { id: 'rh_inf_1', typeId: 'line_infantry', nationId: 'rhine', lon: 10.2, lat: 49.4, generalId: 'wrede' },
     { id: 'rh_inf_2', typeId: 'line_infantry', nationId: 'rhine', lon: 7.2, lat: 52.0 },
+    { id: 'rh_inf_3', typeId: 'line_infantry', nationId: 'rhine', cityId: 'munich', lon: 11.58, lat: 48.14 },
+    { id: 'rh_cav_1', typeId: 'hussar', nationId: 'rhine', cityId: 'frankfurt', lon: 8.68, lat: 50.11 },
+
+    // İsveç & Danimarka (4 kara + 2 gemi)
     { id: 'sw_inf_1', typeId: 'line_infantry', nationId: 'sweden', lon: 15.5, lat: 58.2, generalId: 'bernadotte' },
+    { id: 'sw_inf_2', typeId: 'line_infantry', nationId: 'sweden', cityId: 'copenhagen', lon: 12.57, lat: 55.68 },
+    { id: 'sw_skir_1', typeId: 'skirmisher', nationId: 'sweden', cityId: 'oslo', lon: 10.75, lat: 59.91 },
+    { id: 'sw_cav_1', typeId: 'hussar', nationId: 'sweden', cityId: 'stockholm', lon: 18.07, lat: 59.33 },
     { id: 'sw_ship_1', typeId: 'frigate', nationId: 'sweden', lon: 17.5, lat: 56.5 },
+    { id: 'sw_ship_2', typeId: 'frigate', nationId: 'sweden', lon: 10.8, lat: 57.2 },
   ];
 
   const units: Record<string, Unit> = {};
+  const occupiedUnitHexes = new Set<string>();
   const hiredByNation: Record<string, string[]> = {};
   for (const s of unitSeeds) {
     const def = UNIT_TYPES[s.typeId];
     const { col, row } = lonLatToGrid(s.lon, s.lat, cols, rows);
-    const coord = s.cityId ? { ...cities[s.cityId].coord } : offsetToAxial(col, row);
+    let coord = s.cityId && cities[s.cityId] ? { ...cities[s.cityId].coord } : offsetToAxial(col, row);
+    // Aynı kareye çakışma olursa en yakın boş komşu kareye kaydır
+    if (occupiedUnitHexes.has(hexKey(coord))) {
+      for (const n of hexNeighbors(coord)) {
+        const nk = hexKey(n);
+        const nt = tiles[nk];
+        if (!nt || occupiedUnitHexes.has(nk)) continue;
+        if (def.unitClass === 'naval' ? nt.terrain === 'water' : nt.terrain !== 'water') {
+          coord = { ...n };
+          break;
+        }
+      }
+    }
+    occupiedUnitHexes.add(hexKey(coord));
     const tile = tiles[hexKey(coord)];
     if (tile) {
       if (def.unitClass === 'naval') {
