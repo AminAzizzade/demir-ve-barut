@@ -3,7 +3,7 @@ import { getCityProvinceTileKeys } from '../core/systems/provinces.js';
 import { ArtilleryFacility, City, GameState, HexCoord, TerrainType } from '../core/types.js';
 import { NATIONS } from '../data/nations.js';
 import { UNIT_TYPES } from '../data/units.js';
-import { HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/coords.js';
+import { axialToPixel, HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/coords.js';
 import { getUnitAt } from '../core/hex/pathfinding.js';
 import { Camera } from './camera.js';
 import { drawMiniatureArmy } from './unitArt.js';
@@ -183,43 +183,88 @@ function lonLatToWorld(lon: number, lat: number, cols: number, rows: number, hex
   return [wx, wy];
 }
 
+/** Directed edge chainer that preserves exact CW/CCW winding for land islands & inland sea holes */
+function chainDirectedSegments(segments: Array<[Point, Point]>): Point[][] {
+  const unused = segments.map((s) => ({ a: s[0], b: s[1], used: false }));
+  const outgoing = new Map<string, number[]>();
+  unused.forEach((seg, idx) => {
+    const ka = pointKey(seg.a);
+    let list = outgoing.get(ka);
+    if (!list) {
+      list = [];
+      outgoing.set(ka, list);
+    }
+    list.push(idx);
+  });
+
+  const loops: Point[][] = [];
+  for (let i = 0; i < unused.length; i++) {
+    if (unused[i].used) continue;
+    unused[i].used = true;
+    const pts: Point[] = [unused[i].a, unused[i].b];
+    const startKey = pointKey(unused[i].a);
+
+    while (true) {
+      const tail = pts[pts.length - 1];
+      const tk = pointKey(tail);
+      if (tk === startKey) {
+        pts.pop();
+        break;
+      }
+      const cands = outgoing.get(tk);
+      if (!cands) break;
+      let picked = -1;
+      for (const idx of cands) {
+        if (!unused[idx].used) {
+          picked = idx;
+          break;
+        }
+      }
+      if (picked < 0) break;
+      unused[picked].used = true;
+      pts.push(unused[picked].b);
+    }
+
+    if (pts.length >= 3) loops.push(pts);
+  }
+  return loops;
+}
+
 function getAtlasOverlay(state: GameState, hexSize: number): CachedAtlasOverlay | null {
   if (state.cols !== 80 || state.rows !== 52) return null;
-  const key = `${state.cols}x${state.rows}:${hexSize}`;
+  const key = `${state.cols}x${state.rows}:${hexSize}:hexcoast`;
   if (cachedOverlay && cachedOverlay.key === key) return cachedOverlay;
 
-  const coastPath = new Path2D();
-  for (const raw of EUROPE_GEO.coast.split('Z')) {
-    if (!raw.trim()) continue;
-    const pts: Array<[number, number]> = [];
-    const re = /[ML]([-\d.]+),([-\d.]+)/g;
-    let m: RegExpExecArray | null;
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let y0 = Infinity;
-    let y1 = -Infinity;
-    while ((m = re.exec(raw))) {
-      const x = Number(m[1]);
-      const y = Number(m[2]);
-      pts.push([x, y]);
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
+  // Seçenek 1: Kıyı çizgisi doğrudan gerçek kara altıgenlerinin deniz kenarlarından üretilir
+  // ve 2 kademeli Chaikin yumuşatmasıyla akıcı, doğal ama %100 altıgenle uyumlu kıyıya dönüşür!
+  const coastSegs: Array<[Point, Point]> = [];
+  for (let row = 0; row < state.rows; row++) {
+    for (let col = 0; col < state.cols; col++) {
+      const coord = offsetToAxial(col, row);
+      const tile = state.tiles[hexKey(coord)];
+      if (!tile || tile.terrain === 'water') continue;
+
+      const center = axialToPixel(coord, hexSize);
+      const verts = getHexVertices(center.x, center.y, hexSize);
+      for (let dirIdx = 0; dirIdx < 6; dirIdx++) {
+        const d = HEX_DIRECTIONS[dirIdx];
+        const nt = state.tiles[hexKey({ q: coord.q + d.q, r: coord.r + d.r })];
+        if (!nt || nt.terrain === 'water') {
+          const [vA, vB] = DIR_TO_EDGE[dirIdx];
+          coastSegs.push([verts[vA], verts[vB]]);
+        }
+      }
     }
-    if (pts.length < 3) continue;
-    if (y0 >= 630 && x1 <= 600) continue; // Kuzey Afrika hariç
-    // Oyun mantığıyla birebir uyum: küçük adacıklar deniz sayıldığı için ana kara + büyük adalar çizilir
-    const pw = x1 - x0;
-    const ph = y1 - y0;
-    if (!(Math.max(pw, ph) >= 39 || (pw >= 23 && ph >= 33))) continue;
-    for (let i = 0; i < pts.length; i++) {
-      let [lon, lat] = atlasXYToLonLat(pts[i][0], pts[i][1]);
-      if (pts[i][0] >= 1236) lon = Math.max(lon, EUROPE_BOUNDS.maxLon + 2.5);
-      if (pts[i][1] <= 0 && lon > 4.5) lat = Math.max(lat, EUROPE_BOUNDS.maxLat + 2.5);
-      const [wx, wy] = lonLatToWorld(lon, lat, state.cols, state.rows, hexSize);
-      if (i === 0) coastPath.moveTo(wx, wy);
-      else coastPath.lineTo(wx, wy);
+  }
+
+  const coastPath = new Path2D();
+  const loops = chainDirectedSegments(coastSegs);
+  for (const loop of loops) {
+    const smooth = chaikinSmooth(loop, true, 2);
+    if (smooth.length < 3) continue;
+    coastPath.moveTo(smooth[0].x, smooth[0].y);
+    for (let i = 1; i < smooth.length; i++) {
+      coastPath.lineTo(smooth[i].x, smooth[i].y);
     }
     coastPath.closePath();
   }
@@ -699,13 +744,16 @@ export function renderGame(
     ctx.restore();
   }
 
-  // 3) Hover çerçevesi (ince ve zarif)
-  if (sel.hoveredHex && state.tiles[hexKey(sel.hoveredHex)]) {
-    const hp = camera.hexToScreen(sel.hoveredHex, width, height);
-    drawHexPath(ctx, hp.x, hp.y, hexRadius * 0.94);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
+  // 3) Hover çerçevesi (kara: sıcak altın-krem, deniz: açık mavi — kıyı ayrımı anında belli olur)
+  if (sel.hoveredHex) {
+    const hoverTile = state.tiles[hexKey(sel.hoveredHex)];
+    if (hoverTile) {
+      const hp = camera.hexToScreen(sel.hoveredHex, width, height);
+      drawHexPath(ctx, hp.x, hp.y, hexRadius * 0.94);
+      ctx.strokeStyle = hoverTile.terrain === 'water' ? 'rgba(125, 211, 252, 0.72)' : 'rgba(255, 244, 200, 0.70)';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
   }
 
   // 4) Seçili birimin ikmal hattı (kesikli lojistik yolu)
