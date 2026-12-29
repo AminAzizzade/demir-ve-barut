@@ -102,6 +102,7 @@ export function runTacticalAI(state: GameState, nationId: string, actions: AIAct
   }
 
   const cache = buildTacticalCache(state, nationId);
+  const strategicMode = state.nations[nationId]?.strategicDirective?.mode ?? 'offense';
   const record = (u:Unit,goal:HexCoord,success:boolean,alternative:HexCoord|null,reason:string|null)=>{
     if(!state.decisionLog) return;
     const army=Object.values(state.armies??{}).find(a=>a.commanderUnitId===u.id||a.memberUnitIds.includes(u.id));
@@ -198,10 +199,11 @@ export function runTacticalAI(state: GameState, nationId: string, actions: AIAct
       }
     }
 
-    // 2) Mevcut pozisyondan iyi saldırı (Topçu & Donanma öncelikli)
+    // 2) Mevcut pozisyondan iyi saldırı (Topçu & Donanma öncelikli; Savunma modunda temkinli)
     const immediateTarget = unit.embarked ? null : pickBestAttackTarget(state, unit, cache);
+    const minAttackHpRatio = strategicMode === 'defense' ? 0.6 : 0.5;
     if (immediateTarget && (def.unitClass==='artillery'||def.unitClass==='naval'||
-      previewCombat(state,unit,immediateTarget).expectedDamage>=immediateTarget.hp || unit.hp>=unit.maxHp*.5)) {
+      previewCombat(state,unit,immediateTarget).expectedDamage>=immediateTarget.hp || unit.hp>=unit.maxHp*minAttackHpRatio)) {
       maybeTriggerAttackGeneralSkill(state, unit, actions);
       if (actions.attackUnit(unit.id, immediateTarget.id)) {
         refreshEnemyListAfterCombat(state, nationId, cache);
@@ -216,8 +218,9 @@ export function runTacticalAI(state: GameState, nationId: string, actions: AIAct
       }
     }
 
-    // 2.5) Amfibi Çıkarma: Ada/kıyı güçleri (özellikle Britanya) düşman kıyılarına çıkmak için denize açılır!
+    // 2.5) Amfibi Çıkarma: Savunma modunda deniz aşırı riske girme; Taarruz modunda düşman kıyılarına çık!
     if (
+      strategicMode !== 'defense' &&
       !unit.embarked &&
       def.unitClass !== 'naval' &&
       actions.embarkUnit &&
@@ -304,8 +307,9 @@ export function planReinforcements(state:GameState,id:string,cache=buildTactical
   const orders = new Map<string,{city:City;path:HexCoord[]}>();
   const land = [...cache.unitByHex.values()].filter(u=>u.nationId===id && !u.embarked &&
     !u.routedTurns && !u.upgradingTo && !['naval','depot'].includes(UNIT_TYPES[u.typeId].unitClass));
+  const isDefenseMode = state.nations[id]?.strategicDirective?.mode === 'defense';
   const home = cache.threatenedMyCities.filter(({city,threatDist}) =>
-    city.nationId===id && (damagedWalls(city) || threatDist <= (city.isCapital ? 7 : 5)));
+    city.nationId===id && (damagedWalls(city) || threatDist <= (city.isCapital ? (isDefenseMode ? 8 : 7) : (isDefenseMode ? 6 : 5))));
   const available = land.filter(u=>u.mpLeft>0 && !u.isHomelandMilitia && !needsRecovery(u) &&
     !home.some(t=>hexDistance(t.city.coord,u.coord)<=1) &&
     !cache.enemyCities.some(c=>hexDistance(c.coord,u.coord)<=1 || canUnitAttackCity(state,u,c)));

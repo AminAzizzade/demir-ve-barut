@@ -52,6 +52,8 @@ import {
   getUnitUpgradeInfo,
 } from './production.js';
 import { areAtWar, damagedWalls, canActivateHomelandDefense } from './diplomacy.js';
+import { getOrComputeStrategicDirective } from './strategicBrain.js';
+import type { StrategicMode } from '../types.js';
 
 export interface EconomyAICallbacks {
   setCityTax: (cityId: string, tax: TaxLevel) => boolean;
@@ -156,6 +158,59 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
   const atWar = enemyCities.length > 0 || state.turnOrder.some((o) => o !== nationId && areAtWar(state, nationId, o));
   const bankruptcy = nation.bankruptcyTurns ?? 0;
 
+  // Hiyerarşik Üst Akıl: Mod ('offense' | 'defense' | 'economy') ve Hazine Bütçe Dağıtımı
+  const directive = getOrComputeStrategicDirective(state, nationId);
+  const mode: StrategicMode = directive.mode;
+  const budget = directive.budget;
+  const ledger = {
+    economyLimit: budget.economyGold,
+    researchLimit: budget.researchGold,
+    militaryLimit: budget.militaryGold,
+    economySpent: 0,
+    researchSpent: 0,
+    militarySpent: 0,
+  };
+  const trackSpend = <T extends (...args: any[]) => boolean>(
+    bucket: 'economy' | 'research' | 'military',
+    fn: T,
+    allowBypass?: (...args: Parameters<T>) => boolean
+  ): T =>
+    ((...args: Parameters<T>): boolean => {
+      const bypass = allowBypass ? allowBypass(...args) : false;
+      const limit =
+        bucket === 'economy'
+          ? ledger.economyLimit
+          : bucket === 'research'
+            ? ledger.researchLimit
+            : ledger.militaryLimit;
+      const spent =
+        bucket === 'economy'
+          ? ledger.economySpent
+          : bucket === 'research'
+            ? ledger.researchSpent
+            : ledger.militarySpent;
+      // Küçük hazinelerde ilk temel harcama kilitlenmesin, bütçe doluysa yeni harcama kesilsin
+      if (!bypass && spent > 0 && spent >= limit) return false;
+      const before = nation.gold;
+      const ok = fn(...args);
+      if (ok) {
+        const delta = Math.max(0, before - nation.gold);
+        if (bucket === 'economy') ledger.economySpent += delta;
+        else if (bucket === 'research') ledger.researchSpent += delta;
+        else ledger.militarySpent += delta;
+      }
+      return ok;
+    }) as T;
+
+  const researchCb: EconomyAICallbacks = Object.assign(Object.create(cb), {
+    researchTech: trackSpend('research', cb.researchTech, (tid) => getEffectiveTechGoldCost(state, nationId, tid) <= 0),
+  });
+  const civilCb: EconomyAICallbacks = Object.assign(Object.create(cb), {
+    startConstruction: trackSpend('economy', cb.startConstruction, (_cid, bid) => bid === 'farm' || bid === 'granary' || bid === 'academy'),
+    upgradeCity: trackSpend('economy', cb.upgradeCity),
+    startGreatProject: cb.startGreatProject ? trackSpend('economy', cb.startGreatProject) : undefined,
+  });
+
   // 0a) V5 MİLLÎ DOKTRİN SEÇİMİ (Büyük güçler ilk turlarda kendi doktrinini seçer)
   if (!nation.selectedDoctrineId && cb.selectDoctrine && NATIONAL_DOCTRINE_OPTIONS[nationId]) {
     const opts = NATIONAL_DOCTRINE_OPTIONS[nationId];
@@ -178,7 +233,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
   for (let sIdx = 0; sIdx < slotCap; sIdx++) {
     if (getActiveResearches(nation).length >= slotCap) break;
     const before = getActiveResearches(nation).length;
-    pickAndStartResearch(state, nationId, hasPort, atWar, foodRep.netFood < 6, cb);
+    pickAndStartResearch(state, nationId, hasPort, atWar, foodRep.netFood < 6, researchCb, mode);
     if (getActiveResearches(nation).length <= before) break;
   }
 
@@ -273,11 +328,11 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     }
   }
 
-  // Mobilize before discretionary spending while at war or preparing a campaign.
-  const mobilizing=atWar || nation.currentPlan?.type==='prepare_war' || nation.currentPlan?.type==='restore_core';
-  const invest=()=>{
+  // Hiyerarşik Mod: 'offense' veya 'defense' modunda önce askerî seferberlik, 'economy' modunda önce sivil kalkınma!
+  const mobilizing = mode === 'offense' || mode === 'defense';
+  const invest = () => {
     // 3.5) V5 8 BÜYÜK DEVLET PROJESİ (Çağ III+ güçlü devletler biriktirip proje başlatır!)
-    if (bankruptcy === 0 && !nation.activeProject && cb.startGreatProject && nation.gold >= 1400) {
+    if (bankruptcy === 0 && !nation.activeProject && civilCb.startGreatProject && nation.gold >= 1400) {
       const projectOrder: GreatProjectId[] =
         nationId === 'britain'
           ? ['imperial_shipyard', 'grand_university', 'capital_beautification', 'national_industry_program', 'imperial_railways', 'grand_modernization', 'national_agriculture_reform', 'grand_war_academy']
@@ -286,7 +341,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
         const def = GREAT_PROJECTS_V5[pid];
         if (!def) continue;
         if (canStartGreatProject(state, nationId, pid).ok && nation.gold >= def.goldCost + 50) {
-          if (cb.startGreatProject(pid)) break;
+          if (civilCb.startGreatProject(pid)) break;
         }
       }
     }
@@ -306,7 +361,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
         const cost = getCityUpgradeCost(city);
         const cityReserve = isShort ? 40 : city.level <= 2 ? 40 : city.level <= 4 ? 80 : 140;
         if (cost && nation.gold >= cost.gold + cityReserve && nation.industry >= cost.industry) {
-          if (cb.upgradeCity(city.id)) break;
+          if (civilCb.upgradeCity(city.id)) break;
         }
       }
     }
@@ -315,7 +370,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     const academyCount = myCities.filter((c) => c.buildings.includes('academy') || c.buildings.includes('university')).length;
     const minAcademies = myCities.length >= 6 ? 2 : 1;
     if (bankruptcy < 2 && (academyCount < minAcademies || nation.gold > strategicSavings + 120)) {
-      constructSmartBuildings(state, nationId, myCities, frontierRefCities, foodRep, cb);
+      constructSmartBuildings(state, nationId, myCities, frontierRefCities, foodRep, civilCb, mode);
     }
   };
   // Şehir yükseltme, üst kademe Tersane (Sv.2-4) veya Büyük Proje için akıllı altın biriktirme!
@@ -380,7 +435,11 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     }
   }
   const strategicSavings = Math.max(cityUpgradeSavings, shipyardUpgradeSavings, projectSavings);
-  if(!mobilizing)invest();
+  if (!mobilizing) {
+    invest();
+    const unusedEco = Math.max(0, ledger.economyLimit - ledger.economySpent);
+    ledger.militaryLimit += Math.floor(unusedEco * 0.5);
+  }
 
   // Mevcut birlik dökümü
   const myUnits: Unit[] = [];
@@ -507,7 +566,11 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
       const urgent = land && emergency && threatened.has(site);
       if (committed >= (urgent ? emergencyLandLimit(maxUnits, threatened.size) : maxUnits) ||
           ration(type) > freeFood || (!urgent && (nation.hunger ?? 0) >= 8)) return false;
+      // Hiyerarşik Askerî Bütçe kontrolü (acil şehir savunması bütçe sınırını aşabilir)
+      if (!urgent && ledger.militarySpent > 0 && ledger.militarySpent >= ledger.militaryLimit) return false;
+      const before = nation.gold;
       if (!order(site, type)) return false;
+      ledger.militarySpent += Math.max(0, before - nation.gold);
       committed++;
       freeFood -= ration(type);
       return true;
@@ -516,6 +579,10 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     recruitUnit: budgeted(cb.recruitUnit, true),
     queueArtillery: budgeted(cb.queueArtillery),
     queueNavalUnit: budgeted(cb.queueNavalUnit),
+    buildArtilleryFacility: trackSpend('military', cb.buildArtilleryFacility),
+    upgradeArtilleryFacility: trackSpend('military', cb.upgradeArtilleryFacility),
+    upgradeShipyard: trackSpend('military', cb.upgradeShipyard),
+    startUnitUpgrade: trackSpend('military', cb.startUnitUpgrade),
   });
   const upkeepHealthy = summary.upkeep < summary.goldIncome * 0.65 && summary.netGold > -15;
   const foodSafeToRecruit = (nation.hunger ?? 0) < 8 && freeFood > 0;
@@ -579,7 +646,12 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
   }
 
   if (!landFirst && !atWar) recruitLand();
-  if(mobilizing)invest();
+  // Kullanılmayan bütçe fazlasının yarısını ikinci önceliğe aktar ki hazine boşuna çürümesin
+  if (mobilizing) {
+    const unusedMil = Math.max(0, ledger.militaryLimit - ledger.militarySpent);
+    ledger.economyLimit += Math.floor(unusedMil * 0.5);
+    invest();
+  }
   if(!crisis && !threatened.size && nation.era>1 && state.activeNationId===nationId){
     const candidates=Object.values(state.tiles).filter(t=>t.redoubt?.nationId===nationId &&
       t.redoubt.level<nation.era && (t.redoubt.name || hexNeighbors(t.coord).some(c=>{
@@ -599,7 +671,8 @@ export function pickAndStartResearch(
   hasPort: boolean,
   atWar: boolean,
   foodTight: boolean,
-  cb: EconomyAICallbacks
+  cb: EconomyAICallbacks,
+  mode: StrategicMode = atWar ? 'offense' : 'economy'
 ): void {
   const nation = state.nations[nationId];
   const prefs = NATION_TECH_PREFS[nationId] ?? {};
@@ -654,11 +727,12 @@ export function pickAndStartResearch(
     score += militaryPriority(t,fieldArmy,foodTight);
     if (t.nationId === nationId) score += 12;
     if (t.unlocksUnitIds && t.unlocksUnitIds.length > 0) score += 24;
-    if (atWar && (t.branch === 'skirmisher' || t.branch === 'infantry' || t.branch === 'artillery' || t.branch === 'cavalry' || t.branch === 'command')) {
-      score += 10;
-    }
-    if (!atWar && (t.branch === 'economy' || t.branch === 'industry' || t.branch === 'science')) {
-      score += 10;
+    if (mode === 'offense' && (t.branch === 'skirmisher' || t.branch === 'infantry' || t.branch === 'artillery' || t.branch === 'cavalry' || t.branch === 'command')) {
+      score += 14;
+    } else if (mode === 'defense' && (t.branch === 'infantry' || t.branch === 'skirmisher' || t.branch === 'artillery' || t.branch === 'agriculture')) {
+      score += 12;
+    } else if (mode === 'economy' && (t.branch === 'economy' || t.branch === 'industry' || t.branch === 'science' || t.branch === 'agriculture')) {
+      score += 16;
     }
     if (foodTight && t.branch === 'agriculture') {
       score += 18;
@@ -740,7 +814,8 @@ function constructSmartBuildings(
   myCities: City[],
   enemyCities: City[],
   foodRep: ReturnType<typeof computeNationFoodReport>,
-  cb: EconomyAICallbacks
+  cb: EconomyAICallbacks,
+  mode: StrategicMode = 'economy'
 ): void {
   const nation = state.nations[nationId];
   let totalCavAcad = 0;
@@ -787,7 +862,13 @@ function constructSmartBuildings(
 
     const isFrontier = enemyCities.some((ec) => hexDistance(city.coord, ec.coord) <= 7);
     const desired: BuildingId[] = [];
-    if (borders.has(city)) desired.push('barracks');
+    if (borders.has(city)) {
+      if (mode === 'defense') desired.push('star_fort', 'barracks');
+      else desired.push('barracks');
+    }
+    if (mode === 'economy' && !isFrontier) {
+      desired.push('market', 'foundry', 'academy', 'farm');
+    }
     if (myCities.length>=4 && totalCavAcad<academyTarget) desired.push('cavalry_academy');
 
     // V5 §15: Erzak veya ambar sıkıntısında iç şehirlerde tarım binalarına öncelik ver!

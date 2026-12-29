@@ -58,7 +58,7 @@ function countActiveWars(state: GameState, nationId: string): number {
   return count;
 }
 
-function getArmyIntegrity(state: GameState, nationId: string): number {
+export function getArmyIntegrity(state: GameState, nationId: string): number {
   const myUnits = Object.values(state.units).filter((u) => u.nationId === nationId);
   if (myUnits.length === 0) return 0;
   const sum = myUnits.reduce((acc, u) => acc + u.hp / u.maxHp, 0);

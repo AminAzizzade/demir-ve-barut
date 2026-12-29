@@ -300,6 +300,32 @@ export type SphereId =
   | 'baltic_east'
   | 'continental_balance';
 
+export type StrategicMode = 'offense' | 'defense' | 'economy';
+
+export interface TreasuryBudget {
+  totalGold: number;
+  reserveFloor: number;
+  spendableGold: number;
+  militaryGold: number;
+  economyGold: number;
+  researchGold: number;
+  militaryShare: number;
+  economyShare: number;
+  researchShare: number;
+}
+
+export interface StrategicDirective {
+  turn: number;
+  mode: StrategicMode;
+  reason: string;
+  budget: TreasuryBudget;
+  primaryTargetEnemyId: string | null;
+  primaryTargetCityId: string | null;
+  bestWinChance: number;
+  threatenedCityCount: number;
+  armyIntegrity: number;
+}
+
 export interface NationGrandStrategy {
   primaryThreatId: string | null;
   secondaryThreatId: string | null;
@@ -513,6 +539,8 @@ export interface NationRuntime {
   vassalBreachAgainst?: string | null;
   aiPosture?: AIPosture;
   grandStrategy?: NationGrandStrategy;
+  /** Hiyerarşik Üst Akıl direktifi (Mod: Saldırı/Savunma/Ekonomi + Bütçe Dağıtımı) */
+  strategicDirective?: StrategicDirective;
   currentPlan?: AIPlan | null;
   /** Tur başı zafer savaş desteği kazanımı tavanı için sayaç */
   warSupportGainThisTurn?: number;

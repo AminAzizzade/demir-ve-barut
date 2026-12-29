@@ -91,6 +91,7 @@ import {
 } from './systems/production.js';
 import { runEconomyAI } from './systems/economyAI.js';
 import { runDiplomacyAI } from './systems/diplomacyAI.js';
+import { computeStrategicDirective } from './systems/strategicBrain.js';
 import { runTacticalAI } from './systems/tacticalAI.js';
 import {
   hasAnyTech,
@@ -1455,6 +1456,8 @@ export class GameEngine {
     cleanArmies(this.state);
 
     if (this.state.nations[nextNationId]?.isAI && !this.state.winnerNationId) {
+      // Hiyerarşik Üst Akıl: Önce ülkenin ana modunu ('offense' | 'defense' | 'economy') ve bütçe dağıtımını belirle
+      computeStrategicDirective(this.state, nextNationId);
       runDiplomacyAI(this.state, nextNationId, {
         addLog: (m) => this.addLog(m),
       });
