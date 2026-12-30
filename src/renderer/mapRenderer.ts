@@ -38,6 +38,23 @@ export interface UnitMotionOverride {
   worldY: number;
   facing: 1 | -1;
   bob: number;
+  tilt?: number;
+}
+
+export interface CombatProjectile {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  style: 'cannonball' | 'musket' | 'naval';
+  createdAt: number;
+  durationMs: number;
+}
+
+export interface UnitHitEffect {
+  unitId: string;
+  createdAt: number;
+  durationMs: number;
 }
 
 export interface CaptureRipple {
@@ -62,6 +79,8 @@ export interface RenderSelection {
   captureRipples?: CaptureRipple[];
   effects?: FloatingEffect[];
   smokePuffs?: SmokePuff[];
+  projectiles?: CombatProjectile[];
+  hitEffects?: UnitHitEffect[];
   showHexGrid?: boolean;
 }
 
@@ -948,6 +967,19 @@ export function renderGame(
     }
     ctx.restore();
   }
+  const nowAnimMs = performance.now();
+  const hitByUnit = new Map<string, { flash: number; shakeX: number }>();
+  if (sel.hitEffects && sel.hitEffects.length > 0) {
+    for (const h of sel.hitEffects) {
+      const el = nowAnimMs - h.createdAt;
+      if (el < 0 || el > h.durationMs) continue;
+      const p = el / h.durationMs;
+      hitByUnit.set(h.unitId, {
+        flash: Math.max(0, 1 - p * 1.4),
+        shakeX: Math.sin(p * Math.PI * 6) * (1 - p) * 4.2,
+      });
+    }
+  }
   for (const unit of sortedUnits) {
     const motion = sel.unitMotions?.get(unit.id);
     let pos: { x: number; y: number };
@@ -986,6 +1018,7 @@ export function renderGame(
       }
     }
 
+    const hitInfo = hitByUnit.get(unit.id);
     drawMiniatureArmy(
       ctx,
       unit,
@@ -997,8 +1030,82 @@ export function renderGame(
       sel.selectedUnitId === unit.id,
       sel.attackableUnitIds.has(unit.id),
       motion?.facing,
-      motion?.bob ?? 0, state
+      motion?.bob ?? 0,
+      state,
+      {
+        nowMs: nowAnimMs,
+        tilt: motion?.tilt,
+        hitFlash: hitInfo?.flash ?? 0,
+        shakeX: hitInfo?.shakeX ?? 0,
+      }
     );
+  }
+
+  // 7b) Top güllesi yay çizimi & tüfek yaylım ateşi parlamaları
+  if (sel.projectiles && sel.projectiles.length > 0) {
+    ctx.save();
+    for (const pr of sel.projectiles) {
+      const el = nowAnimMs - pr.createdAt;
+      if (el < 0 || el > pr.durationMs) continue;
+      const t = el / pr.durationMs;
+      const p0 = camera.worldToScreen(pr.fromX, pr.fromY, width, height);
+      const p1 = camera.worldToScreen(pr.toX, pr.toY, width, height);
+      if (pr.style === 'musket') {
+        // 3 paralel hızlı tüfek yaylım ateşi kıvılcımı
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const nx = -dy / len;
+        const ny = dx / len;
+        for (let k = -1; k <= 1; k++) {
+          const offset = k * 4.5 * camera.zoom;
+          const headT = Math.min(1, t * 1.35 - Math.abs(k) * 0.08);
+          const tailT = Math.max(0, headT - 0.34);
+          if (headT <= 0) continue;
+          ctx.strokeStyle = `rgba(254, 240, 138, ${((1 - t) * 0.92).toFixed(2)})`;
+          ctx.lineWidth = Math.max(1.4, 2.2 * camera.zoom);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p0.x + dx * tailT + nx * offset, p0.y + dy * tailT + ny * offset);
+          ctx.lineTo(p0.x + dx * headT + nx * offset, p0.y + dy * headT + ny * offset);
+          ctx.stroke();
+        }
+      } else {
+        // Top güllesi / donanma borda ateşi: parabolik yay + ateş izi + patlama halkası
+        const arcH = (pr.style === 'naval' ? 28 : 44) * camera.zoom;
+        const x = p0.x + (p1.x - p0.x) * t;
+        const y = p0.y + (p1.y - p0.y) * t - Math.sin(t * Math.PI) * arcH;
+        const prevT = Math.max(0, t - 0.14);
+        const px = p0.x + (p1.x - p0.x) * prevT;
+        const py = p0.y + (p1.y - p0.y) * prevT - Math.sin(prevT * Math.PI) * arcH;
+
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.78)';
+        ctx.lineWidth = Math.max(2, 3.2 * camera.zoom);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(2.6, 4.0 * camera.zoom), 0, Math.PI * 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        if (t > 0.82) {
+          const imp = (t - 0.82) / 0.18;
+          ctx.beginPath();
+          ctx.arc(p1.x, p1.y, (6 + imp * 16) * camera.zoom, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(251, 146, 60, ${((1 - imp) * 0.85).toFixed(2)})`;
+          ctx.lineWidth = 2.4 * camera.zoom;
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
   }
 
   if(group && group.commanderUnitId && state.units[group.commanderUnitId]){

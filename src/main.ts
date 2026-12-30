@@ -9,10 +9,12 @@ import { UNIT_TYPES } from './data/units.js';
 import { Camera } from './renderer/camera.js';
 import {
   CaptureRipple,
+  CombatProjectile,
   FloatingEffect,
   renderGame,
   renderMinimap,
   SmokePuff,
+  UnitHitEffect,
   UnitMotionOverride,
 } from './renderer/mapRenderer.js';
 import { setMapSpritesLoadedCallback } from './renderer/mapSprites.js';
@@ -293,11 +295,25 @@ let onboardingDismissed = (() => {
 let onboardingCityVisited = false;
 let onboardingUnitMoved = false;
 
+interface AttackLunge {
+  unitId: string;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  startTime: number;
+  durationMs: number;
+}
+
 let activeMarches: MarchAnimation[] = [];
+let activeLunges: AttackLunge[] = [];
 let effects: FloatingEffect[] = [];
 let smokePuffs: SmokePuff[] = [];
+let projectiles: CombatProjectile[] = [];
+let hitEffects: UnitHitEffect[] = [];
 let captureRipples: CaptureRipple[] = [];
 let animFrameId: number | null = null;
+let lastIdleRenderAt = 0;
 let toastTimer: number | null = null;
 
 // Pan / Drag state
@@ -457,21 +473,77 @@ function enqueueVisualEvents(events: VisualActionEvent[], staggerMs = 0): void {
       delay += staggerMs;
     } else if (ev.kind === 'combat') {
       const fireAt = baseNow + delay;
+      const pf = axialToPixel(ev.attackerCoord, camera.hexSize);
+      const pt = axialToPixel(ev.defenderCoord, camera.hexSize);
+      const atkUnit = getUnitAt(engine.state, ev.attackerCoord);
+      const defUnit = getUnitAt(engine.state, ev.defenderCoord);
+      const atkCls = atkUnit ? UNIT_TYPES[atkUnit.typeId]?.unitClass : 'infantry';
+      const style: CombatProjectile['style'] =
+        atkCls === 'artillery' ? 'cannonball' : atkCls === 'naval' ? 'naval' : 'musket';
+      const projDur = style === 'musket' ? 200 : 340;
+
+      if (atkCls === 'cavalry' && atkUnit) {
+        activeLunges.push({
+          unitId: atkUnit.id,
+          fromX: pf.x,
+          fromY: pf.y,
+          toX: pt.x,
+          toY: pt.y,
+          startTime: fireAt,
+          durationMs: 280,
+        });
+      } else {
+        projectiles.push({
+          fromX: pf.x,
+          fromY: pf.y,
+          toX: pt.x,
+          toY: pt.y,
+          style,
+          createdAt: fireAt,
+          durationMs: projDur,
+        });
+      }
+      if (defUnit) {
+        hitEffects.push({
+          unitId: defUnit.id,
+          createdAt: fireAt + Math.round(projDur * 0.65),
+          durationMs: 280,
+        });
+      }
       spawnGunpowderSmoke(ev.attackerCoord, ev.defenderCoord);
       effects.push({
         coord: { ...ev.defenderCoord },
         text: `-${ev.damage} HP`,
         color: '#ff4d4d',
-        createdAt: fireAt,
+        createdAt: fireAt + 90,
         durationMs: 1450,
       });
       if (ev.counterDamage > 0) {
+        const defCls = defUnit ? UNIT_TYPES[defUnit.typeId]?.unitClass : 'infantry';
+        const cStyle: CombatProjectile['style'] =
+          defCls === 'artillery' ? 'cannonball' : defCls === 'naval' ? 'naval' : 'musket';
+        projectiles.push({
+          fromX: pt.x,
+          fromY: pt.y,
+          toX: pf.x,
+          toY: pf.y,
+          style: cStyle,
+          createdAt: fireAt + 150,
+          durationMs: cStyle === 'musket' ? 200 : 320,
+        });
+        if (atkUnit) {
+          hitEffects.push({
+            unitId: atkUnit.id,
+            createdAt: fireAt + 260,
+            durationMs: 260,
+          });
+        }
         spawnGunpowderSmoke(ev.defenderCoord, ev.attackerCoord);
         effects.push({
           coord: { ...ev.attackerCoord },
           text: `⚔ Karşı Ateş -${ev.counterDamage} HP`,
           color: '#facc15',
-          createdAt: fireAt + 140,
+          createdAt: fireAt + 180,
           durationMs: 1600,
           offsetY: -14,
         });
@@ -561,9 +633,16 @@ function computeUnitMotions(now: number): {
     const worldX = a.x + (b.x - a.x) * localT;
     const worldY = a.y + (b.y - a.y) * localT;
     const facing: 1 | -1 = b.x - a.x >= 0 ? 1 : -1;
-    const bobFreq = m.isCavalry ? 3 : 2;
-    const bobAmp = m.isCavalry ? 5.2 : 3.0;
+    const unitObj = engine.state.units[m.unitId];
+    const isNavalMove = Boolean(unitObj && (UNIT_TYPES[unitObj.typeId]?.unitClass === 'naval' || unitObj.embarked));
+    const bobFreq = m.isCavalry ? 3 : isNavalMove ? 1 : 2;
+    const bobAmp = m.isCavalry ? 5.2 : isNavalMove ? 2.2 : 3.0;
     const bob = Math.abs(Math.sin(localT * Math.PI * bobFreq)) * bobAmp;
+    const tilt = m.isCavalry
+      ? facing * 0.11
+      : isNavalMove
+        ? Math.sin(localT * Math.PI * 2) * 0.05
+        : Math.sin(localT * Math.PI * bobFreq * 2) * 0.04;
 
     if (now - m.lastDustAt > (m.isCavalry ? 55 : 90)) {
       m.lastDustAt = now;
@@ -571,19 +650,43 @@ function computeUnitMotions(now: number): {
         worldX: worldX + (Math.random() - 0.5) * 6,
         worldY: worldY + 10,
         vx: -facing * (6 + Math.random() * 6),
-        vy: -3 - Math.random() * 4,
-        radius: m.isCavalry ? 4.2 : 3.0,
-        color: '#d8ceb8',
+        vy: isNavalMove ? (Math.random() - 0.5) * 4 : -3 - Math.random() * 4,
+        radius: m.isCavalry ? 4.2 : isNavalMove ? 3.8 : 3.0,
+        color: isNavalMove ? '#e0f2fe' : '#d8ceb8',
         createdAt: now,
-        durationMs: 420,
+        durationMs: isNavalMove ? 520 : 420,
       });
     }
 
-    motions.set(m.unitId, { worldX, worldY, facing, bob });
+    motions.set(m.unitId, { worldX, worldY, facing, bob, tilt });
     remaining.push(m);
   }
 
   activeMarches = remaining;
+
+  // Süvari hücum / yakın dövüş hamlesi (ileri atılıp geri yaylanma)
+  const remainingLunges: AttackLunge[] = [];
+  for (const l of activeLunges) {
+    const el = now - l.startTime;
+    if (el < 0) {
+      remainingLunges.push(l);
+      continue;
+    }
+    if (el >= l.durationMs) continue;
+    const t = el / l.durationMs;
+    const push = Math.sin(t * Math.PI) * 0.34;
+    const facing: 1 | -1 = l.toX >= l.fromX ? 1 : -1;
+    motions.set(l.unitId, {
+      worldX: l.fromX + (l.toX - l.fromX) * push,
+      worldY: l.fromY + (l.toY - l.fromY) * push,
+      facing,
+      bob: Math.sin(t * Math.PI) * 6,
+      tilt: facing * Math.sin(t * Math.PI) * 0.18,
+    });
+    remainingLunges.push(l);
+  }
+  activeLunges = remainingLunges;
+
   return { motions, tileOwnerOverrides };
 }
 
@@ -597,6 +700,8 @@ function renderCanvasFrame(now: number): void {
   const { motions: unitMotions, tileOwnerOverrides } = computeUnitMotions(now);
   effects = effects.filter((e) => now - e.createdAt < e.durationMs);
   smokePuffs = smokePuffs.filter((s) => now - s.createdAt < s.durationMs);
+  projectiles = projectiles.filter((p) => now - p.createdAt < p.durationMs);
+  hitEffects = hitEffects.filter((h) => now - h.createdAt < h.durationMs);
   captureRipples = captureRipples.filter((r) => now - r.createdAt < r.durationMs);
 
   renderGame(ctx, canvas.width, canvas.height, engine.state, camera, {
@@ -613,6 +718,8 @@ function renderCanvasFrame(now: number): void {
     captureRipples,
     effects,
     smokePuffs,
+    projectiles,
+    hitEffects,
     showHexGrid,
   });
   renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
@@ -622,12 +729,19 @@ function startAnimationLoop(): void {
   if (animFrameId !== null) return;
   const tick = (): void => {
     const now = performance.now();
-    renderCanvasFrame(now);
-    if (activeMarches.length > 0 || effects.length > 0 || smokePuffs.length > 0 || captureRipples.length > 0) {
-      animFrameId = requestAnimationFrame(tick);
-    } else {
-      animFrameId = null;
+    const hasBusyAnim =
+      activeMarches.length > 0 ||
+      activeLunges.length > 0 ||
+      effects.length > 0 ||
+      smokePuffs.length > 0 ||
+      projectiles.length > 0 ||
+      hitEffects.length > 0 ||
+      captureRipples.length > 0;
+    if (hasBusyAnim || now - lastIdleRenderAt >= 55) {
+      lastIdleRenderAt = now;
+      renderCanvasFrame(now);
     }
+    animFrameId = requestAnimationFrame(tick);
   };
   animFrameId = requestAnimationFrame(tick);
 }
@@ -1722,3 +1836,4 @@ canvas.addEventListener(
 window.addEventListener('resize', resizeCanvas);
 setMapSpritesLoadedCallback(() => draw());
 resizeCanvas();
+startAnimationLoop();
