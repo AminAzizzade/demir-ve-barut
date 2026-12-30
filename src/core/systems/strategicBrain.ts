@@ -1,7 +1,9 @@
 import { GameState, StrategicDirective, StrategicMode, TreasuryBudget } from '../types.js';
 import { UNIT_TYPES } from '../../data/units.js';
 import { hexDistance } from '../hex/coords.js';
-import { areAtWar, damagedWalls, getWarScoreFor } from './diplomacy.js';
+import { getUnitAt } from '../hex/pathfinding.js';
+import { NATIONS } from '../../data/nations.js';
+import { areAtWar, damagedWalls, getRelation, getWarScoreFor, isVassalOf } from './diplomacy.js';
 import { evaluateFrontlineFeasibility, getArmyIntegrity } from './diplomacyAI.js';
 import { computeNationFoodReport } from './food.js';
 import { computeNationGrandStrategy } from './grandStrategy.js';
@@ -59,7 +61,16 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
   const foodRep = computeNationFoodReport(state, nationId);
   const foodUrgent = hunger >= 8 || foodRep.netFood < 0 || (foodRep.runwayTurns !== null && foodRep.runwayTurns <= 6);
 
-  // Tehdit altındaki kendi şehirlerimizi ve kaybettiğimiz şehirleri say
+  // Tehdit altındaki kendi şehirlerimizi ve kaybettiğimiz şehirleri gerçekçi say:
+  // (Sadece garnizonu sağlam sınır şehrinin karşısında düşman olması tüm devleti 60 tur savunmaya kilitlemez!)
+  const myCombatLand = Object.values(state.units).filter(
+    (u) =>
+      u.nationId === nationId &&
+      !u.routedTurns &&
+      !u.upgradingTo &&
+      UNIT_TYPES[u.typeId]?.attack > 0 &&
+      UNIT_TYPES[u.typeId]?.unitClass !== 'naval'
+  );
   const enemyCombatLand = atWar
     ? Object.values(state.units).filter(
         (u) =>
@@ -73,11 +84,46 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
 
   let threatenedCityCount = 0;
   for (const city of myCities) {
-    if (
-      (atWar && damagedWalls(city)) ||
-      enemyCombatLand.some((u) => hexDistance(u.coord, city.coord) <= Math.max(4, u.maxMp + 1))
-    ) {
+    if (!atWar) break;
+    const hasGarrison = Boolean(getUnitAt(state, city.coord));
+    const nearEnemies = enemyCombatLand.filter((u) => hexDistance(u.coord, city.coord) <= 4).length;
+    const nearFriends = myCombatLand.filter((u) => hexDistance(u.coord, city.coord) <= 4).length;
+    const undefendedDanger = !hasGarrison && enemyCombatLand.some((u) => hexDistance(u.coord, city.coord) <= 5);
+    const outnumberedDanger = nearEnemies >= 2 && nearEnemies >= nearFriends + 2;
+    if (damagedWalls(city) || undefendedDanger || outnumberedDanger) {
       threatenedCityCount++;
+    }
+  }
+
+  // Barış zamanı aşamalı teyakkuz: Saldırmazlık/ateşkes olmayan komşu sınıra yığılma yapıyorsa şehirleri kontrol et!
+  let borderBuildupThreatId: string | null = null;
+  let borderBuildupCount = 0;
+  if (!atWar && myCities.length > 0) {
+    const foreignByNation: Record<string, number> = {};
+    for (const u of Object.values(state.units)) {
+      if (u.nationId === nationId || u.embarked || u.routedTurns > 0) continue;
+      const cls = UNIT_TYPES[u.typeId]?.unitClass;
+      if (!cls || cls === 'naval' || cls === 'depot') continue;
+      const rel = getRelation(state, nationId, u.nationId);
+      if (
+        !rel ||
+        rel.allied ||
+        rel.truceTurns > 0 ||
+        (rel.nonAggressionTurns ?? 0) > 0 ||
+        isVassalOf(state, u.nationId, nationId) ||
+        isVassalOf(state, nationId, u.nationId)
+      ) {
+        continue;
+      }
+      if (myCities.some((c) => hexDistance(u.coord, c.coord) <= 6)) {
+        foreignByNation[u.nationId] = (foreignByNation[u.nationId] ?? 0) + 1;
+      }
+    }
+    for (const [nid, cnt] of Object.entries(foreignByNation)) {
+      if (cnt >= 3 && cnt > borderBuildupCount) {
+        borderBuildupCount = cnt;
+        borderBuildupThreatId = nid;
+      }
     }
   }
 
@@ -108,9 +154,10 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
     }
   }
 
-  // 1) ANA MOD SEÇİMİ (Hiyerarşik Karar Ağacı)
+  // 1) ANA MOD SEÇİMİ (Aşamalı Hiyerarşik Karar Ağacı)
   let mode: StrategicMode = 'economy';
   let reason = 'Barış dönemi — ekonomik kalkınma ve teknoloji öncelikli';
+  let isVigilanceAlert = false;
 
   const plan = nation.currentPlan;
   const preparingOffensive =
@@ -120,20 +167,30 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
     (plan?.type === 'prepare_war' || plan?.type === 'restore_core');
 
   if (atWar) {
+    const canPushDespiteMinorThreat =
+      bestVerdict === 'can_capture' &&
+      lostMyCities === 0 &&
+      threatenedCityCount <= 1 &&
+      armyIntegrity >= 0.72 &&
+      worstEnemyWarScore < 15 &&
+      bankruptcy === 0 &&
+      hunger < 25;
+
     const underSeverePressure =
-      threatenedCityCount > 0 ||
-      lostMyCities > 0 ||
-      worstEnemyWarScore >= 20 ||
-      armyIntegrity < 0.62 ||
-      bankruptcy >= 1 ||
-      hunger >= 35 ||
-      (activeEnemies.length >= 2 && bestVerdict !== 'can_capture');
+      !canPushDespiteMinorThreat &&
+      (threatenedCityCount > 0 ||
+        lostMyCities > 0 ||
+        worstEnemyWarScore >= 20 ||
+        armyIntegrity < 0.62 ||
+        bankruptcy >= 1 ||
+        hunger >= 35 ||
+        (activeEnemies.length >= 2 && bestVerdict !== 'can_capture'));
 
     if (underSeverePressure) {
       mode = 'defense';
       reason =
         threatenedCityCount > 0
-          ? `${threatenedCityCount} şehir tehdit altında — savunma ve garnizon öncelikli`
+          ? `${threatenedCityCount} şehir doğrudan tehlike altında — savunma ve garnizon öncelikli`
           : lostMyCities > 0
             ? `${lostMyCities} şehir kaybedildi — cepheyi tutma ve toparlanma`
             : armyIntegrity < 0.62
@@ -154,6 +211,12 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
     mode = 'offense';
     primaryTargetEnemyId = plan?.targetId ?? null;
     reason = 'Sefer hazırlığı — ordu ve ikmal yığınağı';
+  } else if (borderBuildupThreatId) {
+    // Aşamalı teyakkuz: Savaş yok ama saldırmazlık da yok ve komşu sınıra yığılıyor -> şehirleri kontrol et!
+    mode = 'defense';
+    isVigilanceAlert = true;
+    const tName = NATIONS[borderBuildupThreatId]?.name ?? borderBuildupThreatId;
+    reason = `${tName} sınırda yığılma yapıyor (${borderBuildupCount} birlik, saldırmazlık yok) — teyakkuz ve şehir kontrolü`;
   } else if (bankruptcy >= 1 || hunger >= 20) {
     mode = 'economy';
     reason = 'Mali veya erzak toparlanma — tasarruf ve tarım/gelir yatırımı';
@@ -161,10 +224,10 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
 
   // 2) BÜTÇE DAĞITIMI (Seçilen moda göre hazine payları)
   const base = MODE_BASE_SHARES[mode];
-  let militaryShare = base.military;
-  let economyShare = base.economy;
-  let researchShare = base.research;
-  const reserveRatio = base.reserve;
+  let militaryShare = isVigilanceAlert ? 0.42 : base.military;
+  let economyShare = isVigilanceAlert ? 0.36 : base.economy;
+  let researchShare = isVigilanceAlert ? 0.12 : base.research;
+  const reserveRatio = isVigilanceAlert ? 0.1 : base.reserve;
 
   // Dinamik ince ayar: acil erzak sıkıntısı varsa ekonomiye pay kaydır; şehir tehdidi varsa askeriyeye kaydır
   if (foodUrgent && mode !== 'economy') {

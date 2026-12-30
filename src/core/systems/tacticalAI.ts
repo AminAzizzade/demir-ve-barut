@@ -444,6 +444,8 @@ function runPeacetimeBorderStaging(state: GameState, nationId: string, actions: 
         const rel = getRelation(state, nationId, u.nationId);
         const isPartner = Boolean(
           rel?.allied ||
+            (rel?.truceTurns ?? 0) > 0 ||
+            (rel?.nonAggressionTurns ?? 0) > 0 ||
             state.nations[u.nationId]?.overlordId === nationId ||
             state.nations[nationId]?.overlordId === u.nationId
         );
@@ -454,9 +456,10 @@ function runPeacetimeBorderStaging(state: GameState, nationId: string, actions: 
     }
     if (foreignThreatUnits.length >= 2 && myUnits.length > 0) {
       const myCities = Object.values(state.cities).filter((c) => c.nationId === nationId);
+      const alertRange = nation?.strategicDirective?.mode === 'defense' ? 6 : 4;
       const guardedSet = new Set<string>();
       for (const city of myCities) {
-        const buildup = foreignThreatUnits.filter((f) => hexDistance(f.coord, city.coord) <= 4).length;
+        const buildup = foreignThreatUnits.filter((f) => hexDistance(f.coord, city.coord) <= alertRange).length;
         if (buildup < 2) continue;
         const hasGuard = [...unitByHex.values()].some(
           (u) => u.nationId === nationId && hexDistance(u.coord, city.coord) <= 1 && UNIT_TYPES[u.typeId]?.unitClass !== 'naval'

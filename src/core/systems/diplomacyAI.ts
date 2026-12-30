@@ -574,9 +574,9 @@ export function evaluatePeaceDesire(state: GameState, nationId: string, enemyId:
     }
   }
 
-  // Uzun süren gerçek yıpranmada (yalnızca 16+ tur ve belirgin kayıp/çıkmaz varsa) çok hafif kademeli yorgunluk
-  if (rel.warTurns >= 16 && (enemyWarScore > 0 || (Math.abs(myWarScore) <= 15 && occupiedEnemyCities === 0))) {
-    desire += Math.min(24, (rel.warTurns - 15) * 3);
+  // Uzun süren gerçek yıpranmada / sonuçsuz cephede kademeli yorgunluk (sonsuz kilitli savaşları önler)
+  if (rel.warTurns >= 16 && (enemyWarScore > 0 || (Math.abs(myWarScore) < 30 && occupiedEnemyCities === 0))) {
+    desire += Math.min(36, (rel.warTurns - 15) * 4);
   }
 
   // V14: Zayıf devletler büyük güçlere karşı barışa daha istekli olur (Osmanlı-Sırbistan bağımsızlık savaşı hariç!)
@@ -870,15 +870,22 @@ export function runDiplomacyAI(
         (c.nationId === otherId && (c.legalOwnerId ?? c.coreNationId) === nationId)
     );
     const trueStalemate =
-      rel.warTurns >= 28 && !activeMomentum && !anyOccupiedBetween && Math.abs(myWarScore) <= 15;
+      rel.warTurns >= 22 && !activeMomentum && !anyOccupiedBetween && Math.abs(myWarScore) <= 20;
     const minMutualTurns = anyOccupiedBetween ? 6 : bothIntact || activeMomentum ? 14 : 9;
     // Kazanan taraf henüz şehir almadıysa ve cephe değerlendirmesi "şehri alabiliriz" diyorsa sadece +120 altın için savaşı kesmez!
     const myFeas = evaluateFrontlineFeasibility(state, nationId, otherId);
     const otherFeas = evaluateFrontlineFeasibility(state, otherId, nationId);
     const winnerFeas = myWarScore >= 0 ? myFeas : otherFeas;
+    // Anlamsız savaş kontrolü: iki taraf da şehir düşüremiyorsa veya 20+ turdur tek şehir el değiştirmediyse beyaz barış!
+    const pointlessStalemate =
+      !anyOccupiedBetween &&
+      ((rel.warTurns >= 12 && myFeas.verdict === 'cannot_capture' && otherFeas.verdict === 'cannot_capture' && Math.abs(myWarScore) < 35) ||
+        (rel.warTurns >= 20 && Math.abs(myWarScore) < 32 && winnerFeas.verdict !== 'can_capture') ||
+        (rel.warTurns >= 28 && Math.abs(myWarScore) < 35));
     const prematureGoldPeace =
       !anyOccupiedBetween &&
       !trueStalemate &&
+      !pointlessStalemate &&
       Math.abs(myWarScore) < 55 &&
       urgentPeaceFront(state, nationId) !== otherId &&
       urgentPeaceFront(state, otherId) !== nationId &&
@@ -890,11 +897,13 @@ export function runDiplomacyAI(
         (rel.warTurns >= minMutualTurns && myDesire >= 60 && otherDesire >= 50) ||
         (rel.warTurns >= 5 && Math.abs(myWarScore) >= 55) ||
         hopelessFront ||
+        pointlessStalemate ||
         trueStalemate)
     ) {
-      if(myWarScore===0){
-        const tie=signPeaceTreaty(state,nationId,otherId,[],true);
-        if(tie.log) cb.addLog(tie.log);
+      // Bir anlamı kalmayan / çıkmaza giren savaşta bir şey istemeden Beyaz Barış imzala!
+      if (myWarScore === 0 || pointlessStalemate || hopelessFront || trueStalemate) {
+        const tie = signPeaceTreaty(state, nationId, otherId, [], true);
+        if (tie.log) cb.addLog(tie.log);
         continue;
       }
       const winnerId = myWarScore > 0 ? nationId : otherId;
