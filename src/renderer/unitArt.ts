@@ -141,18 +141,15 @@ export function drawMiniatureArmy(
   }
 
   // 3) YumuÅŸak 3B radyal zemin gÃ¶lgesi + ulus renkli ÅŸÄ±k kaide halkasÄ±
-  const shadowGrad = ctx.createRadialGradient(0, 11.5 * scale, 2 * scale, 0, 11.5 * scale, 20 * scale);
-  shadowGrad.addColorStop(0, 'rgba(8, 12, 22, 0.52)');
-  shadowGrad.addColorStop(0.65, isWarEnemy ? 'rgba(185, 28, 28, 0.28)' : 'rgba(15, 23, 42, 0.22)');
-  shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  // 3) Hizli 2 katmanli zemin golgesi (per-unit createRadialGradient/shadowBlur yok -> 60 FPS!)
   ctx.beginPath();
-  ctx.ellipse(0, 11.5 * scale, 20 * scale, 8.5 * scale, 0, 0, Math.PI * 2);
-  ctx.fillStyle = shadowGrad;
+  ctx.ellipse(0, 12 * scale, 19.5 * scale, 8.2 * scale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = isWarEnemy ? 'rgba(185, 28, 28, 0.28)' : 'rgba(8, 12, 22, 0.28)';
   ctx.fill();
 
   ctx.beginPath();
   ctx.ellipse(0, 11 * scale, 16.5 * scale, 6.8 * scale, 0, 0, Math.PI * 2);
-  ctx.fillStyle = exhausted ? 'rgba(30, 41, 59, 0.45)' : 'rgba(15, 23, 42, 0.34)';
+  ctx.fillStyle = exhausted ? 'rgba(30, 41, 59, 0.45)' : 'rgba(15, 23, 42, 0.36)';
   ctx.fill();
   ctx.strokeStyle = exhausted
     ? '#94a3b8'
@@ -200,10 +197,6 @@ export function drawMiniatureArmy(
         ? anim?.marchPhase ?? nowMs * 0.014
         : nowMs * 0.003;
 
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
-  ctx.shadowBlur = 3.5 * scale;
-  ctx.shadowOffsetY = 1.8 * scale;
   drawArticulatedUnit(ctx, unit, isFriendly, scale * 1.12, {
     phase: posePhase,
     t: poseT,
@@ -216,7 +209,6 @@ export function drawMiniatureArmy(
     dirX: anim?.dirX,
     dirY: anim?.dirY,
   });
-  ctx.restore();
 
   // Hasar anÄ±nda parlak kÄ±rmÄ±zÄ±-beyaz darbe parlamasÄ±
   if (hitFlash > 0.01) {

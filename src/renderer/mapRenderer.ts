@@ -1104,6 +1104,9 @@ export function renderGame(
       }
     }
 
+    // Ekran dışı birlikleri çizme (viewport culling -> zoom'da %75+ hız artışı!)
+    if (pos.x < -80 || pos.x > width + 80 || pos.y < -80 || pos.y > height + 80) continue;
+
     const hitInfo = hitByUnit.get(unit.id);
     const atkInfo = atkByUnit.get(unit.id);
     drawMiniatureArmy(

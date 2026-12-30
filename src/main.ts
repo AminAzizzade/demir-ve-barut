@@ -361,7 +361,6 @@ let hitEffects: UnitHitEffect[] = [];
 let attackEffects: UnitAttackEffect[] = [];
 let captureRipples: CaptureRipple[] = [];
 let animFrameId: number | null = null;
-let lastIdleRenderAt = 0;
 let pendingActionQueue: ActionItem<ActionView>[] = [];
 
 function emitParticle(kind: ParticleKind, x: number, y: number, count: number, dx = 0, dy = 0): void {
@@ -919,7 +918,7 @@ function getHoverMovePath(): HexCoord[] | undefined {
   return node?.path;
 }
 
-function renderCanvasFrame(now: number): void {
+function renderCanvasFrame(now: number, updateMinimap = false): void {
   // Tek animasyon döngüsünün başında actionPlayer.tick(now) çağrılır
   actionPlayer.tick(now);
 
@@ -961,13 +960,16 @@ function renderCanvasFrame(now: number): void {
     animSpeed,
     showHexGrid,
   });
-  renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+  if (updateMinimap) {
+    renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+  }
 }
 
 function startAnimationLoop(): void {
   if (animFrameId !== null) return;
   const tick = (): void => {
     const now = performance.now();
+    renderCanvasFrame(now, false);
     const hasBusyAnim =
       actionPlayer.busy ||
       effects.length > 0 ||
@@ -977,11 +979,12 @@ function startAnimationLoop(): void {
       hitEffects.length > 0 ||
       attackEffects.length > 0 ||
       captureRipples.length > 0;
-    if (hasBusyAnim || (animSpeed > 0 && now - lastIdleRenderAt >= 55)) {
-      lastIdleRenderAt = now;
-      renderCanvasFrame(now);
+    if (hasBusyAnim) {
+      animFrameId = requestAnimationFrame(tick);
+    } else {
+      animFrameId = null;
+      renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
     }
-    animFrameId = requestAnimationFrame(tick);
   };
   animFrameId = requestAnimationFrame(tick);
 }
@@ -1176,7 +1179,7 @@ function isModalBlocking(): boolean {
 }
 
 function draw(): void {
-  renderCanvasFrame(performance.now());
+  renderCanvasFrame(performance.now(), true);
 
   if (advancing) return;
   if(engine.state.pendingCrisis && !engine.state.pendingOffer && !engine.state.activeEvent && !councilOpen() && menuScreen==='none')openCouncil(engine,draw);
@@ -2109,4 +2112,3 @@ canvas.addEventListener(
 window.addEventListener('resize', resizeCanvas);
 setMapSpritesLoadedCallback(() => draw());
 resizeCanvas();
-startAnimationLoop();
