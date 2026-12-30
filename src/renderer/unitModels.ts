@@ -9,7 +9,7 @@ export interface ArticulatedPalette {
   pants: string;
   plume: string;
   hat: string;
-  hatStyle: 'shako' | 'fez' | 'bicorne' | 'bearskin' | 'helm';
+  hatStyle: 'shako' | 'fez' | 'bicorne' | 'bearskin' | 'helm' | 'pickelhaube' | 'mitre' | 'tricorn' | 'bersaglieri' | 'papakha' | 'peasant';
   flag: string;
 }
 
@@ -144,11 +144,64 @@ export function getNationArticulatedPalette(unit: Unit, isFriendly: boolean): Ar
     hat: '#111827',
     hatStyle: 'shako' as const,
   };
-  return { ...p, flag };
+  const pal: ArticulatedPalette = { ...p, flag };
+
+  // Birlik türüne & ulusal elite göre özel tarihî üniforma / başlık dokunuşları
+  const tid = unit.typeId;
+  if (tid === 'militia' || tid === 'homeland_militia') {
+    pal.coat = '#6e5c49';
+    pal.coatDark = '#4e4134';
+    pal.trim = '#a89a86';
+    pal.pants = '#524940';
+    pal.hat = '#4a3d31';
+    pal.hatStyle = 'peasant';
+  } else if (tid === 'fr_old_guard') {
+    pal.hat = '#111827';
+    pal.hatStyle = 'bearskin';
+    pal.plume = '#ef4444';
+    pal.trim = '#facc15';
+  } else if (tid === 'pr_prussian_guard') {
+    pal.hat = '#111827';
+    pal.hatStyle = 'pickelhaube';
+    pal.trim = '#facc15';
+  } else if (tid === 'ot_hassa_infantry') {
+    pal.coat = '#991b1b';
+    pal.coatDark = '#7f1d1d';
+    pal.trim = '#facc15';
+    pal.hat = '#dc2626';
+    pal.hatStyle = 'fez';
+  } else if (tid === 'ru_imperial_grenadiers') {
+    pal.hat = '#d97706';
+    pal.hatStyle = 'mitre';
+    pal.trim = '#facc15';
+  } else if (tid === 'sw_carolean_guard') {
+    pal.hat = '#0f172a';
+    pal.hatStyle = 'tricorn';
+    pal.trim = '#facc15';
+  } else if (tid === 'it_bersaglieri') {
+    pal.coat = '#14532d';
+    pal.hat = '#111827';
+    pal.hatStyle = 'bersaglieri';
+    pal.plume = '#18181b';
+  } else if (tid === 'ru_cossack_cavalry') {
+    pal.coat = '#1e3a5f';
+    pal.hat = '#292524';
+    pal.hatStyle = 'papakha';
+    pal.plume = '#ef4444';
+  } else if (tid === 'au_hungarian_hussars') {
+    pal.coat = '#b91c1c';
+    pal.trim = '#facc15';
+    pal.plume = '#facc15';
+  } else if (tid === 'sp_tercio_guard') {
+    pal.coat = '#f8fafc';
+    pal.trim = '#dc2626';
+    pal.hatStyle = 'bicorne';
+  }
+  return pal;
 }
 
 /**
- * Ana yönlendirici: Her birim sınıfını kendi eklemli 2.5B tasarımı, yürüyüşü ve vuruş animasyonuyla çizer.
+ * Ana yönlendirici: Her birim sınıfını ve alt türünü kendi eklemli 2.5B tasarımı, yürüyüşü ve vuruş animasyonuyla çizer.
  */
 export function drawArticulatedUnit(
   ctx: CanvasRenderingContext2D,
@@ -160,6 +213,7 @@ export function drawArticulatedUnit(
   const def = UNIT_TYPES[unit.typeId];
   const pal = getNationArticulatedPalette(unit, isFriendly);
   const tier = def?.tier ?? 1;
+  const tid = unit.typeId;
   const isNaval = def?.unitClass === 'naval' || Boolean(unit.embarked);
 
   ctx.save();
@@ -167,29 +221,26 @@ export function drawArticulatedUnit(
   ctx.scale(pose.facing, 1);
 
   if (isNaval) {
-    const isBigShip =
-      !unit.embarked &&
-      (unit.typeId.includes('ship_of') ||
-        unit.typeId.includes('battleship') ||
-        unit.typeId.includes('ironclad') ||
-        tier >= 3);
-    drawArticulatedShip(ctx, pal, scale, pose, isBigShip, tier, Boolean(unit.embarked));
+    drawArticulatedShip(ctx, pal, scale, pose, tid, tier, Boolean(unit.embarked));
   } else if (def?.unitClass === 'cavalry') {
     const isHeavy =
-      unit.typeId.includes('heavy') ||
-      unit.typeId.includes('armored') ||
-      unit.typeId.includes('cuirassier') ||
-      unit.typeId.includes('imperial_cav') ||
-      tier >= 3;
-    drawArticulatedCavalry(ctx, pal, scale, pose, isHeavy, tier);
+      Boolean(def.isHeavy) ||
+      tid.includes('heavy') ||
+      tid.includes('armored') ||
+      tid.includes('cuirassier') ||
+      tid.includes('imperial_cav') ||
+      tid === 'fr_guard_cavalry';
+    const isLancer = tid === 'lancer' || tid === 'ru_cossack_cavalry';
+    drawArticulatedCavalry(ctx, pal, scale, pose, isHeavy, isLancer, tier);
   } else if (def?.unitClass === 'artillery') {
-    drawArticulatedArtillery(ctx, pal, scale, pose, tier);
+    drawArticulatedArtillery(ctx, pal, scale, pose, tid, tier);
   } else if (def?.unitClass === 'skirmisher') {
     drawArticulatedSkirmisher(ctx, pal, scale, pose, tier);
   } else if (def?.unitClass === 'depot') {
-    drawArticulatedDepot(ctx, pal, scale, pose);
+    drawArticulatedDepot(ctx, pal, scale, pose, tier);
   } else {
-    drawArticulatedInfantry(ctx, pal, scale, pose, tier);
+    const isMilitia = tid === 'militia' || tid === 'homeland_militia' || tid === 'trained_militia';
+    drawArticulatedInfantry(ctx, pal, scale, pose, tier, isMilitia, Boolean(def?.isElite));
   }
 
   ctx.restore();
@@ -215,6 +266,8 @@ function drawSoldierFigure(
     muzzleFlash?: number; // 0..1 namlu alevi
     tier: number;
     isSkirmisher?: boolean;
+    isMilitia?: boolean;
+    isElite?: boolean;
     noRifle?: boolean;
   }
 ): void {
@@ -296,22 +349,24 @@ function drawSoldierFigure(
   ctx.lineWidth = 0.8 * s;
   ctx.stroke();
 
-  // Çapraz beyaz/altın kayış & düğme şeridi
-  ctx.strokeStyle = pal.trim;
-  ctx.lineWidth = 1.15 * s;
-  ctx.beginPath();
-  ctx.moveTo(-2.8 * s, torsoTopY + 1.0 * s);
-  ctx.lineTo(2.6 * s, hipY - 1.2 * s);
-  ctx.moveTo(2.6 * s, torsoTopY + 1.0 * s);
-  ctx.lineTo(-2.6 * s, hipY - 1.2 * s);
-  ctx.stroke();
+  // Çapraz beyaz/altın kayış & düğme şeridi (milislerde çapraz kayış yok!)
+  if (!opts.isMilitia) {
+    ctx.strokeStyle = opts.isElite ? '#facc15' : pal.trim;
+    ctx.lineWidth = (opts.isElite ? 1.3 : 1.15) * s;
+    ctx.beginPath();
+    ctx.moveTo(-2.8 * s, torsoTopY + 1.0 * s);
+    ctx.lineTo(2.6 * s, hipY - 1.2 * s);
+    ctx.moveTo(2.6 * s, torsoTopY + 1.0 * s);
+    ctx.lineTo(-2.6 * s, hipY - 1.2 * s);
+    ctx.stroke();
 
-  // Apolet (yüksek çağ/elitlerde altın)
-  ctx.fillStyle = opts.tier >= 3 ? '#facc15' : pal.trim;
-  ctx.beginPath();
-  ctx.arc(-3.2 * s, torsoTopY + 1.4 * s, 1.3 * s, 0, Math.PI * 2);
-  ctx.arc(3.2 * s, torsoTopY + 1.4 * s, 1.3 * s, 0, Math.PI * 2);
-  ctx.fill();
+    // Apolet (yüksek çağ/elitlerde altın)
+    ctx.fillStyle = opts.tier >= 3 || opts.isElite ? '#facc15' : pal.trim;
+    ctx.beginPath();
+    ctx.arc(-3.2 * s, torsoTopY + 1.4 * s, 1.35 * s, 0, Math.PI * 2);
+    ctx.arc(3.2 * s, torsoTopY + 1.4 * s, 1.35 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Karşı serbest kol: öndeki bacağın tersine salınır!
   if (weight > 0.05 || opts.noRifle) {
@@ -383,6 +438,56 @@ function drawSoldierFigure(
     ctx.beginPath();
     ctx.arc(0.2 * s, headY - 3.4 * s, 2.6 * s, Math.PI * 1.15, Math.PI * 1.9);
     ctx.stroke();
+  } else if (pal.hatStyle === 'pickelhaube') {
+    // Prusya Muhafızları: sivri pirinç uçlu Pickelhaube miğferi
+    ctx.beginPath();
+    ctx.arc(0.2 * s, headY - 1.5 * s, 3.0 * s, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.3 * s;
+    ctx.beginPath();
+    ctx.moveTo(0.2 * s, headY - 4.3 * s);
+    ctx.lineTo(0.2 * s, headY - 7.6 * s);
+    ctx.stroke();
+  } else if (pal.hatStyle === 'mitre') {
+    // Rus İmparatorluk Grenadyeleri: yüksek pirinç alınlıklı Mitre şapkası
+    ctx.beginPath();
+    ctx.moveTo(-2.6 * s, headY - 1.2 * s);
+    ctx.lineTo(2.8 * s, headY - 1.2 * s);
+    ctx.lineTo(0.3 * s, headY - 8.2 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-1.4 * s, headY - 4.4 * s, 3.0 * s, 2.2 * s);
+  } else if (pal.hatStyle === 'tricorn') {
+    // İsveç Karolean: üç köşeli tricorn şapka
+    ctx.beginPath();
+    ctx.moveTo(-4.6 * s, headY - 1.4 * s);
+    ctx.lineTo(0.2 * s, headY - 5.4 * s);
+    ctx.lineTo(4.8 * s, headY - 1.4 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 0.8 * s;
+    ctx.stroke();
+  } else if (pal.hatStyle === 'bersaglieri') {
+    // İtalya Bersaglieri: geniş kenarlı + uzun siyah tüylü şapka
+    ctx.fillRect(-4.2 * s, headY - 2.2 * s, 8.4 * s, 1.3 * s);
+    ctx.beginPath();
+    ctx.arc(0.2 * s, headY - 2.2 * s, 2.6 * s, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 1.6 * s;
+    ctx.beginPath();
+    ctx.moveTo(-1.0 * s, headY - 3.6 * s);
+    ctx.quadraticCurveTo(-5.2 * s, headY - 4.4 * s, -5.8 * s, headY + 0.8 * s);
+    ctx.stroke();
+  } else if (pal.hatStyle === 'peasant') {
+    // Gönüllü Milis: sade kasket / başlık
+    ctx.beginPath();
+    ctx.arc(0.2 * s, headY - 1.4 * s, 2.8 * s, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(-2.4 * s, headY - 1.6 * s, 6.0 * s, 1.0 * s);
   } else {
     // Klasik 19. yy Şako + tüy sorguç
     ctx.fillRect(-2.6 * s, headY - 5.8 * s, 5.4 * s, 4.6 * s);
@@ -425,8 +530,8 @@ function drawSoldierFigure(
     ctx.lineTo(13.5 * s, -0.5 * s);
     ctx.stroke();
 
-    // Parlak çelik süngü (piyade için)
-    if (!opts.isSkirmisher) {
+    // Parlak çelik süngü (piyade için; gönüllü milislerde süngü yok!)
+    if (!opts.isSkirmisher && !opts.isMilitia) {
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 1.1 * s;
       ctx.beginPath();
@@ -455,20 +560,28 @@ function drawSoldierFigure(
 }
 
 // ---------------------------------------------------------------------------
-// 1) PİYADE (3 askerlik düzenli hat — IK yürüyüş & diz çökerek yaylım ateşi)
+// 1) PİYADE & MİLİS & ELİT MUHAFIZ (3 askerlik düzenli hat veya düzensiz milis)
 // ---------------------------------------------------------------------------
 function drawArticulatedInfantry(
   ctx: CanvasRenderingContext2D,
   pal: ArticulatedPalette,
   s: number,
   pose: UnitPoseState,
-  tier: number
+  tier: number,
+  isMilitia = false,
+  isElite = false
 ): void {
-  const positions = [
-    { x: -8.5 * s, y: -3.5 * s, phaseOff: 0, front: false },
-    { x: -0.5 * s, y: -1.0 * s, phaseOff: 0.14, front: false },
-    { x: 7.5 * s, y: 1.5 * s, phaseOff: 0.28, front: true },
-  ];
+  const positions = isMilitia
+    ? [
+        { x: -7.5 * s, y: -2.0 * s, phaseOff: 0, front: false },
+        { x: 1.5 * s, y: -3.2 * s, phaseOff: 0.35, front: false },
+        { x: 7.0 * s, y: 2.0 * s, phaseOff: 0.6, front: true },
+      ]
+    : [
+        { x: -8.5 * s, y: -3.5 * s, phaseOff: 0, front: false },
+        { x: -0.5 * s, y: -1.0 * s, phaseOff: 0.14, front: false },
+        { x: 7.5 * s, y: 1.5 * s, phaseOff: 0.28, front: true },
+      ];
 
   const baseStride = pose.stride ?? pose.t / (Math.PI * 2);
   const w = pose.phase === 'march' ? pose.weight ?? 1 : 0;
@@ -495,7 +608,7 @@ function drawArticulatedInfantry(
       aim = 0.06 + Math.sin(pose.nowMs * 0.0022 + pose.seed + pos.phaseOff) * 0.04;
     }
 
-    drawSoldierFigure(ctx, pos.x, pos.y, s * 0.96, pal, {
+    drawSoldierFigure(ctx, pos.x, pos.y, s * (isElite ? 1.02 : 0.96), pal, {
       stridePhase: baseStride + pos.phaseOff,
       walkWeight: w,
       dirX: pose.dirX,
@@ -505,6 +618,8 @@ function drawArticulatedInfantry(
       recoil,
       muzzleFlash,
       tier,
+      isMilitia,
+      isElite,
     });
   }
 }
@@ -576,6 +691,7 @@ function drawHorseAndRider(
   pose: UnitPoseState,
   horseColor: string,
   isHeavy: boolean,
+  isLancer: boolean,
   phaseOff: number
 ): void {
   const gallopPhase =
@@ -679,6 +795,15 @@ function drawHorseAndRider(
   ctx.lineWidth = 0.8 * s;
   ctx.stroke();
 
+  // Ağır süvari / Cuirassier at göğüs zırhı
+  if (isHeavy) {
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.6 * s;
+    ctx.beginPath();
+    ctx.arc(5.5 * s, -1.2 * s, 4.2 * s, -0.7, 0.8);
+    ctx.stroke();
+  }
+
   // Ön taraf bacakları (gövde önünde)
   drawGallopLeg(false, 1, horseColor);
   drawGallopLeg(true, 1, horseColor);
@@ -713,57 +838,104 @@ function drawHorseAndRider(
   ctx.lineWidth = 0.8 * s;
   ctx.stroke();
 
-  // Baş & Miğfer/Şako
+  // Baş & Miğfer/Şako/Papakha
   ctx.fillStyle = '#f5cba7';
   ctx.beginPath();
   ctx.arc(0.3 * s, -15.2 * s, 2.4 * s, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = isHeavy ? '#cbd5e1' : pal.hat;
-  ctx.beginPath();
-  ctx.arc(0.3 * s, -16.4 * s, 2.8 * s, Math.PI, 0);
-  ctx.fill();
-  ctx.strokeStyle = pal.plume;
-  ctx.lineWidth = 1.5 * s;
-  ctx.beginPath();
-  ctx.moveTo(0.2 * s, -19.0 * s);
-  ctx.quadraticCurveTo(-3.2 * s, -19.6 * s, -4.4 * s, -16.2 * s);
-  ctx.stroke();
-
-  // Eklemli Kılıç Kolu (%27 salınım, %49 temas)
-  const saberAng = isAtk
-    ? atkP < 0.34
-      ? -1.65 - (atkP / 0.34) * 0.65
-      : -2.3 + Math.min(1, (atkP - 0.34) / 0.34) * 2.95
-    : pose.phase === 'march'
-      ? -0.95 + Math.sin(gallopPhase) * 0.14
-      : -1.15;
-
-  ctx.save();
-  ctx.translate(1.8 * s, -10.4 * s);
-  ctx.rotate(saberAng);
-  ctx.strokeStyle = pal.coat;
-  ctx.lineWidth = 2.0 * s;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(4.2 * s, 0);
-  ctx.stroke();
-  // Eğri çelik süvari kılıcı
-  ctx.strokeStyle = '#f1f5f9';
-  ctx.lineWidth = 1.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(4.0 * s, 0);
-  ctx.quadraticCurveTo(9.5 * s, -1.5 * s, 14.2 * s, -0.4 * s);
-  ctx.stroke();
-  ctx.restore();
-
-  // Parlak Gümüş Kılıç Savurma İzi (Vuruş anında!)
-  if (isAtk && atkP >= 0.34 && atkP <= 0.78) {
-    const slashFade = 1 - (atkP - 0.34) / 0.44;
-    ctx.strokeStyle = `rgba(248, 250, 252, ${(slashFade * 0.85).toFixed(2)})`;
-    ctx.lineWidth = 3.0 * s;
+  if (pal.hatStyle === 'papakha') {
+    // Kazak Süvarisi: kürklü papakha başlık
+    ctx.fillStyle = '#292524';
     ctx.beginPath();
-    ctx.arc(3.5 * s, -10.0 * s, 13.5 * s, -1.6, 0.55);
+    ctx.roundRect(-2.6 * s, -20.6 * s, 5.8 * s, 5.0 * s, 2.0 * s);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-1.4 * s, -21.2 * s, 3.2 * s, 1.3 * s);
+  } else {
+    ctx.fillStyle = isHeavy ? '#cbd5e1' : pal.hat;
+    ctx.beginPath();
+    ctx.arc(0.3 * s, -16.4 * s, 2.8 * s, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = pal.plume;
+    ctx.lineWidth = 1.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(0.2 * s, -19.0 * s);
+    ctx.quadraticCurveTo(-3.2 * s, -19.6 * s, -4.4 * s, -16.2 * s);
     ctx.stroke();
+  }
+
+  // Eklemli Silah Kolu: Mızraklı Süvari/Kazak için uzun flamalı MIZRAK, diğerleri için KILIÇ!
+  if (isLancer) {
+    const lanceAng = isAtk
+      ? atkP < 0.28
+        ? -0.45 + (atkP / 0.28) * 0.42
+        : -0.03 + Math.sin(atkP * Math.PI) * 0.08
+      : pose.phase === 'march'
+        ? -0.55 + Math.sin(gallopPhase) * 0.06
+        : -0.88;
+    const thrust = isAtk && atkP >= 0.28 && atkP <= 0.72 ? Math.sin(((atkP - 0.28) / 0.44) * Math.PI) * 5.5 * s : 0;
+    ctx.save();
+    ctx.translate(1.8 * s + thrust, -10.2 * s);
+    ctx.rotate(lanceAng);
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(-8 * s, 0);
+    ctx.lineTo(19 * s, 0);
+    ctx.stroke();
+    // Çelik mızrak ucu
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(19 * s, -1.2 * s);
+    ctx.lineTo(23.5 * s, 0);
+    ctx.lineTo(19 * s, 1.2 * s);
+    ctx.closePath();
+    ctx.fill();
+    // Dalgalanan mızrak flaması
+    const fw = Math.sin(pose.nowMs * 0.007 + pose.seed + phaseOff) * 1.4 * s;
+    ctx.fillStyle = pal.flag;
+    ctx.beginPath();
+    ctx.moveTo(16.5 * s, 0.4 * s);
+    ctx.lineTo(11.0 * s, 3.6 * s + fw);
+    ctx.lineTo(13.5 * s, 0.4 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else {
+    const saberAng = isAtk
+      ? atkP < 0.34
+        ? -1.65 - (atkP / 0.34) * 0.65
+        : -2.3 + Math.min(1, (atkP - 0.34) / 0.34) * 2.95
+      : pose.phase === 'march'
+        ? -0.95 + Math.sin(gallopPhase) * 0.14
+        : -1.15;
+
+    ctx.save();
+    ctx.translate(1.8 * s, -10.4 * s);
+    ctx.rotate(saberAng);
+    ctx.strokeStyle = pal.coat;
+    ctx.lineWidth = 2.0 * s;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(4.2 * s, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = (isHeavy ? 2.1 : 1.6) * s;
+    ctx.beginPath();
+    ctx.moveTo(4.0 * s, 0);
+    if (isHeavy) ctx.lineTo(15.2 * s, 0);
+    else ctx.quadraticCurveTo(9.5 * s, -1.5 * s, 14.2 * s, -0.4 * s);
+    ctx.stroke();
+    ctx.restore();
+
+    if (isAtk && atkP >= 0.34 && atkP <= 0.78) {
+      const slashFade = 1 - (atkP - 0.34) / 0.44;
+      ctx.strokeStyle = `rgba(248, 250, 252, ${(slashFade * 0.85).toFixed(2)})`;
+      ctx.lineWidth = 3.0 * s;
+      ctx.beginPath();
+      ctx.arc(3.5 * s, -10.0 * s, 13.5 * s, -1.6, 0.55);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -775,33 +947,37 @@ function drawArticulatedCavalry(
   s: number,
   pose: UnitPoseState,
   isHeavy: boolean,
+  isLancer: boolean,
   _tier: number
 ): void {
-  // Arka atlı + ön atlı (2.5B derinlik)
-  drawHorseAndRider(ctx, -4.5 * s, -2.5 * s, s * 0.88, pal, pose, '#6b3f24', isHeavy, 0.7);
-  drawHorseAndRider(ctx, 4.5 * s, 2.0 * s, s * 0.96, pal, pose, '#8c5330', isHeavy, 0);
+  const rearHorse = isHeavy ? '#3b2416' : '#6b3f24';
+  const frontHorse = isHeavy ? '#54321e' : '#8c5330';
+  const szMul = isHeavy ? 1.04 : 0.96;
+  drawHorseAndRider(ctx, -4.5 * s, -2.5 * s, s * 0.88 * szMul, pal, pose, rearHorse, isHeavy, isLancer, 0.7);
+  drawHorseAndRider(ctx, 4.5 * s, 2.0 * s, s * 0.96 * szMul, pal, pose, frontHorse, isHeavy, isLancer, 0);
 }
 
 // ---------------------------------------------------------------------------
-// 4) TOPÇU BATARYASI (Dönen tekerlek + namlu geri tepmesi + 2 topçu neferi)
+// 4) TOPÇU BATARYASI (Hafif / Sahra / Yivli / Ağır Çelik & İmparatorluk Topçusu)
 // ---------------------------------------------------------------------------
 function drawArticulatedArtillery(
   ctx: CanvasRenderingContext2D,
   pal: ArticulatedPalette,
   s: number,
   pose: UnitPoseState,
+  unitTypeId: string,
   tier: number
 ): void {
+  const isImperial = unitTypeId === 'ot_imperial_artillery';
+  const isHeavySteel = tier >= 4 || unitTypeId === 'steel_artillery' || isImperial;
   const isAtk = pose.phase === 'attack';
   const atkP = isAtk ? pose.t : 0;
-  // Geri tepme eğrisi: %24 ateş, hemen -7.5px geri teper, sonra yerine döner
   const recoilPx =
     isAtk && atkP >= 0.24
       ? atkP < 0.38
         ? ((atkP - 0.24) / 0.14) * 7.5
         : Math.max(0, (1 - (atkP - 0.38) / 0.62) * 7.5)
       : 0;
-  // Tekerlek dönüşü: kat edilen mesafe / yarıçap radyan!
   const wheelRadiusWorld = 12;
   const wheelRot =
     pose.phase === 'march'
@@ -809,7 +985,7 @@ function drawArticulatedArtillery(
       : -recoilPx / 5.6;
   const muzzleFlash = isAtk && atkP >= 0.24 && atkP <= 0.38 ? 1 - Math.abs(atkP - 0.28) / 0.1 : 0;
 
-  // Arka topçu neferi (fitil / harbi ile)
+  // Arka topçu neferi (Sv.2+ ikinci gözcü neferle!)
   drawSoldierFigure(ctx, -11.5 * s, -1.0 * s, s * 0.92, pal, {
     stridePhase: pose.stride ?? pose.t / (Math.PI * 2),
     walkWeight: pose.phase === 'march' ? pose.weight ?? 1 : 0,
@@ -819,24 +995,37 @@ function drawArticulatedArtillery(
     tier,
     noRifle: true,
   });
+  if (tier >= 2) {
+    drawSoldierFigure(ctx, -5.5 * s, -4.5 * s, s * 0.84, pal, {
+      stridePhase: (pose.stride ?? 0) + 0.35,
+      walkWeight: pose.phase === 'march' ? pose.weight ?? 1 : 0,
+      dirX: pose.dirX,
+      dirY: pose.dirY,
+      tier,
+      noRifle: true,
+    });
+  }
 
   // Top Kundak & Namlu (geri tepme ile kayar!)
   ctx.save();
   ctx.translate(-recoilPx * s, 0);
 
-  // Ahşap top kundağı
-  ctx.strokeStyle = '#5c3a21';
-  ctx.lineWidth = 3.2 * s;
+  ctx.strokeStyle = tier >= 3 ? '#334155' : '#5c3a21';
+  ctx.lineWidth = (isHeavySteel ? 3.8 : 3.2) * s;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(-10.5 * s, 7.2 * s);
   ctx.lineTo(3.5 * s, 1.0 * s);
   ctx.stroke();
 
-  // Bronz (Çağ 1-2) veya Çelik Yivli (Çağ 3-4) Top Namlusu
-  const barrelGrad = ctx.createLinearGradient(0, -4 * s, 0, 2 * s);
-  if (tier >= 3) {
-    barrelGrad.addColorStop(0, '#94a3b8');
+  const barrelLen = (tier === 1 ? 12.2 : tier === 2 ? 14.5 : isHeavySteel ? 17.5 : 16.0) * s;
+  const barrelGrad = ctx.createLinearGradient(0, -4.5 * s, 0, 2.5 * s);
+  if (isImperial) {
+    barrelGrad.addColorStop(0, '#fde047');
+    barrelGrad.addColorStop(0.45, '#92400e');
+    barrelGrad.addColorStop(1, '#292524');
+  } else if (tier >= 3) {
+    barrelGrad.addColorStop(0, '#cbd5e1');
     barrelGrad.addColorStop(0.5, '#334155');
     barrelGrad.addColorStop(1, '#0f172a');
   } else {
@@ -846,29 +1035,38 @@ function drawArticulatedArtillery(
   }
   ctx.fillStyle = barrelGrad;
   ctx.beginPath();
-  ctx.moveTo(-3.5 * s, -2.5 * s);
-  ctx.lineTo(14.5 * s, -4.2 * s);
-  ctx.lineTo(14.5 * s, -0.4 * s);
-  ctx.lineTo(-3.5 * s, 2.2 * s);
+  ctx.moveTo(-3.5 * s, (isHeavySteel ? -3.4 : -2.5) * s);
+  ctx.lineTo(barrelLen, (isHeavySteel ? -4.8 : -4.2) * s);
+  ctx.lineTo(barrelLen, (isHeavySteel ? 0.4 : -0.4) * s);
+  ctx.lineTo(-3.5 * s, (isHeavySteel ? 3.0 : 2.2) * s);
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 0.9 * s;
   ctx.stroke();
 
-  // Dönen 8 parmaklı top tekerleği
+  if (isHeavySteel) {
+    ctx.fillStyle = isImperial ? '#78350f' : '#475569';
+    ctx.strokeStyle = isImperial ? '#facc15' : '#94a3b8';
+    ctx.lineWidth = 1.1 * s;
+    ctx.beginPath();
+    ctx.roundRect(1.5 * s, -7.2 * s, 3.4 * s, 11.5 * s, 1.0 * s);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   const wx = 1.5 * s;
   const wy = 4.2 * s;
-  const wr = 5.6 * s;
+  const wr = (isHeavySteel ? 6.2 : 5.6) * s;
   ctx.save();
   ctx.translate(wx, wy);
   ctx.rotate(wheelRot);
-  ctx.strokeStyle = '#451a03';
-  ctx.lineWidth = 2.0 * s;
+  ctx.strokeStyle = tier >= 3 ? '#1e293b' : '#451a03';
+  ctx.lineWidth = 2.1 * s;
   ctx.beginPath();
   ctx.arc(0, 0, wr, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = '#78350f';
+  ctx.strokeStyle = tier >= 3 ? '#64748b' : '#78350f';
   ctx.lineWidth = 1.0 * s;
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 4;
@@ -883,20 +1081,19 @@ function drawArticulatedArtillery(
   ctx.fill();
   ctx.restore();
 
-  // Büyük Top Namlu Alevi (ateş anında!)
   if (muzzleFlash > 0.05) {
     const f = Math.min(1, muzzleFlash);
     ctx.fillStyle = `rgba(251, 146, 60, ${(f * 0.9).toFixed(2)})`;
     ctx.beginPath();
-    ctx.moveTo(14.8 * s, -2.3 * s);
-    ctx.lineTo((14.8 + 14 * f) * s, -8.5 * f * s);
-    ctx.lineTo((14.8 + 18 * f) * s, -2.3 * s);
-    ctx.lineTo((14.8 + 14 * f) * s, 4.0 * f * s);
+    ctx.moveTo(barrelLen + 0.3 * s, -2.3 * s);
+    ctx.lineTo(barrelLen + 14 * f * s, -8.5 * f * s);
+    ctx.lineTo(barrelLen + 18 * f * s, -2.3 * s);
+    ctx.lineTo(barrelLen + 14 * f * s, 4.0 * f * s);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = `rgba(254, 249, 195, ${(f * 0.95).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(17.5 * s, -2.3 * s, 4.5 * f * s, 0, Math.PI * 2);
+    ctx.arc(barrelLen + 2.8 * s, -2.3 * s, 4.5 * f * s, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -904,36 +1101,39 @@ function drawArticulatedArtillery(
 }
 
 // ---------------------------------------------------------------------------
-// 5) DONANMA (Yelkenli Kalyon / Zırhlı — şişen yelkenler & borda ateşi!)
+// 5) DONANMA (Nakliye / Korvet / Fırkateyn / Hat Gemisi / Buharlı / Zırhlı!)
 // ---------------------------------------------------------------------------
 function drawArticulatedShip(
   ctx: CanvasRenderingContext2D,
   pal: ArticulatedPalette,
   s: number,
   pose: UnitPoseState,
-  isBigShip: boolean,
+  unitTypeId: string,
   tier: number,
   isEmbarked: boolean
 ): void {
-  const isIronclad = !isEmbarked && tier >= 3;
+  const isIronclad = !isEmbarked && (unitTypeId === 'ironclad' || unitTypeId === 'uk_royal_ironclad' || unitTypeId === 'armored_cruiser' || tier >= 4);
+  const isSteam = !isEmbarked && (isIronclad || unitTypeId === 'steam_frigate' || unitTypeId === 'steam_battleship' || tier === 3);
+  const isBigShip =
+    !isEmbarked &&
+    (unitTypeId.includes('ship_of') || unitTypeId.includes('battleship') || unitTypeId.includes('ironclad'));
+  const isDoubleDeck = !isEmbarked && !isIronclad && isBigShip;
   const isAtk = pose.phase === 'attack';
   const atkP = isAtk ? pose.t : 0;
   const sailPuff =
     (pose.phase === 'march' ? 1.35 : 1.0) + Math.sin(pose.nowMs * 0.003 + pose.seed) * 0.1;
 
   ctx.save();
-  // Borda ateşi geri tepme yatışı
-  if (isAtk && atkP >= 0.18 && atkP <= 0.65) {
-    ctx.rotate(-Math.sin(((atkP - 0.18) / 0.47) * Math.PI) * 0.1);
+  if (isAtk && atkP >= 0.16 && atkP <= 0.65) {
+    ctx.rotate(-Math.sin(((atkP - 0.16) / 0.49) * Math.PI) * 0.1);
   }
 
-  // Gemi gövdesi (ahşap veya çelik zırhlı)
-  const hullW = (isBigShip ? 19 : isEmbarked ? 13 : 16) * s;
+  const hullW = (isBigShip ? 20 : isEmbarked ? 13 : unitTypeId === 'corvette' ? 14.5 : 16.5) * s;
   ctx.fillStyle = isIronclad ? '#334155' : '#5c3317';
   ctx.beginPath();
-  ctx.moveTo(-hullW, 2 * s);
-  ctx.lineTo(hullW * 0.85, 2 * s);
-  ctx.lineTo(hullW * 1.15, 6.5 * s);
+  ctx.moveTo(-hullW, (isDoubleDeck ? -0.5 : 2) * s);
+  ctx.lineTo(hullW * 0.85, (isDoubleDeck ? -0.5 : 2) * s);
+  ctx.lineTo(hullW * (isIronclad ? 1.28 : 1.15), 6.5 * s);
   ctx.lineTo(-hullW * 0.82, 8.5 * s);
   ctx.closePath();
   ctx.fill();
@@ -941,19 +1141,40 @@ function drawArticulatedShip(
   ctx.lineWidth = 1.0 * s;
   ctx.stroke();
 
-  // Sarı/Altın borda şeridi + top lombozları
-  ctx.fillStyle = isIronclad ? '#64748b' : '#eab308';
-  ctx.fillRect(-hullW * 0.72, 3.6 * s, hullW * 1.45, 1.5 * s);
+  ctx.fillStyle = isIronclad ? (unitTypeId === 'uk_royal_ironclad' ? '#eab308' : '#64748b') : '#eab308';
+  ctx.fillRect(-hullW * 0.72, 3.8 * s, hullW * 1.45, 1.4 * s);
+  if (isDoubleDeck) {
+    ctx.fillRect(-hullW * 0.68, 1.0 * s, hullW * 1.38, 1.3 * s);
+  }
+
+  if (isIronclad) {
+    const turretCount = unitTypeId === 'uk_royal_ironclad' ? 2 : 1;
+    const txList = turretCount === 2 ? [-7 * s, 6.5 * s] : [5 * s];
+    for (const tx of txList) {
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 0.9 * s;
+      ctx.beginPath();
+      ctx.roundRect(tx - 4 * s, -3.5 * s, 8 * s, 5.5 * s, 2.2 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.moveTo(tx + 3 * s, -1.5 * s);
+      ctx.lineTo(tx + 10.5 * s, -2.2 * s);
+      ctx.stroke();
+    }
+  }
 
   const portCount = isBigShip ? 4 : isEmbarked ? 2 : 3;
   for (let i = 0; i < portCount; i++) {
-    const px = (-hullW * 0.52 + (i * hullW * 1.05) / Math.max(1, portCount - 1));
+    const px = -hullW * 0.52 + (i * hullW * 1.05) / Math.max(1, portCount - 1);
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(px - 1.1 * s, 3.5 * s, 2.2 * s, 1.7 * s);
+    ctx.fillRect(px - 1.1 * s, 3.7 * s, 2.2 * s, 1.6 * s);
 
-    // Borda ateşi lomboz alevleri (sıralı ateşleme!)
     if (isAtk) {
-      const fireT = 0.2 + i * 0.08;
+      const fireT = 0.16 + i * 0.115;
       const d = Math.abs(atkP - fireT);
       if (d < 0.1) {
         const f = 1 - d / 0.1;
@@ -965,52 +1186,66 @@ function drawArticulatedShip(
     }
   }
 
-  // Zırhlıda baca + duman
-  if (isIronclad) {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(-3.5 * s, -12 * s, 4.2 * s, 14 * s);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(-3.5 * s, -9 * s, 4.2 * s, 2.2 * s);
+  if (isSteam) {
+    const stacks = isIronclad ? [-5.5 * s, 0.5 * s] : [-2.5 * s];
+    for (const sx of stacks) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(sx - 2 * s, -13 * s, 3.8 * s, 15 * s);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(sx - 2 * s, -10 * s, 3.8 * s, 2.1 * s);
+    }
   }
 
-  // Direkler ve Rüzgârda Şişen Yelkenler
-  const masts = isBigShip ? [-8.5, 0, 8.0] : isEmbarked ? [0] : [-5.5, 4.5];
-  for (let i = 0; i < masts.length; i++) {
-    const mx = masts[i] * s;
-    const mh = (i === 1 && isBigShip ? 22 : isBigShip ? 18 : 17) * s;
-    ctx.strokeStyle = '#3b2416';
-    ctx.lineWidth = 1.6 * s;
-    ctx.beginPath();
-    ctx.moveTo(mx, 2 * s);
-    ctx.lineTo(mx, -mh);
-    ctx.stroke();
+  if (!isIronclad) {
+    const masts = isBigShip ? [-8.5, 0, 8.0] : isEmbarked ? [0] : [-5.5, 4.5];
+    for (let i = 0; i < masts.length; i++) {
+      const mx = masts[i] * s;
+      const mh = (i === 1 && isBigShip ? 23 : isBigShip ? 19 : 17) * s;
+      ctx.strokeStyle = '#3b2416';
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.moveTo(mx, 2 * s);
+      ctx.lineTo(mx, -mh);
+      ctx.stroke();
 
-    // Şişkin bez yelken
-    const sw = (isBigShip ? 6.5 : 6.0) * s * sailPuff;
-    ctx.fillStyle = isEmbarked ? '#fef3c7' : '#f8fafc';
+      const sw = (isBigShip ? 6.8 : 6.0) * s * sailPuff;
+      ctx.fillStyle = isEmbarked ? '#fef3c7' : '#f8fafc';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.8 * s;
+      ctx.beginPath();
+      ctx.moveTo(mx, -mh + 2 * s);
+      ctx.quadraticCurveTo(mx + sw, -mh * 0.5, mx, -2 * s);
+      ctx.lineTo(mx - 2.2 * s, -3 * s);
+      ctx.quadraticCurveTo(mx + sw * 0.45, -mh * 0.5, mx - 1.8 * s, -mh + 2 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const wave = Math.sin(pose.nowMs * 0.006 + pose.seed + i) * 1.4 * s;
+      ctx.fillStyle = pal.flag;
+      ctx.beginPath();
+      ctx.moveTo(mx, -mh);
+      ctx.lineTo(mx + 6 * s, -mh + 1.5 * s + wave);
+      ctx.lineTo(mx, -mh + 3.2 * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
     ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 0.8 * s;
+    ctx.lineWidth = 1.3 * s;
     ctx.beginPath();
-    ctx.moveTo(mx, -mh + 2 * s);
-    ctx.quadraticCurveTo(mx + sw, -mh * 0.5, mx, -2 * s);
-    ctx.lineTo(mx - 2.2 * s, -3 * s);
-    ctx.quadraticCurveTo(mx + sw * 0.45, -mh * 0.5, mx - 1.8 * s, -mh + 2 * s);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(-11 * s, 2 * s);
+    ctx.lineTo(-11 * s, -15 * s);
     ctx.stroke();
-
-    // Direk tepesinde ulus flaması
-    const wave = Math.sin(pose.nowMs * 0.006 + pose.seed + i) * 1.4 * s;
     ctx.fillStyle = pal.flag;
     ctx.beginPath();
-    ctx.moveTo(mx, -mh);
-    ctx.lineTo(mx + 6 * s, -mh + 1.5 * s + wave);
-    ctx.lineTo(mx, -mh + 3.2 * s);
+    ctx.moveTo(-11 * s, -15 * s);
+    ctx.lineTo(-4 * s, -13 * s);
+    ctx.lineTo(-11 * s, -11 * s);
     ctx.closePath();
     ctx.fill();
   }
 
-  // Yürüyüşte pruva köpüğü
   if (pose.phase === 'march') {
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.8)';
     ctx.lineWidth = 1.8 * s;
@@ -1026,25 +1261,36 @@ function drawArticulatedShip(
 }
 
 // ---------------------------------------------------------------------------
-// 6) İKMAL ARABASI (Tenteli vagon + dönen tekerlekler + koşum atı)
+// 6) İKMAL (Sv.1 Araba / Sv.2 Sahra Deposu / Sv.3 Buharlı Lojistik Vagonu)
 // ---------------------------------------------------------------------------
 function drawArticulatedDepot(
   ctx: CanvasRenderingContext2D,
   pal: ArticulatedPalette,
   s: number,
-  pose: UnitPoseState
+  pose: UnitPoseState,
+  tier = 1
 ): void {
-  // Tekerlek dönüşü = mesafe / yarıçap radyan
   const wheelRot = pose.phase === 'march' ? (pose.travelPx ?? pose.t * 10) / 10 : 0;
 
-  // Tenteli kasa
-  ctx.fillStyle = '#e7dfd0';
-  ctx.strokeStyle = '#6b5b4b';
-  ctx.lineWidth = 1.0 * s;
-  ctx.beginPath();
-  ctx.roundRect(-13 * s, -9 * s, 16 * s, 11 * s, [6 * s, 6 * s, 1 * s, 1 * s]);
-  ctx.fill();
-  ctx.stroke();
+  if (tier >= 3) {
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.0 * s;
+    ctx.beginPath();
+    ctx.roundRect(-13 * s, -9.5 * s, 19 * s, 11.5 * s, 2.5 * s);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(2 * s, -14.5 * s, 2.8 * s, 5.2 * s);
+  } else {
+    ctx.fillStyle = tier === 2 ? '#dcd2bc' : '#e7dfd0';
+    ctx.strokeStyle = '#6b5b4b';
+    ctx.lineWidth = 1.0 * s;
+    ctx.beginPath();
+    ctx.roundRect(-13 * s, -9 * s, 16 * s, 11 * s, [6 * s, 6 * s, 1 * s, 1 * s]);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Ulus şeridi
   ctx.fillStyle = pal.flag;
