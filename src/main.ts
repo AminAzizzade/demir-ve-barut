@@ -14,6 +14,7 @@ import {
   renderGame,
   renderMinimap,
   SmokePuff,
+  UnitAttackEffect,
   UnitHitEffect,
   UnitMotionOverride,
 } from './renderer/mapRenderer.js';
@@ -311,6 +312,7 @@ let effects: FloatingEffect[] = [];
 let smokePuffs: SmokePuff[] = [];
 let projectiles: CombatProjectile[] = [];
 let hitEffects: UnitHitEffect[] = [];
+let attackEffects: UnitAttackEffect[] = [];
 let captureRipples: CaptureRipple[] = [];
 let animFrameId: number | null = null;
 let lastIdleRenderAt = 0;
@@ -481,6 +483,17 @@ function enqueueVisualEvents(events: VisualActionEvent[], staggerMs = 0): void {
       const style: CombatProjectile['style'] =
         atkCls === 'artillery' ? 'cannonball' : atkCls === 'naval' ? 'naval' : 'musket';
       const projDur = style === 'musket' ? 200 : 340;
+      const atkFacing: 1 | -1 = pt.x >= pf.x ? 1 : -1;
+      const atkAnimDur =
+        atkCls === 'artillery' ? 680 : atkCls === 'naval' ? 620 : atkCls === 'cavalry' ? 540 : 520;
+      if (atkUnit) {
+        attackEffects.push({
+          unitId: atkUnit.id,
+          facing: atkFacing,
+          createdAt: fireAt,
+          durationMs: atkAnimDur,
+        });
+      }
 
       if (atkCls === 'cavalry' && atkUnit) {
         activeLunges.push({
@@ -531,6 +544,14 @@ function enqueueVisualEvents(events: VisualActionEvent[], staggerMs = 0): void {
           createdAt: fireAt + 150,
           durationMs: cStyle === 'musket' ? 200 : 320,
         });
+        if (defUnit) {
+          attackEffects.push({
+            unitId: defUnit.id,
+            facing: pf.x >= pt.x ? 1 : -1,
+            createdAt: fireAt + 140,
+            durationMs: defCls === 'artillery' ? 640 : 500,
+          });
+        }
         if (atkUnit) {
           hitEffects.push({
             unitId: atkUnit.id,
@@ -658,7 +679,8 @@ function computeUnitMotions(now: number): {
       });
     }
 
-    motions.set(m.unitId, { worldX, worldY, facing, bob, tilt });
+    const marchPhase = (segIdx + localT) * Math.PI * (m.isCavalry ? 3.2 : 2.6);
+    motions.set(m.unitId, { worldX, worldY, facing, bob, tilt, isMarching: true, marchPhase });
     remaining.push(m);
   }
 
@@ -702,6 +724,7 @@ function renderCanvasFrame(now: number): void {
   smokePuffs = smokePuffs.filter((s) => now - s.createdAt < s.durationMs);
   projectiles = projectiles.filter((p) => now - p.createdAt < p.durationMs);
   hitEffects = hitEffects.filter((h) => now - h.createdAt < h.durationMs);
+  attackEffects = attackEffects.filter((a) => now - a.createdAt < a.durationMs);
   captureRipples = captureRipples.filter((r) => now - r.createdAt < r.durationMs);
 
   renderGame(ctx, canvas.width, canvas.height, engine.state, camera, {
@@ -720,6 +743,7 @@ function renderCanvasFrame(now: number): void {
     smokePuffs,
     projectiles,
     hitEffects,
+    attackEffects,
     showHexGrid,
   });
   renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
@@ -736,6 +760,7 @@ function startAnimationLoop(): void {
       smokePuffs.length > 0 ||
       projectiles.length > 0 ||
       hitEffects.length > 0 ||
+      attackEffects.length > 0 ||
       captureRipples.length > 0;
     if (hasBusyAnim || now - lastIdleRenderAt >= 55) {
       lastIdleRenderAt = now;

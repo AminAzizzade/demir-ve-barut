@@ -39,6 +39,15 @@ export interface UnitMotionOverride {
   facing: 1 | -1;
   bob: number;
   tilt?: number;
+  isMarching?: boolean;
+  marchPhase?: number;
+}
+
+export interface UnitAttackEffect {
+  unitId: string;
+  facing: 1 | -1;
+  createdAt: number;
+  durationMs: number;
 }
 
 export interface CombatProjectile {
@@ -81,6 +90,7 @@ export interface RenderSelection {
   smokePuffs?: SmokePuff[];
   projectiles?: CombatProjectile[];
   hitEffects?: UnitHitEffect[];
+  attackEffects?: UnitAttackEffect[];
   showHexGrid?: boolean;
 }
 
@@ -980,6 +990,14 @@ export function renderGame(
       });
     }
   }
+  const atkByUnit = new Map<string, { progress: number; facing: 1 | -1 }>();
+  if (sel.attackEffects && sel.attackEffects.length > 0) {
+    for (const a of sel.attackEffects) {
+      const el = nowAnimMs - a.createdAt;
+      if (el < 0 || el > a.durationMs) continue;
+      atkByUnit.set(a.unitId, { progress: el / a.durationMs, facing: a.facing });
+    }
+  }
   for (const unit of sortedUnits) {
     const motion = sel.unitMotions?.get(unit.id);
     let pos: { x: number; y: number };
@@ -1019,6 +1037,7 @@ export function renderGame(
     }
 
     const hitInfo = hitByUnit.get(unit.id);
+    const atkInfo = atkByUnit.get(unit.id);
     drawMiniatureArmy(
       ctx,
       unit,
@@ -1037,6 +1056,10 @@ export function renderGame(
         tilt: motion?.tilt,
         hitFlash: hitInfo?.flash ?? 0,
         shakeX: hitInfo?.shakeX ?? 0,
+        isMarching: motion?.isMarching,
+        marchPhase: motion?.marchPhase,
+        attackProgress: atkInfo?.progress,
+        attackFacing: atkInfo?.facing,
       }
     );
   }
