@@ -1,5 +1,13 @@
 import {applyTerrainEffects,imperial,imperialMarch,embarkCost} from './systems/nationalPowers.js';
-import {improveFort,recoverForts,forts} from './systems/redoubts.js';
+import {
+  coastalBatteries,
+  fireCoastalBatteries,
+  FortKind,
+  getFortBuildCost,
+  improveFort,
+  isCoastalLandTile,
+  recoverForts,
+} from './systems/redoubts.js';
 import {removeUnit} from './systems/unitLoss.js';
 import {computeUnitMaxMorale} from './systems/production.js';
 import { militaryTurn } from './systems/militaryTech.js';
@@ -1382,17 +1390,22 @@ export class GameEngine {
   }
 
   public upgradeRedoubt(coord:HexCoord){return improveFort(this.state,coord);}
-  public buildRedoubt(coord:HexCoord):boolean {
+  public buildCoastalBattery(coord:HexCoord):boolean { return this.buildRedoubt(coord,'coastal_battery'); }
+  public buildRedoubt(coord:HexCoord,kind:FortKind='fort'):boolean {
     const s=this.state,t=s.tiles[hexKey(coord)],n=s.nations[s.activeNationId];
     if(!t || t.ownerNationId!==s.activeNationId || t.terrain==='water' || t.terrain==='mountain' || t.cityId || getFacilityAt(s,coord))return false;
     const f=t.redoubt,occupant=getUnitAt(s,coord);
     if(occupant && (!f || occupant.nationId!==s.activeNationId))return false;
     if(f && (f.hp>=f.maxHp || f.nationId!==s.activeNationId))return false;
-    const {gold,industry}=f?{gold:40,industry:6}:forts[0];
+    if(!f && kind==='coastal_battery' && !isCoastalLandTile(s,coord))return false;
+    const {gold,industry}=f?{gold:40,industry:6}:getFortBuildCost(s,s.activeNationId,kind);
     if(n.gold<gold || n.industry<industry)return false;
     n.gold-=gold;n.industry-=industry;
     if(f)f.hp=Math.min(f.maxHp,f.hp+40);
-    else t.redoubt={nationId:s.activeNationId,level:1,hp:100,maxHp:100};
+    else if(kind==='coastal_battery'){
+      const hp=coastalBatteries[0].hp;
+      t.redoubt={nationId:s.activeNationId,level:1,hp,maxHp:hp,kind:'coastal_battery'};
+    }else t.redoubt={nationId:s.activeNationId,level:1,hp:100,maxHp:100,kind:'fort'};
     return true;
   }
 
@@ -1485,6 +1498,7 @@ export class GameEngine {
         startGreatProject: (pid) => this.startGreatProject(pid),
         selectDoctrine: (did) => this.selectDoctrine(did),
         triggerHomelandDefense: () => this.triggerHomelandDefense(),
+        buildRedoubt: (coord, kind) => this.buildRedoubt(coord, kind),
       });
       runTacticalAI(this.state, nextNationId, {
         moveUnit: (u, c) => this.moveUnit(u, c),
@@ -1513,6 +1527,7 @@ export class GameEngine {
 
     // 1) Ekonomi, nüfus, 7 seviyeli şehirler, erzak & açlık, tesisler, tersaneler, yedekler, projeler ve araştırma
     recoverForts(this.state,nationId);
+    for (const l of fireCoastalBatteries(this.state, nationId)) this.addLog(l);
     const ecoLogs = processTurnStartEconomy(this.state, nationId);
     for (const l of ecoLogs) this.addLog(l);
 

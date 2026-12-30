@@ -246,11 +246,12 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
   }
 
   const totalGold = Math.max(0, Math.floor(nation.gold));
-  // Hazine yüksekse rezerv tabanı oranı uygulanır, düşükse asgari taban hazineyi aşmaz
+  const netGold = nation.lastSummary?.netGold ?? 0;
+  const surplusTreasury = (totalGold >= 1400 && netGold >= 60) || totalGold >= 2200;
+  // Hazine fazlası varsa rezerv tabanı 300 altınla sınırlanır ki biriken para şehir/ordu/donanma/bataryaya aksın!
+  const rawReserve = Math.min(Math.floor(totalGold * 0.25), Math.max(base.minReserve, Math.floor(totalGold * reserveRatio)));
   const reserveFloor =
-    threatenedCityCount > 0
-      ? 0
-      : Math.min(Math.floor(totalGold * 0.25), Math.max(base.minReserve, Math.floor(totalGold * reserveRatio)));
+    threatenedCityCount > 0 ? 0 : surplusTreasury ? Math.min(300, rawReserve) : rawReserve;
   const spendableGold = Math.max(0, totalGold - reserveFloor);
 
   // Payları toplamda spendableGold'a normalize et
@@ -274,13 +275,14 @@ export function computeStrategicDirective(state: GameState, nationId: string): S
   const directive: StrategicDirective = {
     turn: state.turn,
     mode,
-    reason,
+    reason: surplusTreasury ? `${reason} (Hazine fazlası — geniş yatırım)` : reason,
     budget,
     primaryTargetEnemyId,
     primaryTargetCityId,
     bestWinChance: Number(bestWinChance.toFixed(2)),
     threatenedCityCount,
     armyIntegrity: Number(armyIntegrity.toFixed(2)),
+    surplusTreasury,
   };
 
   nation.strategicDirective = directive;

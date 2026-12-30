@@ -1,4 +1,11 @@
-import {forts,improveFort} from './redoubts.js';
+import {
+  countNationForts,
+  FortKind,
+  getFortBuildCost,
+  getFortUpgradeCost,
+  improveFort,
+  isCoastalLandTile,
+} from './redoubts.js';
 import type { OfficerBranch } from '../../data/generals.js';
 import { militaryPriority } from './militaryTech.js';
 import { buildingProject } from './buildingLevels.js';
@@ -79,6 +86,7 @@ export interface EconomyAICallbacks {
   startGreatProject?: (projectId: GreatProjectId) => boolean;
   selectDoctrine?: (doctrineId: string) => boolean;
   triggerHomelandDefense?: () => boolean;
+  buildRedoubt?: (coord: HexCoord, kind?: FortKind) => boolean;
 }
 
 /** Devlet karakterine göre teknoloji dalı ağırlıkları (V5 Tarım dalı eklendi) */
@@ -158,9 +166,10 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
   const atWar = enemyCities.length > 0 || state.turnOrder.some((o) => o !== nationId && areAtWar(state, nationId, o));
   const bankruptcy = nation.bankruptcyTurns ?? 0;
 
-  // Hiyerarşik Üst Akıl: Mod ('offense' | 'defense' | 'economy') ve Hazine Bütçe Dağıtımı
+  // Hiyerarşik Üst Akıl: Mod ('offense' | 'defense' | 'economy'), Hazine Fazlası ve Bütçe Dağıtımı
   const directive = getOrComputeStrategicDirective(state, nationId);
   const mode: StrategicMode = directive.mode;
+  const surplusTreasury = Boolean(directive.surplusTreasury);
   const budget = directive.budget;
   const ledger = {
     economyLimit: budget.economyGold,
@@ -356,21 +365,26 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
           const bPri = (b.level === 2 ? 35 : 0) + (countCityRegularBuildings(b,state) >= b.maxSlots ? 20 : 0) + (b.isCapital ? 15 : 0) + b.level * 4;
           return bPri - aPri;
         });
+      let upgradesDone = 0;
+      const maxUpgrades = surplusTreasury ? 2 : 1;
       for (const city of upgradeCandidates) {
         if (!canUpgradeCityLevel(state, city.id).ok) continue;
         const cost = getCityUpgradeCost(city);
         const cityReserve = isShort ? 40 : city.level <= 2 ? 40 : city.level <= 4 ? 80 : 140;
         if (cost && nation.gold >= cost.gold + cityReserve && nation.industry >= cost.industry) {
-          if (civilCb.upgradeCity(city.id)) break;
+          if (civilCb.upgradeCity(city.id)) {
+            upgradesDone++;
+            if (upgradesDone >= maxUpgrades) break;
+          }
         }
       }
     }
 
-    // 5) ŞEHİR BİNALARI + TARIM ALANLARI İNŞASI (İlk 1-2 Akademi şehir birikimine takılmasın)
+    // 5) ŞEHİR BİNALARI + TARIM ALANLARI İNŞASI (Hazine fazlasında tur başına 4 binaya kadar hızlan!)
     const academyCount = myCities.filter((c) => c.buildings.includes('academy') || c.buildings.includes('university')).length;
     const minAcademies = myCities.length >= 6 ? 2 : 1;
     if (bankruptcy < 2 && (academyCount < minAcademies || nation.gold > strategicSavings + 120)) {
-      constructSmartBuildings(state, nationId, myCities, frontierRefCities, foodRep, civilCb, mode);
+      constructSmartBuildings(state, nationId, myCities, frontierRefCities, foodRep, civilCb, mode, surplusTreasury ? 4 : 2);
     }
   };
   // Şehir yükseltme, üst kademe Tersane (Sv.2-4) veya Büyük Proje için akıllı altın biriktirme!
@@ -652,15 +666,54 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     ledger.economyLimit += Math.floor(unusedMil * 0.5);
     invest();
   }
-  if(!crisis && !threatened.size && nation.era>1 && state.activeNationId===nationId){
+  if(!crisis && (!threatened.size || nation.gold >= 600) && nation.era>1 && state.activeNationId===nationId){
     const candidates=Object.values(state.tiles).filter(t=>t.redoubt?.nationId===nationId &&
-      t.redoubt.level<nation.era && (t.redoubt.name || hexNeighbors(t.coord).some(c=>{
+      t.redoubt.level<nation.era && (t.redoubt.name || t.redoubt.kind==='coastal_battery' || hexNeighbors(t.coord).some(c=>{
         const owner=state.tiles[hexKey(c)]?.ownerNationId;
         return owner && owner!==nationId;
       }))).sort((a,b)=>a.redoubt!.level-b.redoubt!.level);
     for(const t of candidates){
-      const cost=forts[t.redoubt!.level];
-      if(nation.gold>=cost.gold+90 && nation.industry>=cost.industry+10 && improveFort(state,t.coord)) break;
+      const cost=getFortUpgradeCost(state,nationId,t.redoubt!);
+      if(cost && nation.gold>=cost.gold+90 && nation.industry>=cost.industry+10 && improveFort(state,t.coord)) break;
+    }
+  }
+  // Hazine fazlası veya savunma modunda stratejik Kıyı Bataryası / Sınır Tabyası inşası (artan maliyetle sınırlı)
+  if (!crisis && cb.buildRedoubt && state.activeNationId === nationId && nation.gold >= 600 && nation.industry >= 45) {
+    const portCities = myCities.filter((c) => c.isPort);
+    const batCount = countNationForts(state, nationId, 'coastal_battery');
+    const maxBatteries = Math.min(3, Math.ceil(portCities.length / 2));
+    if (portCities.length > 0 && batCount < maxBatteries && (surplusTreasury || mode === 'defense')) {
+      const batCost = getFortBuildCost(state, nationId, 'coastal_battery');
+      if (nation.gold >= batCost.gold + 260 && nation.industry >= batCost.industry + 15) {
+        const coastalSpot = Object.values(state.tiles).find(
+          (t) =>
+            t.ownerNationId === nationId &&
+            !t.cityId &&
+            !t.redoubt &&
+            isCoastalLandTile(state, t.coord) &&
+            !getUnitAt(state, t.coord) &&
+            portCities.some((p) => hexDistance(t.coord, p.coord) <= 2)
+        );
+        if (coastalSpot) cb.buildRedoubt(coastalSpot.coord, 'coastal_battery');
+      }
+    }
+    const fortCount = countNationForts(state, nationId, 'fort');
+    if (surplusTreasury && fortCount < 2) {
+      const fortCost = getFortBuildCost(state, nationId, 'fort');
+      if (nation.gold >= fortCost.gold + 400 && nation.industry >= fortCost.industry + 20) {
+        const borderSpot = Object.values(state.tiles).find(
+          (t) =>
+            t.ownerNationId === nationId &&
+            t.terrain !== 'water' &&
+            t.terrain !== 'mountain' &&
+            !t.cityId &&
+            !t.redoubt &&
+            !getUnitAt(state, t.coord) &&
+            frontierRefCities.some((ec) => hexDistance(t.coord, ec.coord) <= 5) &&
+            myCities.some((mc) => hexDistance(t.coord, mc.coord) <= 2)
+        );
+        if (borderSpot) cb.buildRedoubt(borderSpot.coord, 'fort');
+      }
     }
   }
 }
@@ -815,7 +868,8 @@ function constructSmartBuildings(
   enemyCities: City[],
   foodRep: ReturnType<typeof computeNationFoodReport>,
   cb: EconomyAICallbacks,
-  mode: StrategicMode = 'economy'
+  mode: StrategicMode = 'economy',
+  maxBuilds = 2
 ): void {
   const nation = state.nations[nationId];
   let totalCavAcad = 0;
@@ -857,7 +911,7 @@ function constructSmartBuildings(
   const priorities=new Map(myCities.map(c=>[c,priority(c)]));
   let started = 0;
   for (const city of [...myCities].sort((a,b)=>priorities.get(b)!-priorities.get(a)!)) {
-    if (started >= 2) break;
+    if (started >= maxBuilds) break;
     if (city.construction) continue;
 
     const isFrontier = enemyCities.some((ec) => hexDistance(city.coord, ec.coord) <= 7);

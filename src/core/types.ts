@@ -324,6 +324,8 @@ export interface StrategicDirective {
   bestWinChance: number;
   threatenedCityCount: number;
   armyIntegrity: number;
+  /** Hazine fazlası var mı? (1500+ altın ve pozitif akış -> agresif yatırım, proje, donanma, batarya) */
+  surplusTreasury?: boolean;
 }
 
 export interface NationGrandStrategy {
@@ -656,7 +658,7 @@ export interface ActiveGameEvent {
 
 export interface HexTile {
   provinceCityId?: string;
-  redoubt?: { hp:number; maxHp:number; level:1|2|3|4; nationId:string; name?:string };
+  redoubt?: { hp:number; maxHp:number; level:1|2|3|4; nationId:string; name?:string; kind?:'fort'|'coastal_battery' };
   coord: HexCoord;
   terrain: TerrainType;
   /** Altıgen kenarlarından akan nehirler (HEX_DIRECTIONS indeksleri 0..5) */

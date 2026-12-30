@@ -872,10 +872,15 @@ export function renderGame(
 
   for(const {tile,pos} of visibleForts){
       if(tile.redoubt){
-        ctx.save();ctx.fillStyle='#241c12';ctx.strokeStyle='#ffdb8a';ctx.lineWidth=2;
+        const isBattery = tile.redoubt.kind === 'coastal_battery';
+        ctx.save();
+        ctx.fillStyle = isBattery ? '#122638' : '#241c12';
+        ctx.strokeStyle = isBattery ? '#7ec8ff' : '#ffdb8a';
+        ctx.lineWidth = 2;
         drawHexPath(ctx,pos.x,pos.y,hexRadius*.69);ctx.fill();ctx.stroke();
-        ctx.font='bold '+Math.max(9,hexRadius*.55)+'px Georgia';ctx.textAlign='center';ctx.fillStyle='#ffdb8a';
-        ctx.fillText('♜',pos.x,pos.y+hexRadius*.15);
+        ctx.font='bold '+Math.max(9,hexRadius*.52)+'px Georgia';ctx.textAlign='center';
+        ctx.fillStyle = isBattery ? '#9ad8ff' : '#ffdb8a';
+        ctx.fillText(isBattery ? '⚓' : '♜',pos.x,pos.y+hexRadius*.15);
         healthStrip(ctx,pos.x,pos.y+hexRadius*.33,hexRadius*.84,tile.redoubt.hp/tile.redoubt.maxHp);
         ctx.font='bold '+Math.max(9,hexRadius*.34)+'px Georgia';
         ctx.lineWidth=3;ctx.strokeStyle='#140f0a';

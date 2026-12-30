@@ -930,8 +930,8 @@ function draw(): void {
         }
         draw();
       },
-      onRedoubt:(coord,upgrade)=>{
-        if(!(upgrade?engine.upgradeRedoubt(coord):engine.buildRedoubt(coord))) showToast('Boş dost kara alanı, hasarlı tabya veya yeterli kaynak gerekli.');
+      onRedoubt:(coord,upgrade,kind)=>{
+        if(!(upgrade?engine.upgradeRedoubt(coord):engine.buildRedoubt(coord,kind??'fort'))) showToast('Boş dost kara/kıyı alanı, hasarlı istihkâm veya yeterli kaynak gerekli.');
         menuOpen=false;draw();
       },
       onQuickSave: () => {

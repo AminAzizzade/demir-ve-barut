@@ -1,4 +1,12 @@
-import {forts,redoubtDefense} from '../core/systems/redoubts.js';
+import {
+  coastalBatteries,
+  FortKind,
+  forts,
+  getFortBuildCost,
+  getFortUpgradeCost,
+  isCoastalLandTile,
+  redoubtDefense,
+} from '../core/systems/redoubts.js';
 import {embarkCost} from '../core/systems/nationalPowers.js';
 import {
   AutoReinforceMode,
@@ -127,7 +135,7 @@ export interface HUDCallbacks {
   onRecruit: (cityId: string, typeId: string) => void;
   onUpgradeShipyard: (cityId: string) => void;
   onQueueNaval: (cityId: string, typeId: string) => void;
-  onRedoubt: (coord:HexCoord,upgrade?:boolean)=>void;
+  onRedoubt: (coord:HexCoord,upgrade?:boolean,kind?:FortKind)=>void;
   onBuildFacility: (coord: HexCoord) => void;
   onUpgradeFacility: (facilityId: string) => void;
   onRepairFacility: (facilityId: string) => void;
@@ -1086,10 +1094,17 @@ function renderHexMenu(
   function showFort(coord:HexCoord){
     const f=state.tiles[hexKey(coord)]?.redoubt;
     if(!f)return;
-    const next=forts[f.level],n=state.nations[state.playerNationId];
+    const isBattery=f.kind==='coastal_battery';
+    const n=state.nations[state.playerNationId];
+    const next=getFortUpgradeCost(state,f.nationId,f);
     const box=document.createElement('div');
     box.className='menu-hint';
-    box.textContent='♜ '+(f.name??forts[f.level-1].name)+' · Sv.'+f.level+' · '+NATIONS[f.nationId].name+' · '+f.hp+'/'+f.maxHp+' HP · +%'+redoubtDefense(f)+' savunma';
+    if(isBattery){
+      const spec=coastalBatteries[(f.level??1)-1];
+      box.textContent='⚓ '+(f.name??spec.name)+' · Sv.'+f.level+' · '+NATIONS[f.nationId].name+' · '+f.hp+'/'+f.maxHp+' HP · Gemilere '+spec.navalDmg+' hasar (Menzil '+spec.range+')';
+    }else{
+      box.textContent='♜ '+(f.name??forts[f.level-1].name)+' · Sv.'+f.level+' · '+NATIONS[f.nationId].name+' · '+f.hp+'/'+f.maxHp+' HP · +%'+redoubtDefense(f)+' savunma';
+    }
     menuEl.append(box);
     if(f.nationId!==state.playerNationId)return;
     const action=(upgrade:boolean,label:string,gold:number,industry:number,locked=false)=>{
@@ -1097,7 +1112,7 @@ function renderHexMenu(
       btn.className='btn small full-btn';
       btn.textContent=label+' · '+gold+' altın / '+industry+' sanayi';
       btn.disabled=locked || n.gold<gold || n.industry<industry;
-      btn.onclick=()=>cb.onRedoubt(coord,upgrade);
+      btn.onclick=()=>cb.onRedoubt(coord,upgrade,f.kind);
       menuEl.append(btn);
     };
     if(next)action(true,'Yükselt · '+next.name+' (Çağ '+(f.level+1)+')',next.gold,next.industry,n.era<=f.level);
@@ -1258,20 +1273,26 @@ function renderHexMenu(
   } else if (ctx.emptyCoord) {
     const check = canBuildArtilleryFacilityAt(state, state.playerNationId, ctx.emptyCoord);
     const earthwork=state.tiles[hexKey(ctx.emptyCoord)]?.redoubt;
+    const pNation=state.nations[state.playerNationId];
+    const fortCost=getFortBuildCost(state,state.playerNationId,'fort');
+    const coastal=isCoastalLandTile(state,ctx.emptyCoord);
+    const batCost=coastal?getFortBuildCost(state,state.playerNationId,'coastal_battery'):null;
     menuEl.classList.remove('hidden');
     menuEl.innerHTML = `
       <div class="menu-header">
         <strong>🏭 Arazi Tesis Kurulumu</strong>
         <button id="menu-close" class="close-x">✕</button>
       </div>
-      ${earthwork?'':'<button id="redoubt" class="btn small full-btn">Tabya kur · 110 altın / 20 sanayi</button>'}
+      ${earthwork?'':`<button id="redoubt" class="btn small full-btn" ${(pNation.gold<fortCost.gold||pNation.industry<fortCost.industry)?'disabled':''}>♜ Tabya Kur (#${fortCost.count+1}) · ${fortCost.gold} altın / ${fortCost.industry} sanayi</button>`}
+      ${earthwork||!batCost?'':`<button id="coastal-battery" class="btn small full-btn" ${(pNation.gold<batCost.gold||pNation.industry<batCost.industry)?'disabled':''}>⚓ Kıyı Bataryası Kur (#${batCost.count+1}) · ${batCost.gold} altın / ${batCost.industry} sanayi</button>`}
     `;
     if(earthwork){
-      menuEl.querySelector('strong')!.textContent='Arazi kalesi';
+      menuEl.querySelector('strong')!.textContent=earthwork.kind==='coastal_battery'?'⚓ Kıyı Topçu Bataryası':'♜ Arazi Kalesi';
       showFort(ctx.emptyCoord);
-    }else menuEl.insertAdjacentHTML('beforeend',`<div class="menu-hint">${check.reason}</div>
+    }else menuEl.insertAdjacentHTML('beforeend',`<div class="menu-hint">${coastal?'Kıyı bataryası yalnızca gemilere ateş eder (Menzil 2). ':''}${check.reason}</div>
       <button id="menu-build-fac" class="btn small full-btn" ${check.ok?'':'disabled'}>🏭 Topçu Atölyesi Kur (Sv.1)</button>`);
-    document.getElementById('redoubt')?.addEventListener('click',()=>cb.onRedoubt(ctx.emptyCoord!));
+    document.getElementById('redoubt')?.addEventListener('click',()=>cb.onRedoubt(ctx.emptyCoord!,false,'fort'));
+    document.getElementById('coastal-battery')?.addEventListener('click',()=>cb.onRedoubt(ctx.emptyCoord!,false,'coastal_battery'));
     document.getElementById('menu-build-fac')?.addEventListener('click', () => {
       if (ctx.emptyCoord) cb.onBuildFacility(ctx.emptyCoord);
     });
