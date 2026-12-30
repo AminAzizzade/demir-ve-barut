@@ -43,8 +43,15 @@ export interface UnitVisualAnim {
   shakeX?: number;
   isMarching?: boolean;
   marchPhase?: number;
+  travelPx?: number;
+  stride?: number;
+  weight?: number;
+  dirX?: number;
+  dirY?: number;
   attackProgress?: number; // 0..1 when actively attacking
   attackFacing?: 1 | -1;
+  visualHp?: number;
+  deadFade?: number; // 0..1 when dying
 }
 
 function unitPhase(unitId: string): number {
@@ -203,6 +210,11 @@ export function drawMiniatureArmy(
     nowMs,
     seed: phase,
     facing,
+    travelPx: anim?.travelPx,
+    stride: anim?.stride,
+    weight: anim?.weight,
+    dirX: anim?.dirX,
+    dirY: anim?.dirY,
   });
   ctx.restore();
 
@@ -314,7 +326,8 @@ export function drawMiniatureArmy(
   const barH = Math.max(3.4, 4.0 * scale);
   const bx = -barW / 2 + 3.5 * scale;
   const by = 15.5 * scale;
-  const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
+  const displayHp = anim?.visualHp !== undefined ? anim.visualHp : unit.hp;
+  const hpRatio = Math.max(0, Math.min(1, displayHp / Math.max(1, unit.maxHp)));
   const moraleRatio = Math.max(0, Math.min(1, unit.morale / Math.max(1, unit.maxMorale)));
 
   // Koyu yuvarlatÄ±lmÄ±ÅŸ Ã§erÃ§eve

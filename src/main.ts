@@ -8,8 +8,8 @@ import { NATIONS, PlayableNationId } from './data/nations.js';
 import { UNIT_TYPES } from './data/units.js';
 import { Camera } from './renderer/camera.js';
 import {
+  ActiveStrikeOverlay,
   CaptureRipple,
-  CombatProjectile,
   FloatingEffect,
   renderGame,
   renderMinimap,
@@ -18,6 +18,25 @@ import {
   UnitHitEffect,
   UnitMotionOverride,
 } from './renderer/mapRenderer.js';
+import {
+  ActionItem,
+  AnimSpeed,
+  CombatParticle,
+  createActionPlayer,
+  getStrikeTiming,
+  HEX_CENTER_SPACING,
+  LocalMuzzleFlash,
+  MARCH_MS_PER_HEX,
+  mix,
+  ParticleKind,
+  readAnimSpeed,
+  routePoint,
+  sat,
+  saveAnimSpeed,
+  ShipWakePoint,
+  smooth,
+  SPACING_SCALE,
+} from './renderer/actionPlayer.js';
 import { setMapSpritesLoadedCallback } from './renderer/mapSprites.js';
 import { CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
 import { MainMenuScreen, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
@@ -36,18 +55,6 @@ import {
 } from './net/multiplayer.js';
 
 const SAVE_STORAGE_KEY = 'demir_ve_barut_save_v1';
-
-interface MarchAnimation {
-  unitId: string;
-  pathCoords: HexCoord[];
-  waypoints: Array<{ x: number; y: number }>;
-  stepChanges: Map<string, StepOwnerChange>;
-  revealedKeys: Set<string>;
-  startTime: number;
-  msPerSegment: number;
-  isCavalry: boolean;
-  lastDustAt: number;
-}
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -296,26 +303,283 @@ let onboardingDismissed = (() => {
 let onboardingCityVisited = false;
 let onboardingUnitMoved = false;
 
-interface AttackLunge {
-  unitId: string;
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  startTime: number;
-  durationMs: number;
-}
+type ActionView =
+  | {
+      kind: 'march';
+      unitId: string;
+      pathCoords: HexCoord[];
+      waypoints: Array<{ x: number; y: number }>;
+      stepChanges: Map<string, StepOwnerChange>;
+      revealedKeys: Set<string>;
+      unitClass: string;
+      isNaval: boolean;
+      lastTrailF: number;
+      lastStepFoot: number;
+    }
+  | {
+      kind: 'camera';
+      from: { x: number; y: number; zoom: number };
+      to: { x: number; y: number; zoom: number };
+    }
+  | {
+      kind: 'strike';
+      attackerId: string | null;
+      defenderId: string | null;
+      attackerCoord: HexCoord;
+      defenderCoord: HexCoord;
+      a: { x: number; y: number };
+      b: { x: number; y: number };
+      dx: number;
+      dy: number;
+      unitClass: string;
+      targetIsSea: boolean;
+      targetIsCity: boolean;
+      damage: number;
+      reply: boolean;
+      contact: number;
+      release: number;
+      sword: boolean;
+      musket: boolean;
+      ship: boolean;
+      shots: LocalMuzzleFlash[];
+      ms: number;
+      fired?: boolean;
+    };
 
-let activeMarches: MarchAnimation[] = [];
-let activeLunges: AttackLunge[] = [];
+let animSpeed: AnimSpeed = readAnimSpeed();
+let actionLocked = false;
+let activeUnitMotions = new Map<string, UnitMotionOverride>();
+let activeTileOwnerOverrides = new Map<string, string | null>();
+let activeStrikeOverlay: ActiveStrikeOverlay | null = null;
+let activeScreenShake = 0;
+let visualHpOverrides = new Map<string, number>();
+let shipWakes = new Map<string, ShipWakePoint[]>();
+let combatParticles: CombatParticle[] = [];
 let effects: FloatingEffect[] = [];
 let smokePuffs: SmokePuff[] = [];
-let projectiles: CombatProjectile[] = [];
 let hitEffects: UnitHitEffect[] = [];
 let attackEffects: UnitAttackEffect[] = [];
 let captureRipples: CaptureRipple[] = [];
 let animFrameId: number | null = null;
 let lastIdleRenderAt = 0;
+let pendingActionQueue: ActionItem<ActionView>[] = [];
+
+function emitParticle(kind: ParticleKind, x: number, y: number, count: number, dx = 0, dy = 0): void {
+  if (animSpeed === 0) return;
+  const now = performance.now();
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = Math.random();
+    const v = kind === 'spark' ? 220 : kind === 'foam' ? 75 : kind === 'stone' ? 115 : 28;
+    combatParticles.push({
+      kind,
+      x,
+      y,
+      birth: now,
+      vx: dx + Math.cos(a) * v * s,
+      vy: dy + Math.sin(a) * v * s,
+      size: 0.4 + 0.7 * Math.random(),
+      life: (kind === 'smoke' ? 1.15 : kind === 'spark' ? 0.4 : 0.65) * (0.68 + Math.random() * 0.48),
+    });
+  }
+}
+
+function recordShipWake(unitId: string, x: number, y: number, dx: number, dy: number, now: number): void {
+  let list = shipWakes.get(unitId);
+  if (!list) {
+    list = [];
+    shipWakes.set(unitId, list);
+  }
+  list.push({ x, y, dx, dy, t: now });
+  if (list.length > 90) list.splice(0, list.length - 90);
+}
+
+const actionPlayer = createActionPlayer<ActionView>({
+  speed: () => animSpeed,
+  lock: (locked) => {
+    actionLocked = locked;
+    draw();
+  },
+  clear: () => {
+    activeUnitMotions.clear();
+    activeTileOwnerOverrides.clear();
+    activeStrikeOverlay = null;
+    activeScreenShake = 0;
+    visualHpOverrides.clear();
+  },
+  paint: (view, k, applied, now) => {
+    if (view.kind === 'camera') {
+      const f = smooth(k);
+      camera.x = mix(view.from.x, view.to.x, f);
+      camera.y = mix(view.from.y, view.to.y, f);
+      camera.zoom = mix(view.from.zoom, view.to.zoom, f);
+      return;
+    }
+
+    if (view.kind === 'march') {
+      const segCount = view.waypoints.length - 1;
+      const f = segCount * (k - 0.065 * Math.sin(k * Math.PI * 2));
+      const p = routePoint(view.waypoints, f);
+      const facing: 1 | -1 = Math.abs(p.dx) > 0.02 ? (p.dx >= 0 ? 1 : -1) : 1;
+      const isCav = view.unitClass === 'cavalry';
+      const stride = f * (isCav ? 1 : 1.5);
+      const weight = smooth(sat(Math.min(f, segCount - f) * 5));
+      const travelPx = f * HEX_CENTER_SPACING;
+
+      const reachedIdx = Math.floor(f + 0.55);
+      activeTileOwnerOverrides.clear();
+      for (let i = 1; i < view.pathCoords.length; i++) {
+        const key = hexKey(view.pathCoords[i]);
+        const sc = view.stepChanges.get(key);
+        if (!sc) continue;
+        if (i > reachedIdx && k < 1) {
+          activeTileOwnerOverrides.set(key, sc.prevOwner);
+        } else if (!view.revealedKeys.has(key)) {
+          view.revealedKeys.add(key);
+          captureRipples.push({
+            coord: { ...sc.coord },
+            color: NATIONS[sc.newOwner]?.color ?? '#facc15',
+            createdAt: now,
+            durationMs: 420,
+          });
+        }
+      }
+
+      const foot = Math.floor(stride * 2);
+      if (foot !== view.lastStepFoot && animSpeed > 0 && weight > 0.2) {
+        view.lastStepFoot = foot;
+        if (!view.isNaval) {
+          emitParticle('dust', p.x + p.dx * 5, p.y + 6 + p.dy * 5, isCav ? 5 : 2, -p.dx * 12, -12);
+        }
+      }
+      if (animSpeed > 0 && f - view.lastTrailF > 0.04) {
+        view.lastTrailF = f;
+        if (view.isNaval) {
+          recordShipWake(view.unitId, p.x - 16 * p.dx, p.y + 5 - 8 * p.dy, p.dx, p.dy, now);
+          emitParticle('spray', p.x + p.dx * 20, p.y + 4 + p.dy * 6, 2, p.dx * 8, -12);
+        } else if (view.unitClass !== 'infantry' && view.unitClass !== 'skirmisher') {
+          emitParticle('dust', p.x - 12 * p.dx, p.y + 6 - 8 * p.dy, 1, -p.dx * 14, -10);
+        }
+      }
+
+      activeUnitMotions.clear();
+      activeUnitMotions.set(view.unitId, {
+        worldX: p.x,
+        worldY: p.y,
+        facing,
+        bob: isCav ? Math.abs(Math.sin(stride * Math.PI * 2)) * 3.8 * weight : 0,
+        tilt: view.isNaval ? p.dy * 0.055 * weight : 0,
+        isMarching: k < 1,
+        stride,
+        travelPx,
+        weight,
+        dirX: p.dx,
+        dirY: p.dy,
+      });
+      return;
+    }
+
+    if (view.kind === 'strike') {
+      const j = sat((k - view.contact) / Math.max(0.001, 1 - view.contact));
+      const lungeDist = 43 * SPACING_SCALE;
+      const windupDist = 8 * SPACING_SCALE;
+      const lunge = view.sword
+        ? k < 0.18
+          ? -windupDist * smooth(k / 0.18)
+          : k < view.contact
+            ? mix(-windupDist, lungeDist, smooth((k - 0.18) / (view.contact - 0.18)))
+            : lungeDist * (1 - smooth(j))
+        : 0;
+
+      let kick = 0;
+      for (const ball of view.shots) {
+        if (k >= ball.start) {
+          const q = ((k - ball.start) * view.ms) / 1000;
+          kick +=
+            (view.ship ? 3 : ball.small ? 5 : 11) *
+            SPACING_SCALE *
+            Math.min(1, q / 0.045) *
+            Math.exp(-q * 7);
+          if (!ball.launched) {
+            ball.launched = true;
+            emitParticle('smoke', ball.x, ball.y, ball.small ? 9 : 14, view.dx * 34, view.dy * 18 - 30);
+          }
+        }
+        if (k >= ball.end && !ball.hit) {
+          ball.hit = true;
+          if (view.targetIsSea) {
+            emitParticle('foam', ball.ex, ball.ey + 6, 28, view.dx * 14, -76);
+            emitParticle('spray', ball.ex, ball.ey, 14, view.dx * 8, -48);
+          }
+          emitParticle('spark', ball.ex, ball.ey, ball.small ? 5 : 15, view.dx * 40, -22);
+          emitParticle('stone', ball.ex, ball.ey, ball.small ? 3 : 11, view.dx * 28, -56);
+          emitParticle('smoke', ball.ex, ball.ey, ball.small ? 3 : 10, view.dx * 10, -20);
+        }
+      }
+
+      if (view.sword && k >= view.release && !view.fired) {
+        view.fired = true;
+        emitParticle('dust', view.a.x, view.a.y, 9, -view.dx * 24, -16);
+      }
+
+      const push =
+        Math.sin(j * Math.PI * 2) *
+        Math.exp(-j * 4) *
+        (view.targetIsCity ? 2 : view.musket ? 8 : 13) *
+        SPACING_SCALE;
+      const ax = view.a.x + view.dx * (lunge - kick);
+      const ay = view.a.y + view.dy * (lunge - kick);
+      const tx = view.b.x + view.dx * push;
+      const ty = view.b.y + view.dy * push;
+      const facing: 1 | -1 = view.dx >= 0 ? 1 : -1;
+
+      activeUnitMotions.clear();
+      if (view.attackerId) {
+        activeUnitMotions.set(view.attackerId, {
+          worldX: ax,
+          worldY: ay,
+          facing,
+          bob: view.sword ? Math.sin(k * Math.PI) * 3 : 0,
+        });
+      }
+      if (view.defenderId) {
+        activeUnitMotions.set(view.defenderId, {
+          worldX: tx,
+          worldY: ty,
+          facing: (-facing) as 1 | -1,
+          bob: 0,
+        });
+      }
+
+      activeStrikeOverlay = {
+        attackerX: ax,
+        attackerY: ay,
+        targetX: tx,
+        targetY: ty,
+        dx: view.dx,
+        dy: view.dy,
+        k,
+        j,
+        sword: view.sword,
+        reply: view.reply,
+        shots: view.shots,
+      };
+      activeScreenShake =
+        applied && animSpeed > 0
+          ? (view.musket ? 1.2 : view.sword ? 3 : 5) * Math.sin(j * 42) * Math.exp(-j * 7)
+          : 0;
+    }
+  },
+});
+
+async function drainActionQueue(): Promise<void> {
+  if (actionPlayer.busy || pendingActionQueue.length === 0) return;
+  const batch = pendingActionQueue.splice(0, pendingActionQueue.length);
+  await actionPlayer.run(batch);
+  if (pendingActionQueue.length > 0) {
+    void drainActionQueue();
+  }
+}
 let toastTimer: number | null = null;
 
 // Pan / Drag state
@@ -392,324 +656,261 @@ function clearTransientUI(): void {
   techModalOpen = false;
   diplomacyModalOpen = false;
   selectedPeaceDemands = new Set();
-  activeMarches = [];
+  pendingActionQueue = [];
+  activeUnitMotions.clear();
+  activeTileOwnerOverrides.clear();
+  activeStrikeOverlay = null;
+  activeScreenShake = 0;
+  visualHpOverrides.clear();
+  shipWakes.clear();
+  combatParticles = [];
   effects = [];
   smokePuffs = [];
   captureRipples = [];
   recomputeSelection();
 }
 
-function spawnGunpowderSmoke(from: HexCoord, to: HexCoord): void {
-  const now = performance.now();
-  const pf = axialToPixel(from, camera.hexSize);
-  const pt = axialToPixel(to, camera.hexSize);
-  const dx = pt.x - pf.x;
-  const dy = pt.y - pf.y;
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len;
-  const uy = dy / len;
-
-  smokePuffs.push({
-    worldX: pf.x + ux * 16,
-    worldY: pf.y + uy * 16,
-    vx: ux * 14,
-    vy: uy * 14,
-    radius: 8,
-    color: '#fb923c',
-    createdAt: now,
-    durationMs: 220,
-  });
-
-  for (let i = 0; i < 4; i++) {
-    smokePuffs.push({
-      worldX: pf.x + ux * (14 + i * 5) + (Math.random() - 0.5) * 10,
-      worldY: pf.y + uy * (14 + i * 5) + (Math.random() - 0.5) * 10,
-      vx: ux * (18 + Math.random() * 14) + (Math.random() - 0.5) * 10,
-      vy: uy * (18 + Math.random() * 14) - 8 - Math.random() * 8,
-      radius: 6 + Math.random() * 5,
-      color: '#e2e8f0',
-      createdAt: now + i * 25,
-      durationMs: 750 + Math.random() * 250,
-    });
-  }
-
-  for (let i = 0; i < 3; i++) {
-    smokePuffs.push({
-      worldX: pt.x + (Math.random() - 0.5) * 14,
-      worldY: pt.y + (Math.random() - 0.5) * 14,
-      vx: (Math.random() - 0.5) * 14,
-      vy: -12 - Math.random() * 10,
-      radius: 7 + Math.random() * 4,
-      color: i === 0 ? '#f97316' : '#cbd5e1',
-      createdAt: now + 90,
-      durationMs: i === 0 ? 260 : 700,
-    });
-  }
-}
-
-function enqueueVisualEvents(events: VisualActionEvent[], staggerMs = 0): void {
-  const baseNow = performance.now();
-  let delay = 0;
+function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void {
+  const actions: ActionItem<ActionView>[] = [];
 
   for (const ev of events) {
     if (ev.kind === 'move' && ev.path.length > 1) {
       const unit = engine.state.units[ev.unitId];
-      const isCav = unit ? UNIT_TYPES[unit.typeId].unitClass === 'cavalry' : false;
+      const unitClass = unit ? (UNIT_TYPES[unit.typeId]?.unitClass ?? 'infantry') : 'infantry';
+      const isNaval = unitClass === 'naval' || Boolean(unit?.embarked);
+      const isAIUnit = Boolean(unit && engine.state.nations[unit.nationId]?.isAI);
       const waypoints = ev.path.map((c) => axialToPixel(c, camera.hexSize));
       const stepChanges = new Map<string, StepOwnerChange>();
-      for (const sc of ev.stepChanges) {
-        stepChanges.set(hexKey(sc.coord), sc);
-      }
-      activeMarches = activeMarches.filter((m) => m.unitId !== ev.unitId);
-      activeMarches.push({
-        unitId: ev.unitId,
-        pathCoords: ev.path,
-        waypoints,
-        stepChanges,
-        revealedKeys: new Set<string>(),
-        startTime: baseNow + delay,
-        msPerSegment: isCav ? 145 : 190,
-        isCavalry: isCav,
-        lastDustAt: 0,
+      for (const sc of ev.stepChanges) stepChanges.set(hexKey(sc.coord), sc);
+      const msPerHex = (MARCH_MS_PER_HEX[isNaval ? 'naval' : unitClass] ?? 860) * (isAIUnit ? 0.73 : 1);
+      const segCount = waypoints.length - 1;
+
+      actions.push({
+        ms: Math.round(msPerHex * segCount),
+        contact: 1,
+        view: {
+          kind: 'march',
+          unitId: ev.unitId,
+          pathCoords: ev.path,
+          waypoints,
+          stepChanges,
+          revealedKeys: new Set<string>(),
+          unitClass,
+          isNaval,
+          lastTrailF: -9,
+          lastStepFoot: -1,
+        },
+        apply: () => {
+          // Motor konumu önceden uygular; burada son kare bayrak dalgasını kesinleştiririz
+          for (const [k, sc] of stepChanges.entries()) {
+            activeTileOwnerOverrides.delete(k);
+            captureRipples.push({
+              coord: { ...sc.coord },
+              color: NATIONS[sc.newOwner]?.color ?? '#facc15',
+              createdAt: performance.now(),
+              durationMs: 420,
+            });
+          }
+        },
       });
-      delay += staggerMs;
     } else if (ev.kind === 'combat') {
-      const fireAt = baseNow + delay;
       const pf = axialToPixel(ev.attackerCoord, camera.hexSize);
       const pt = axialToPixel(ev.defenderCoord, camera.hexSize);
+      const dist = Math.max(1, Math.hypot(pt.x - pf.x, pt.y - pf.y));
+      const dx = (pt.x - pf.x) / dist;
+      const dy = (pt.y - pf.y) / dist;
       const atkUnit = getUnitAt(engine.state, ev.attackerCoord);
       const defUnit = getUnitAt(engine.state, ev.defenderCoord);
-      const atkCls = atkUnit ? UNIT_TYPES[atkUnit.typeId]?.unitClass : 'infantry';
-      const style: CombatProjectile['style'] =
-        atkCls === 'artillery' ? 'cannonball' : atkCls === 'naval' ? 'naval' : 'musket';
-      const projDur = style === 'musket' ? 200 : 340;
-      const atkFacing: 1 | -1 = pt.x >= pf.x ? 1 : -1;
-      const atkAnimDur =
-        atkCls === 'artillery' ? 680 : atkCls === 'naval' ? 620 : atkCls === 'cavalry' ? 540 : 520;
-      if (atkUnit) {
-        attackEffects.push({
-          unitId: atkUnit.id,
-          facing: atkFacing,
-          createdAt: fireAt,
-          durationMs: atkAnimDur,
+      const atkCls = atkUnit ? (UNIT_TYPES[atkUnit.typeId]?.unitClass ?? 'infantry') : 'infantry';
+      const defCls = defUnit ? (UNIT_TYPES[defUnit.typeId]?.unitClass ?? 'infantry') : 'infantry';
+      const isAIAtk = Boolean(atkUnit && engine.state.nations[atkUnit.nationId]?.isAI);
+      const defTile = engine.state.tiles[hexKey(ev.defenderCoord)];
+      const atkTile = engine.state.tiles[hexKey(ev.attackerCoord)];
+      const defIsSea = defTile?.terrain === 'water' || defCls === 'naval';
+      const atkIsSea = atkTile?.terrain === 'water' || atkCls === 'naval';
+      const defIsCity = Boolean(defTile?.cityId);
+
+      // Çatışma öncesi kamera çerçevelemesi (iki birliği de gösterecek kadar yaklaştır, sonra geri dön)
+      const camSnap = { x: camera.x, y: camera.y, zoom: camera.zoom };
+      const shouldFrameCam = animSpeed > 0 && !isAIAtk;
+      if (shouldFrameCam) {
+        const targetZoom = Math.max(
+          camera.zoom,
+          Math.min(
+            canvas.width / (Math.abs(pf.x - pt.x) + 194),
+            (canvas.height - 160) / (Math.abs(pf.y - pt.y) + 180),
+            1.45
+          )
+        );
+        const targetCam = {
+          x: (pf.x + pt.x) * 0.5,
+          y: (pf.y + pt.y) * 0.5,
+          zoom: Math.max(0.55, Math.min(1.65, targetZoom)),
+        };
+        actions.push({
+          ms: 340,
+          contact: 1,
+          view: { kind: 'camera', from: camSnap, to: targetCam },
+          apply: () => {},
         });
       }
 
-      if (atkCls === 'cavalry' && atkUnit) {
-        activeLunges.push({
-          unitId: atkUnit.id,
-          fromX: pf.x,
-          fromY: pf.y,
-          toX: pt.x,
-          toY: pt.y,
-          startTime: fireAt,
-          durationMs: 280,
-        });
-      } else {
-        projectiles.push({
-          fromX: pf.x,
-          fromY: pf.y,
-          toX: pt.x,
-          toY: pt.y,
-          style,
-          createdAt: fireAt,
-          durationMs: projDur,
-        });
-      }
+      // 1) Ana saldırı (motor hasarı zaten uyguladı -> görsel HP'yi temas anına kadar sakla)
+      const spec = getStrikeTiming(atkCls);
+      const strikeMs = Math.round(spec.ms * (isAIAtk ? 0.82 : 1));
+      const facing: 1 | -1 = dx >= 0 ? 1 : -1;
       if (defUnit) {
-        hitEffects.push({
-          unitId: defUnit.id,
-          createdAt: fireAt + Math.round(projDur * 0.65),
-          durationMs: 280,
+        visualHpOverrides.set(defUnit.id, Math.min(defUnit.maxHp, defUnit.hp + ev.damage));
+      }
+      const shots: LocalMuzzleFlash[] = spec.flashes.map((fl) => ({
+        x: pf.x + (spec.isShip ? fl.offsetFactor * 14 : spec.small ? facing * 24 : atkCls === 'artillery' ? facing * 24 : dx * 18) * SPACING_SCALE,
+        y: pf.y + (spec.isShip ? -3 : spec.small ? -14 : -10) * SPACING_SCALE,
+        ex: pt.x + (spec.isShip ? fl.offsetFactor * 11 : 0) * SPACING_SCALE,
+        ey: pt.y + (defIsSea ? -4 : spec.small ? -12 : -8) * SPACING_SCALE,
+        start: fl.start,
+        end: fl.end,
+        small: spec.small,
+      }));
+      if (atkUnit) {
+        attackEffects.push({
+          unitId: atkUnit.id,
+          facing,
+          createdAt: performance.now(),
+          durationMs: strikeMs,
         });
       }
-      spawnGunpowderSmoke(ev.attackerCoord, ev.defenderCoord);
-      effects.push({
-        coord: { ...ev.defenderCoord },
-        text: `-${ev.damage} HP`,
-        color: '#ff4d4d',
-        createdAt: fireAt + 90,
-        durationMs: 1450,
+      actions.push({
+        ms: strikeMs,
+        contact: spec.contact,
+        view: {
+          kind: 'strike',
+          attackerId: atkUnit?.id ?? null,
+          defenderId: defUnit?.id ?? null,
+          attackerCoord: { ...ev.attackerCoord },
+          defenderCoord: { ...ev.defenderCoord },
+          a: pf,
+          b: pt,
+          dx,
+          dy,
+          unitClass: atkCls,
+          targetIsSea: defIsSea,
+          targetIsCity: defIsCity,
+          damage: ev.damage,
+          reply: false,
+          contact: spec.contact,
+          release: spec.release,
+          sword: spec.isSword,
+          musket: spec.small,
+          ship: spec.isShip,
+          shots,
+          ms: strikeMs,
+        },
+        apply: () => {
+          // Sadece görsel HP'yi gerçek motor değerine indir (hasarı yeniden hesaplama!)
+          if (defUnit) {
+            visualHpOverrides.delete(defUnit.id);
+            hitEffects.push({ unitId: defUnit.id, createdAt: performance.now(), durationMs: 280 });
+          }
+          if (spec.isSword) {
+            emitParticle('spark', pt.x - 8 * dx, pt.y - 16, 15, dx * 38, -22);
+          }
+          effects.push({
+            coord: { ...ev.defenderCoord },
+            text: `−${ev.damage} HP`,
+            color: '#ff4d4d',
+            createdAt: performance.now(),
+            durationMs: 1400,
+          });
+        },
       });
+
+      // 2) Karşı saldırı — ayrı aksiyon olarak oynatılır (savunan öldüyse counterDamage === 0)
       if (ev.counterDamage > 0) {
-        const defCls = defUnit ? UNIT_TYPES[defUnit.typeId]?.unitClass : 'infantry';
-        const cStyle: CombatProjectile['style'] =
-          defCls === 'artillery' ? 'cannonball' : defCls === 'naval' ? 'naval' : 'musket';
-        projectiles.push({
-          fromX: pt.x,
-          fromY: pt.y,
-          toX: pf.x,
-          toY: pf.y,
-          style: cStyle,
-          createdAt: fireAt + 150,
-          durationMs: cStyle === 'musket' ? 200 : 320,
-        });
-        if (defUnit) {
-          attackEffects.push({
-            unitId: defUnit.id,
-            facing: pf.x >= pt.x ? 1 : -1,
-            createdAt: fireAt + 140,
-            durationMs: defCls === 'artillery' ? 640 : 500,
-          });
-        }
+        const cSpec = getStrikeTiming(defCls);
+        const cMs = Math.round(cSpec.ms * 0.77 * (isAIAtk ? 0.85 : 1));
+        const cFacing: 1 | -1 = -dx >= 0 ? 1 : -1;
         if (atkUnit) {
-          hitEffects.push({
-            unitId: atkUnit.id,
-            createdAt: fireAt + 260,
-            durationMs: 260,
-          });
+          visualHpOverrides.set(atkUnit.id, Math.min(atkUnit.maxHp, atkUnit.hp + ev.counterDamage));
         }
-        spawnGunpowderSmoke(ev.defenderCoord, ev.attackerCoord);
-        effects.push({
-          coord: { ...ev.attackerCoord },
-          text: `⚔ Karşı Ateş -${ev.counterDamage} HP`,
-          color: '#facc15',
-          createdAt: fireAt + 180,
-          durationMs: 1600,
-          offsetY: -14,
+        const cShots: LocalMuzzleFlash[] = cSpec.flashes.map((fl) => ({
+          x: pt.x + (cSpec.isShip ? fl.offsetFactor * 14 : cSpec.small ? cFacing * 24 : defCls === 'artillery' ? cFacing * 24 : -dx * 18) * SPACING_SCALE,
+          y: pt.y + (cSpec.isShip ? -3 : cSpec.small ? -14 : -10) * SPACING_SCALE,
+          ex: pf.x + (cSpec.isShip ? fl.offsetFactor * 11 : 0) * SPACING_SCALE,
+          ey: pf.y + (atkIsSea ? -4 : cSpec.small ? -12 : -8) * SPACING_SCALE,
+          start: fl.start,
+          end: fl.end,
+          small: cSpec.small,
+        }));
+        actions.push({
+          ms: cMs,
+          contact: cSpec.contact,
+          view: {
+            kind: 'strike',
+            attackerId: defUnit?.id ?? null,
+            defenderId: atkUnit?.id ?? null,
+            attackerCoord: { ...ev.defenderCoord },
+            defenderCoord: { ...ev.attackerCoord },
+            a: pt,
+            b: pf,
+            dx: -dx,
+            dy: -dy,
+            unitClass: defCls,
+            targetIsSea: atkIsSea,
+            targetIsCity: Boolean(atkTile?.cityId),
+            damage: ev.counterDamage,
+            reply: true,
+            contact: cSpec.contact,
+            release: cSpec.release,
+            sword: cSpec.isSword,
+            musket: cSpec.small,
+            ship: cSpec.isShip,
+            shots: cShots,
+            ms: cMs,
+          },
+          apply: () => {
+            if (atkUnit) {
+              visualHpOverrides.delete(atkUnit.id);
+              hitEffects.push({ unitId: atkUnit.id, createdAt: performance.now(), durationMs: 260 });
+            }
+            if (cSpec.isSword) {
+              emitParticle('spark', pf.x + 8 * dx, pf.y - 16, 12, -dx * 36, -20);
+            }
+            effects.push({
+              coord: { ...ev.attackerCoord },
+              text: `⚔ Karşı −${ev.counterDamage} HP`,
+              color: '#facc15',
+              createdAt: performance.now(),
+              durationMs: 1450,
+              offsetY: -14,
+            });
+          },
         });
       }
-      delay += staggerMs;
+
+      if (shouldFrameCam) {
+        actions.push({
+          ms: 320,
+          contact: 1,
+          view: {
+            kind: 'camera',
+            from: { x: (pf.x + pt.x) * 0.5, y: (pf.y + pt.y) * 0.5, zoom: Math.max(0.55, Math.min(1.65, Math.max(camera.zoom, 1.15))) },
+            to: camSnap,
+          },
+          apply: () => {},
+        });
+      }
     } else if (ev.kind === 'banner') {
       showToast(ev.text);
     } else if (ev.kind === 'era_up') {
       showToast(`🌟 YENİ ÇAĞ: ${ERA_NAMES[ev.era] ?? `Çağ ${ev.era}`}!`);
     }
-
   }
 
-  if (activeMarches.length > 0 || effects.length > 0 || smokePuffs.length > 0) {
+  if (actions.length > 0) {
+    pendingActionQueue.push(...actions);
+    void drainActionQueue();
     startAnimationLoop();
   }
-}
-
-function computeUnitMotions(now: number): {
-  motions: Map<string, UnitMotionOverride>;
-  tileOwnerOverrides: Map<string, string | null>;
-} {
-  const motions = new Map<string, UnitMotionOverride>();
-  const tileOwnerOverrides = new Map<string, string | null>();
-  const remaining: MarchAnimation[] = [];
-
-  for (const m of activeMarches) {
-    const segCount = m.waypoints.length - 1;
-    const totalMs = segCount * m.msPerSegment;
-    const elapsed = now - m.startTime;
-
-    if (elapsed < 0) {
-      const p0 = m.waypoints[0];
-      const p1 = m.waypoints[1];
-      motions.set(m.unitId, {
-        worldX: p0.x,
-        worldY: p0.y,
-        facing: p1.x >= p0.x ? 1 : -1,
-        bob: 0,
-      });
-      for (const [k, sc] of m.stepChanges.entries()) {
-        tileOwnerOverrides.set(k, sc.prevOwner);
-      }
-      remaining.push(m);
-      continue;
-    }
-
-    if (elapsed >= totalMs) {
-      for (const [k, sc] of m.stepChanges.entries()) {
-        if (!m.revealedKeys.has(k)) {
-          m.revealedKeys.add(k);
-          captureRipples.push({
-            coord: { ...sc.coord },
-            color: NATIONS[sc.newOwner]?.color ?? '#facc15',
-            createdAt: now,
-            durationMs: 420,
-          });
-        }
-      }
-      continue;
-    }
-
-    const exactSeg = elapsed / m.msPerSegment;
-    const segIdx = Math.min(segCount - 1, Math.floor(exactSeg));
-    const localT = exactSeg - segIdx;
-    const a = m.waypoints[segIdx];
-    const b = m.waypoints[segIdx + 1];
-
-    const reachedIndex = segIdx + (localT >= 0.45 ? 1 : 0);
-    for (let i = 1; i < m.pathCoords.length; i++) {
-      const k = hexKey(m.pathCoords[i]);
-      const sc = m.stepChanges.get(k);
-      if (!sc) continue;
-      if (i > reachedIndex) {
-        tileOwnerOverrides.set(k, sc.prevOwner);
-      } else if (!m.revealedKeys.has(k)) {
-        m.revealedKeys.add(k);
-        captureRipples.push({
-          coord: { ...sc.coord },
-          color: NATIONS[sc.newOwner]?.color ?? '#facc15',
-          createdAt: now,
-          durationMs: 420,
-        });
-      }
-    }
-
-    const worldX = a.x + (b.x - a.x) * localT;
-    const worldY = a.y + (b.y - a.y) * localT;
-    const facing: 1 | -1 = b.x - a.x >= 0 ? 1 : -1;
-    const unitObj = engine.state.units[m.unitId];
-    const isNavalMove = Boolean(unitObj && (UNIT_TYPES[unitObj.typeId]?.unitClass === 'naval' || unitObj.embarked));
-    const bobFreq = m.isCavalry ? 3 : isNavalMove ? 1 : 2;
-    const bobAmp = m.isCavalry ? 5.2 : isNavalMove ? 2.2 : 3.0;
-    const bob = Math.abs(Math.sin(localT * Math.PI * bobFreq)) * bobAmp;
-    const tilt = m.isCavalry
-      ? facing * 0.11
-      : isNavalMove
-        ? Math.sin(localT * Math.PI * 2) * 0.05
-        : Math.sin(localT * Math.PI * bobFreq * 2) * 0.04;
-
-    if (now - m.lastDustAt > (m.isCavalry ? 55 : 90)) {
-      m.lastDustAt = now;
-      smokePuffs.push({
-        worldX: worldX + (Math.random() - 0.5) * 6,
-        worldY: worldY + 10,
-        vx: -facing * (6 + Math.random() * 6),
-        vy: isNavalMove ? (Math.random() - 0.5) * 4 : -3 - Math.random() * 4,
-        radius: m.isCavalry ? 4.2 : isNavalMove ? 3.8 : 3.0,
-        color: isNavalMove ? '#e0f2fe' : '#d8ceb8',
-        createdAt: now,
-        durationMs: isNavalMove ? 520 : 420,
-      });
-    }
-
-    const marchPhase = (segIdx + localT) * Math.PI * (m.isCavalry ? 3.2 : 2.6);
-    motions.set(m.unitId, { worldX, worldY, facing, bob, tilt, isMarching: true, marchPhase });
-    remaining.push(m);
-  }
-
-  activeMarches = remaining;
-
-  // Süvari hücum / yakın dövüş hamlesi (ileri atılıp geri yaylanma)
-  const remainingLunges: AttackLunge[] = [];
-  for (const l of activeLunges) {
-    const el = now - l.startTime;
-    if (el < 0) {
-      remainingLunges.push(l);
-      continue;
-    }
-    if (el >= l.durationMs) continue;
-    const t = el / l.durationMs;
-    const push = Math.sin(t * Math.PI) * 0.34;
-    const facing: 1 | -1 = l.toX >= l.fromX ? 1 : -1;
-    motions.set(l.unitId, {
-      worldX: l.fromX + (l.toX - l.fromX) * push,
-      worldY: l.fromY + (l.toY - l.fromY) * push,
-      facing,
-      bob: Math.sin(t * Math.PI) * 6,
-      tilt: facing * Math.sin(t * Math.PI) * 0.18,
-    });
-    remainingLunges.push(l);
-  }
-  activeLunges = remainingLunges;
-
-  return { motions, tileOwnerOverrides };
 }
 
 function getHoverMovePath(): HexCoord[] | undefined {
@@ -719,13 +920,21 @@ function getHoverMovePath(): HexCoord[] | undefined {
 }
 
 function renderCanvasFrame(now: number): void {
-  const { motions: unitMotions, tileOwnerOverrides } = computeUnitMotions(now);
+  // Tek animasyon döngüsünün başında actionPlayer.tick(now) çağrılır
+  actionPlayer.tick(now);
+
+  const spd = Math.max(1, animSpeed);
   effects = effects.filter((e) => now - e.createdAt < e.durationMs);
   smokePuffs = smokePuffs.filter((s) => now - s.createdAt < s.durationMs);
-  projectiles = projectiles.filter((p) => now - p.createdAt < p.durationMs);
   hitEffects = hitEffects.filter((h) => now - h.createdAt < h.durationMs);
   attackEffects = attackEffects.filter((a) => now - a.createdAt < a.durationMs);
   captureRipples = captureRipples.filter((r) => now - r.createdAt < r.durationMs);
+  combatParticles = combatParticles.filter((p) => ((now - p.birth) * spd) / 1000 < p.life);
+  for (const [uid, trail] of shipWakes.entries()) {
+    const kept = trail.filter((pt) => now - pt.t < 1800 / spd);
+    if (kept.length > 0) shipWakes.set(uid, kept);
+    else shipWakes.delete(uid);
+  }
 
   renderGame(ctx, canvas.width, canvas.height, engine.state, camera, {
     selectedUnitId,
@@ -735,15 +944,21 @@ function renderCanvasFrame(now: number): void {
     reachableHexes,
     attackableUnitIds,
     hoveredHex,
-    marchRoute, hoverMovePath: getHoverMovePath(),
-    unitMotions,
-    tileOwnerOverrides,
+    marchRoute,
+    hoverMovePath: getHoverMovePath(),
+    unitMotions: activeUnitMotions,
+    tileOwnerOverrides: activeTileOwnerOverrides,
     captureRipples,
     effects,
     smokePuffs,
-    projectiles,
     hitEffects,
     attackEffects,
+    shipWakes,
+    strikeOverlay: activeStrikeOverlay,
+    combatParticles,
+    visualHpOverrides,
+    screenShake: activeScreenShake,
+    animSpeed,
     showHexGrid,
   });
   renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
@@ -754,15 +969,15 @@ function startAnimationLoop(): void {
   const tick = (): void => {
     const now = performance.now();
     const hasBusyAnim =
-      activeMarches.length > 0 ||
-      activeLunges.length > 0 ||
+      actionPlayer.busy ||
       effects.length > 0 ||
       smokePuffs.length > 0 ||
-      projectiles.length > 0 ||
+      combatParticles.length > 0 ||
+      shipWakes.size > 0 ||
       hitEffects.length > 0 ||
       attackEffects.length > 0 ||
       captureRipples.length > 0;
-    if (hasBusyAnim || now - lastIdleRenderAt >= 55) {
+    if (hasBusyAnim || (animSpeed > 0 && now - lastIdleRenderAt >= 55)) {
       lastIdleRenderAt = now;
       renderCanvasFrame(now);
     }
@@ -908,7 +1123,7 @@ window.addEventListener('click', e=>{
 
 async function advancePlayerTurn() {
   const s=engine.state;
-  if (advancing || s.activeEvent || s.pendingOffer || s.pendingCrisis || s.winnerNationId) return;
+  if (advancing || actionLocked || s.activeEvent || s.pendingOffer || s.pendingCrisis || s.winnerNationId) return;
   advancing=true;
   const player = s.nations[s.playerNationId];
   const researchId = player.activeResearch?.techId;
@@ -927,15 +1142,14 @@ async function advancePlayerTurn() {
       enqueueVisualEvents(engine.drainVisualEvents(),110);
       if(s.winnerNationId || !s.nations[s.activeNationId].isAI) break;
     }
-    if(activeMarches.length){
-      turnBanner.textContent='⏳ Birlikler yürüyüşlerini tamamlıyor…';
-      turnBanner.hidden=false;
-      const deadline=performance.now()+1400;
-      while(activeMarches.length && performance.now()<deadline){
-        await new Promise(resolve=>setTimeout(resolve,16));
+    if (actionPlayer.busy || pendingActionQueue.length > 0) {
+      turnBanner.textContent = '⏳ Birlikler hamlelerini tamamlıyor…';
+      turnBanner.hidden = false;
+      const deadline = performance.now() + (animSpeed === 0 ? 50 : 2800);
+      while ((actionPlayer.busy || pendingActionQueue.length > 0) && performance.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
       }
-      // A throttled tab or long queue must not leave stale positions after unlock.
-      if(activeMarches.length) activeMarches=[];
+      if (pendingActionQueue.length > 0) pendingActionQueue = [];
     }
     if (researchId && s.activeNationId === s.playerNationId && player.unlockedTechs.includes(researchId)) {
       completedTechId = researchId;
@@ -989,8 +1203,16 @@ function draw(): void {
         cityVisited: onboardingCityVisited || Boolean(selectedCityId && engine.state.cities[selectedCityId]?.nationId === engine.state.playerNationId),
         unitMoved: onboardingUnitMoved,
       },
+      animSpeed,
+      animBusy: actionLocked || actionPlayer.busy,
     },
     {
+      onCycleAnimSpeed: () => {
+        animSpeed = animSpeed === 1 ? 2 : animSpeed === 2 ? 0 : 1;
+        saveAnimSpeed(animSpeed);
+        showToast(animSpeed === 0 ? '⏹ Animasyonlar kapatıldı' : `⏩ Animasyon hızı: ${animSpeed}×`);
+        draw();
+      },
       onFocusUnit: (unitId) => {
         const u = engine.state.units[unitId];
         if (!u) return;
@@ -1690,12 +1912,38 @@ window.addEventListener('keydown', (e) => {
 });
 
 canvas.addEventListener('mousedown', (e) => {
-  if (isModalBlocking()) return;
+  if (isModalBlocking() || actionLocked) return;
   isDragging = true;
   dragMoved = false;
   lastMouseX = e.clientX;
   lastMouseY = e.clientY;
 });
+
+canvas.addEventListener('touchstart', (e) => {
+  if (isModalBlocking() || actionLocked || e.touches.length !== 1) return;
+  isDragging = true;
+  dragMoved = false;
+  lastMouseX = e.touches[0].clientX;
+  lastMouseY = e.touches[0].clientY;
+}, { passive: true });
+
+canvas.addEventListener('touchmove', (e) => {
+  if (!isDragging || e.touches.length !== 1) return;
+  const dx = e.touches[0].clientX - lastMouseX;
+  const dy = e.touches[0].clientY - lastMouseY;
+  if (Math.hypot(dx, dy) > 5) dragMoved = true;
+  if (dragMoved) {
+    camera.x -= dx / camera.zoom;
+    camera.y -= dy / camera.zoom;
+    lastMouseX = e.touches[0].clientX;
+    lastMouseY = e.touches[0].clientY;
+    draw();
+  }
+}, { passive: true });
+
+canvas.addEventListener('touchend', () => {
+  isDragging = false;
+}, { passive: true });
 
 window.addEventListener('mousemove', (e) => {
   if ((!isDragging && e.target!==canvas) || isModalBlocking() || councilOpen()) return;
@@ -1735,7 +1983,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   if (!isDragging) return;
   isDragging = false;
-  if (advancing || dragMoved || isModalBlocking()) return;
+  if (advancing || actionLocked || dragMoved || isModalBlocking()) return;
 
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;

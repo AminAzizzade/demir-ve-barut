@@ -20,6 +20,15 @@ export interface UnitPoseState {
   nowMs: number;
   seed: number;
   facing: 1 | -1;
+  /** Kat edilen dünya mesafesi (piksel) — tekerlek dönüşü (mesafe/yarıçap) ve ayak adımı için */
+  travelPx?: number;
+  /** Rota boyunca kesintisiz adım sayısı (sıfırlanmaz) */
+  stride?: number;
+  /** Başlangıç ve bitiş yumuşatma ağırlığı (0..1) */
+  weight?: number;
+  /** Hareket yönü birim vektörü */
+  dirX?: number;
+  dirY?: number;
 }
 
 export function getNationArticulatedPalette(unit: Unit, isFriendly: boolean): ArticulatedPalette {
@@ -187,7 +196,7 @@ export function drawArticulatedUnit(
 }
 
 // ---------------------------------------------------------------------------
-// Yardımcı: Eklemli İnsan Askeri (bacak, gövde, kol, başlık, tüfek/süngü)
+// Yardımcı: Eklemli İnsan Askeri (2 parçalı IK bacak + karşı kol salınımı + tüfek)
 // ---------------------------------------------------------------------------
 function drawSoldierFigure(
   ctx: CanvasRenderingContext2D,
@@ -196,7 +205,10 @@ function drawSoldierFigure(
   s: number,
   pal: ArticulatedPalette,
   opts: {
-    stride: number; // -1..1 bacak adımı
+    stridePhase: number; // sürekli adım fazı (0..∞, tam tur = 1 adım çifti)
+    walkWeight?: number; // 0=durgun, 1=tam yürüyüş
+    dirX?: number;
+    dirY?: number;
     crouch?: number; // 0..1 çömelme
     aim?: number; // 0..1 nişan alma (0=omuzda, 1=yatay ateş)
     recoil?: number; // 0..1 geri tepme
@@ -209,49 +221,73 @@ function drawSoldierFigure(
   const crouch = opts.crouch ?? 0;
   const aim = opts.aim ?? 0;
   const recoil = opts.recoil ?? 0;
-  const stride = opts.stride;
-  const hipY = y + crouch * 3.5 * s;
+  const weight = opts.walkWeight ?? 0;
+  const phaseRad = opts.stridePhase * Math.PI * 2;
+  const walkBob = weight * (0.9 * Math.cos(phaseRad * 2) - 0.65) * s;
+  const hipY = y + crouch * 3.5 * s + walkBob;
 
   ctx.save();
   ctx.translate(x - recoil * 2.2 * s, 0);
 
-  // 1) Arka bacak (eklemli)
-  ctx.strokeStyle = pal.pants;
-  ctx.lineWidth = 2.4 * s;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, hipY);
-  const backFootX = -stride * 4.2 * s - crouch * 2.5 * s;
-  const backFootY = y + 8.5 * s - Math.max(0, -stride) * 1.4 * s;
-  ctx.lineTo(backFootX, backFootY);
-  ctx.stroke();
-  // Arka çizme
-  ctx.strokeStyle = '#111827';
-  ctx.lineWidth = 2.5 * s;
-  ctx.beginPath();
-  ctx.moveTo(backFootX * 0.65, hipY + (backFootY - hipY) * 0.65);
-  ctx.lineTo(backFootX + 1.4 * s, backFootY);
-  ctx.stroke();
+  // 1-2) İki parçalı IK bacaklar (marchMan: basan ayak yerde sabit kalır, sallanan diz bükülür!)
+  const upperLen = 4.9 * s;
+  const lowerLen = 4.9 * s;
+  const absDx = Math.max(0.35, Math.abs(opts.dirX ?? 1));
+  const dySlope = opts.dirY ?? 0;
 
-  // 2) Ön bacak (eklemli)
-  ctx.strokeStyle = pal.pants;
-  ctx.lineWidth = 2.5 * s;
-  ctx.beginPath();
-  ctx.moveTo(0, hipY);
-  const frontFootX = stride * 4.5 * s + crouch * 3.2 * s;
-  const frontFootY = y + 8.5 * s - Math.max(0, stride) * 1.6 * s;
-  ctx.lineTo(frontFootX, frontFootY);
-  ctx.stroke();
-  // Ön çizme
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 2.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(frontFootX * 0.65, hipY + (frontFootY - hipY) * 0.65);
-  ctx.lineTo(frontFootX + 1.6 * s, frontFootY);
-  ctx.stroke();
+  for (const side of [-1, 1] as const) {
+    const f = (((opts.stridePhase + (side === 1 ? 0.5 : 0)) % 1) + 1) % 1;
+    const flight = Math.max(0, Math.min(1, (f - 0.5) * 2));
+    const lift = Math.sin(Math.PI * flight);
+    const smoothFlight = flight * flight * (3 - 2 * flight);
+    // Basan ayak (f < 0.5) kalçaya göre geriye akar (yerde sabit!); havadaki ayak öne uzanır
+    const shift =
+      weight * (f < 0.5 ? (0.25 - f) * 14.5 * s : (-3.625 + 7.25 * smoothFlight) * s);
+    const fx = shift * absDx + side * 1.1 * s + crouch * (side > 0 ? 2.6 : -2.2) * s;
+    const fy = y + 8.6 * s - 2.6 * lift * weight * s + shift * dySlope * 0.22;
+    const hx = side * 0.9 * s;
+    const hy = hipY;
+    const dx = fx - hx;
+    const dy = fy - hy;
+    const dist = Math.max(0.01, Math.min(upperLen + lowerLen - 0.1 * s, Math.hypot(dx, dy)));
+    const bend = Math.sqrt(Math.max(0, upperLen * upperLen - (dist * dist) / 4));
+    // Diz öne bükülür
+    const kx = (fx + hx) * 0.5 + (bend * dy) / dist;
+    const ky = (fy + hy) * 0.5 - (bend * dx) / dist;
+
+    // Üst bacak (pantolon)
+    ctx.strokeStyle = side > 0 ? pal.pants : '#94a3b8';
+    ctx.lineWidth = 2.45 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(kx, ky);
+    ctx.stroke();
+
+    // Alt bacak & çizme
+    ctx.strokeStyle = side > 0 ? '#1e293b' : '#0f172a';
+    ctx.lineWidth = 2.25 * s;
+    ctx.beginPath();
+    ctx.moveTo(kx, ky);
+    ctx.lineTo(fx, fy);
+    ctx.stroke();
+
+    // Ayak ucu
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.9 * s;
+    ctx.beginPath();
+    ctx.moveTo(fx - 0.4 * s, fy);
+    ctx.lineTo(fx + 2.0 * s, fy + 0.3 * lift * s);
+    ctx.stroke();
+  }
 
   // 3) Gövde / Üniforma Ceketi (ülke renginde + çapraz kayış + apolet)
   const torsoTopY = hipY - 9.2 * s;
+  ctx.save();
+  ctx.translate(0, hipY);
+  ctx.rotate(weight * (0.04 + 0.025 * Math.sin(phaseRad)));
+  ctx.translate(0, -hipY);
+
   ctx.fillStyle = opts.isSkirmisher ? pal.coatDark : pal.coat;
   ctx.beginPath();
   ctx.roundRect(-3.6 * s, torsoTopY, 7.2 * s, 9.6 * s, 1.8 * s);
@@ -276,6 +312,25 @@ function drawSoldierFigure(
   ctx.arc(-3.2 * s, torsoTopY + 1.4 * s, 1.3 * s, 0, Math.PI * 2);
   ctx.arc(3.2 * s, torsoTopY + 1.4 * s, 1.3 * s, 0, Math.PI * 2);
   ctx.fill();
+
+  // Karşı serbest kol: öndeki bacağın tersine salınır!
+  if (weight > 0.05 || opts.noRifle) {
+    const handX = -3.4 * Math.cos(phaseRad) * weight * s - 1.0 * s;
+    const elbowX = -2.2 * s + 0.35 * handX;
+    const elbowY = torsoTopY + 5.2 * s;
+    const handY = torsoTopY + 8.4 * s - Math.abs(handX) * 0.2;
+    ctx.strokeStyle = opts.isSkirmisher ? pal.coatDark : pal.coat;
+    ctx.lineWidth = 2.0 * s;
+    ctx.beginPath();
+    ctx.moveTo(-2.2 * s, torsoTopY + 2.0 * s);
+    ctx.lineTo(elbowX, elbowY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+    ctx.fillStyle = '#f5cba7';
+    ctx.beginPath();
+    ctx.arc(handX, handY, 1.1 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // 4) Kafa & Ulusal Şapka / Fes / Şako / Ayı Postu
   const headY = torsoTopY - 3.0 * s;
@@ -395,11 +450,12 @@ function drawSoldierFigure(
     ctx.restore();
   }
 
+  ctx.restore(); // gövde eğimi
   ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
-// 1) PİYADE (3 askerlik düzenli hat — senkron yürüyüş & diz çökerek yaylım ateşi)
+// 1) PİYADE (3 askerlik düzenli hat — IK yürüyüş & diz çökerek yaylım ateşi)
 // ---------------------------------------------------------------------------
 function drawArticulatedInfantry(
   ctx: CanvasRenderingContext2D,
@@ -410,37 +466,40 @@ function drawArticulatedInfantry(
 ): void {
   const positions = [
     { x: -8.5 * s, y: -3.5 * s, phaseOff: 0, front: false },
-    { x: -0.5 * s, y: -1.0 * s, phaseOff: 0.4, front: false },
-    { x: 7.5 * s, y: 1.5 * s, phaseOff: 0.8, front: true },
+    { x: -0.5 * s, y: -1.0 * s, phaseOff: 0.14, front: false },
+    { x: 7.5 * s, y: 1.5 * s, phaseOff: 0.28, front: true },
   ];
 
+  const baseStride = pose.stride ?? pose.t / (Math.PI * 2);
+  const w = pose.phase === 'march' ? pose.weight ?? 1 : 0;
+
   for (const pos of positions) {
-    let stride = 0;
     let crouch = 0;
     let aim = 0.08;
     let recoil = 0;
     let muzzleFlash = 0;
 
     if (pose.phase === 'march') {
-      stride = Math.sin(pose.t * 1.0 + pos.phaseOff);
       aim = 0.0;
     } else if (pose.phase === 'attack') {
       const p = pose.t;
-      crouch = pos.front ? Math.min(1, p * 4) * (p > 0.82 ? (1 - p) / 0.18 : 1) : 0;
-      aim = p < 0.2 ? p / 0.2 : p < 0.8 ? 1 : (1 - p) / 0.2;
-      const fireCenter = pos.front ? 0.34 : 0.42;
+      crouch = pos.front ? Math.min(1, p * 4) * (p > 0.84 ? (1 - p) / 0.16 : 1) : 0;
+      aim = p < 0.18 ? p / 0.18 : p < 0.84 ? 1 : (1 - p) / 0.16;
+      const fireCenter = 0.34;
       const dist = Math.abs(p - fireCenter);
-      if (dist < 0.16) {
-        recoil = 1 - dist / 0.16;
-        muzzleFlash = Math.max(0, 1 - dist / 0.1);
+      if (dist < 0.14) {
+        recoil = 1 - dist / 0.14;
+        muzzleFlash = Math.max(0, 1 - dist / 0.085);
       }
     } else {
-      // Idle: hafif nefes & nöbet
       aim = 0.06 + Math.sin(pose.nowMs * 0.0022 + pose.seed + pos.phaseOff) * 0.04;
     }
 
     drawSoldierFigure(ctx, pos.x, pos.y, s * 0.96, pal, {
-      stride,
+      stridePhase: baseStride + pos.phaseOff,
+      walkWeight: w,
+      dirX: pose.dirX,
+      dirY: pose.dirY,
       crouch,
       aim,
       recoil,
@@ -451,7 +510,7 @@ function drawArticulatedInfantry(
 }
 
 // ---------------------------------------------------------------------------
-// 2) AVCI / NİŞANCI (2 çevik nişancı — hızlı koşu & çömelerek keskin atış)
+// 2) AVCI / NİŞANCI (2 çevik nişancı — hızlı IK koşu & çömelerek keskin atış)
 // ---------------------------------------------------------------------------
 function drawArticulatedSkirmisher(
   ctx: CanvasRenderingContext2D,
@@ -462,29 +521,28 @@ function drawArticulatedSkirmisher(
 ): void {
   const positions = [
     { x: -7.0 * s, y: -2.0 * s, off: 0 },
-    { x: 6.5 * s, y: 1.5 * s, off: 0.9 },
+    { x: 6.5 * s, y: 1.5 * s, off: 0.32 },
   ];
+  const baseStride = pose.stride ?? pose.t / (Math.PI * 2);
+  const w = pose.phase === 'march' ? pose.weight ?? 1 : 0;
 
   for (const pos of positions) {
-    let stride = 0;
     let crouch = 0.35;
     let aim = 0.45;
     let recoil = 0;
     let muzzleFlash = 0;
 
     if (pose.phase === 'march') {
-      stride = Math.sin(pose.t * 1.3 + pos.off) * 1.15;
       crouch = 0.22;
       aim = 0.35;
     } else if (pose.phase === 'attack') {
       const p = pose.t;
       crouch = 0.85;
       aim = 1.0;
-      const fireAt = 0.32 + pos.off * 0.1;
-      const d = Math.abs(p - fireAt);
+      const d = Math.abs(p - 0.34);
       if (d < 0.14) {
         recoil = 1 - d / 0.14;
-        muzzleFlash = Math.max(0, 1 - d / 0.09);
+        muzzleFlash = Math.max(0, 1 - d / 0.085);
       }
     } else {
       crouch = 0.35 + Math.sin(pose.nowMs * 0.0026 + pose.seed + pos.off) * 0.06;
@@ -492,7 +550,10 @@ function drawArticulatedSkirmisher(
     }
 
     drawSoldierFigure(ctx, pos.x, pos.y, s * 1.02, pal, {
-      stride,
+      stridePhase: baseStride + pos.off,
+      walkWeight: w,
+      dirX: pose.dirX,
+      dirY: pose.dirY,
       crouch,
       aim,
       recoil,
@@ -517,35 +578,28 @@ function drawHorseAndRider(
   isHeavy: boolean,
   phaseOff: number
 ): void {
-  const gallop = pose.phase === 'march' ? pose.t * 1.35 + phaseOff : 0;
+  const gallopPhase =
+    pose.phase === 'march' ? (pose.stride ?? pose.t / (Math.PI * 2)) * Math.PI * 2 + phaseOff : 0;
+  const weight = pose.phase === 'march' ? pose.weight ?? 1 : 0;
   const isAtk = pose.phase === 'attack';
   const atkP = isAtk ? pose.t : 0;
 
-  // At gövde şahlanması (saldırıda hafif şahlanma, yürüyüşte dörtnala salınım)
+  // gallop: 4 bacağa ayrı faz + gövde yükselip alçalma
+  const rise = pose.phase === 'march' ? (1.25 * Math.cos(gallopPhase) - 0.8) * weight * s : 0;
   const bodyTilt = isAtk
     ? -Math.sin(atkP * Math.PI) * 0.22
     : pose.phase === 'march'
-      ? Math.sin(gallop) * 0.09
+      ? 0.065 * Math.sin(gallopPhase) * weight
       : 0;
-  const frontLegA = isAtk
-    ? -0.55 * Math.sin(atkP * Math.PI)
-    : pose.phase === 'march'
-      ? Math.sin(gallop) * 0.65
-      : 0.06;
-  const hindLegA = isAtk
-    ? 0.35 * Math.sin(atkP * Math.PI)
-    : pose.phase === 'march'
-      ? Math.sin(gallop + Math.PI * 0.85) * 0.62
-      : -0.06;
   const headNod =
     pose.phase === 'idle'
       ? Math.sin(pose.nowMs * 0.0028 + pose.seed + phaseOff) * 0.08
       : pose.phase === 'march'
-        ? Math.sin(gallop) * 0.12
+        ? Math.sin(gallopPhase) * 0.12 * weight
         : -0.15;
 
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x, y + rise);
   ctx.rotate(bodyTilt);
 
   // Kuyruk (dalgalanan)
@@ -558,22 +612,54 @@ function drawHorseAndRider(
   ctx.quadraticCurveTo(-13.5 * s, -1.0 * s + tailWave, -14.5 * s, 3.8 * s + tailWave * 0.6);
   ctx.stroke();
 
-  // Arka bacaklar (eklemli)
-  const drawHorseLeg = (lx: number, ly: number, ang: number, shade: string) => {
-    ctx.save();
-    ctx.translate(lx, ly);
-    ctx.rotate(ang);
+  // 4 Bacaklı Eklemli Dörtnala (gallop: her bacak ayrı faz: front?0:2.3 + side*0.79)
+  const drawGallopLeg = (front: boolean, side: -1 | 1, shade: string) => {
+    const r = gallopPhase + (front ? 0 : 2.3) + side * 0.79;
+    const bx = (front ? 5.8 : -5.6) * s;
+    const by = 1.4 * s;
+    let fx: number;
+    let fy: number;
+    let kx: number;
+    let ky: number;
+    if (pose.phase === 'march') {
+      const stretch = Math.cos(r) * weight;
+      const fold = Math.max(0, Math.sin(r)) * weight;
+      fx = bx + 5.6 * stretch * s;
+      fy = 9.2 * s - 3.6 * fold * s;
+      kx = bx + stretch * 2.8 * s + (front ? 1 : -1) * (0.5 + 2.5 * fold) * s;
+      ky = (by + fy) * 0.5 - 0.9 * fold * s;
+    } else if (isAtk) {
+      const rear = Math.sin(atkP * Math.PI);
+      fx = bx + (front ? 3.8 * rear : -2.2 * rear) * s;
+      fy = 9.2 * s - (front ? 3.8 * rear : 0.4 * rear) * s;
+      kx = (bx + fx) * 0.5 + (front ? 1.5 : -1.0) * s;
+      ky = (by + fy) * 0.5;
+    } else {
+      fx = bx + side * 0.6 * s;
+      fy = 9.2 * s;
+      kx = bx + (front ? 0.4 : -0.4) * s;
+      ky = 5.4 * s;
+    }
     ctx.strokeStyle = shade;
-    ctx.lineWidth = 2.1 * s;
+    ctx.lineWidth = (front ? 2.0 : 2.3) * s;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0.8 * s, 4.5 * s);
-    ctx.lineTo(-0.5 * s, 8.8 * s);
+    ctx.moveTo(bx, by);
+    ctx.lineTo(kx, ky);
+    ctx.lineTo(fx, fy);
     ctx.stroke();
-    ctx.restore();
+    // Toynak
+    ctx.strokeStyle = '#18110d';
+    ctx.lineWidth = 2.0 * s;
+    ctx.beginPath();
+    ctx.moveTo(fx - 0.4 * s, fy);
+    ctx.lineTo(fx + 1.1 * s, fy + 0.2 * s);
+    ctx.stroke();
   };
-  drawHorseLeg(-6.2 * s, 1.5 * s, hindLegA * 0.85, '#3b2416');
-  drawHorseLeg(5.2 * s, 1.2 * s, -frontLegA * 0.75, '#3b2416');
+
+  // Arka taraf bacakları (gövde altında)
+  drawGallopLeg(false, -1, '#3b2416');
+  drawGallopLeg(true, -1, '#3b2416');
 
   // At gövdesi
   ctx.fillStyle = horseColor;
@@ -593,9 +679,9 @@ function drawHorseAndRider(
   ctx.lineWidth = 0.8 * s;
   ctx.stroke();
 
-  // Ön bacaklar
-  drawHorseLeg(-5.0 * s, 2.0 * s, -hindLegA, horseColor);
-  drawHorseLeg(6.4 * s, 1.8 * s, frontLegA, horseColor);
+  // Ön taraf bacakları (gövde önünde)
+  drawGallopLeg(false, 1, horseColor);
+  drawGallopLeg(true, 1, horseColor);
 
   // At boynu & başı
   ctx.save();
@@ -643,13 +729,13 @@ function drawHorseAndRider(
   ctx.quadraticCurveTo(-3.2 * s, -19.6 * s, -4.4 * s, -16.2 * s);
   ctx.stroke();
 
-  // Eklemli Kılıç Kolu & Parlak Kılıç Darbesi!
+  // Eklemli Kılıç Kolu (%27 salınım, %49 temas)
   const saberAng = isAtk
-    ? atkP < 0.35
-      ? -1.65 - (atkP / 0.35) * 0.65 // Kılıcı havaya kaldır
-      : -2.3 + ((atkP - 0.35) / 0.45) * 2.9 // Hızla aşağı savur!
+    ? atkP < 0.34
+      ? -1.65 - (atkP / 0.34) * 0.65
+      : -2.3 + Math.min(1, (atkP - 0.34) / 0.34) * 2.95
     : pose.phase === 'march'
-      ? -0.95 + Math.sin(gallop) * 0.14
+      ? -0.95 + Math.sin(gallopPhase) * 0.14
       : -1.15;
 
   ctx.save();
@@ -708,20 +794,28 @@ function drawArticulatedArtillery(
 ): void {
   const isAtk = pose.phase === 'attack';
   const atkP = isAtk ? pose.t : 0;
-  // Geri tepme eğrisi: t=0.20'de ateş, hemen -7px geri teper, t=0.5..1.0 arası yerine döner
+  // Geri tepme eğrisi: %24 ateş, hemen -7.5px geri teper, sonra yerine döner
   const recoilPx =
-    isAtk && atkP >= 0.2
-      ? atkP < 0.35
-        ? ((atkP - 0.2) / 0.15) * 7.5
-        : Math.max(0, (1 - (atkP - 0.35) / 0.65) * 7.5)
+    isAtk && atkP >= 0.24
+      ? atkP < 0.38
+        ? ((atkP - 0.24) / 0.14) * 7.5
+        : Math.max(0, (1 - (atkP - 0.38) / 0.62) * 7.5)
       : 0;
-  const wheelRot = pose.phase === 'march' ? pose.t * 1.4 : -recoilPx * 0.18;
-  const muzzleFlash = isAtk && atkP >= 0.18 && atkP <= 0.36 ? 1 - Math.abs(atkP - 0.24) / 0.12 : 0;
+  // Tekerlek dönüşü: kat edilen mesafe / yarıçap radyan!
+  const wheelRadiusWorld = 12;
+  const wheelRot =
+    pose.phase === 'march'
+      ? (pose.travelPx ?? pose.t * 12) / wheelRadiusWorld
+      : -recoilPx / 5.6;
+  const muzzleFlash = isAtk && atkP >= 0.24 && atkP <= 0.38 ? 1 - Math.abs(atkP - 0.28) / 0.1 : 0;
 
   // Arka topçu neferi (fitil / harbi ile)
   drawSoldierFigure(ctx, -11.5 * s, -1.0 * s, s * 0.92, pal, {
-    stride: pose.phase === 'march' ? Math.sin(pose.t) : 0,
-    crouch: isAtk && atkP < 0.25 ? 0.3 : 0,
+    stridePhase: pose.stride ?? pose.t / (Math.PI * 2),
+    walkWeight: pose.phase === 'march' ? pose.weight ?? 1 : 0,
+    dirX: pose.dirX,
+    dirY: pose.dirY,
+    crouch: isAtk && atkP < 0.26 ? 0.3 : 0,
     tier,
     noRifle: true,
   });
@@ -940,7 +1034,8 @@ function drawArticulatedDepot(
   s: number,
   pose: UnitPoseState
 ): void {
-  const wheelRot = pose.phase === 'march' ? pose.t * 1.4 : 0;
+  // Tekerlek dönüşü = mesafe / yarıçap radyan
+  const wheelRot = pose.phase === 'march' ? (pose.travelPx ?? pose.t * 10) / 10 : 0;
 
   // Tenteli kasa
   ctx.fillStyle = '#e7dfd0';

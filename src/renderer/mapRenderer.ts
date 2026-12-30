@@ -13,6 +13,8 @@ import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.j
 import { EUROPE_GEO } from '../data/europeMap.js';
 import { EUROPE_BOUNDS, lonLatToAtlasXY } from '../data/scenarios/europeGeo.js';
 
+import { CombatParticle, LocalMuzzleFlash, sat, ShipWakePoint } from './actionPlayer.js';
+
 export interface FloatingEffect {
   coord: HexCoord;
   text: string;
@@ -41,6 +43,11 @@ export interface UnitMotionOverride {
   tilt?: number;
   isMarching?: boolean;
   marchPhase?: number;
+  travelPx?: number;
+  stride?: number;
+  weight?: number;
+  dirX?: number;
+  dirY?: number;
 }
 
 export interface UnitAttackEffect {
@@ -50,14 +57,18 @@ export interface UnitAttackEffect {
   durationMs: number;
 }
 
-export interface CombatProjectile {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  style: 'cannonball' | 'musket' | 'naval';
-  createdAt: number;
-  durationMs: number;
+export interface ActiveStrikeOverlay {
+  attackerX: number;
+  attackerY: number;
+  targetX: number;
+  targetY: number;
+  dx: number;
+  dy: number;
+  k: number;
+  j: number;
+  sword: boolean;
+  reply: boolean;
+  shots: LocalMuzzleFlash[];
 }
 
 export interface UnitHitEffect {
@@ -88,9 +99,20 @@ export interface RenderSelection {
   captureRipples?: CaptureRipple[];
   effects?: FloatingEffect[];
   smokePuffs?: SmokePuff[];
-  projectiles?: CombatProjectile[];
   hitEffects?: UnitHitEffect[];
   attackEffects?: UnitAttackEffect[];
+  /** Gemi bazlı V-biçimli su izi geçmişi (her gemi ayrı dizi) */
+  shipWakes?: Map<string, ShipWakePoint[]>;
+  /** Yerel namlu parlaması, süvari kılıç yayı ve darbe halkası */
+  strikeOverlay?: ActiveStrikeOverlay | null;
+  /** Yerel duman, toz, kıvılcım, taş, su sıçraması partikülleri */
+  combatParticles?: CombatParticle[];
+  /** Görsel can değerleri (temas anında güncellenir, motor hasarını yeniden hesaplamaz) */
+  visualHpOverrides?: Map<string, number>;
+  /** Kısa darbe ekran titremesi (piksel) */
+  screenShake?: number;
+  /** Animasyon hızı (0=Kapalı, 1=1x, 2=2x) */
+  animSpeed?: number;
   showHexGrid?: boolean;
 }
 
@@ -977,7 +999,53 @@ export function renderGame(
     }
     ctx.restore();
   }
-  const nowAnimMs = performance.now();
+  const nowAnimMs = (sel.animSpeed ?? 1) === 0 ? 0 : performance.now();
+  const shakeOffset = sel.screenShake ?? 0;
+  if (shakeOffset !== 0) {
+    ctx.save();
+    ctx.translate(shakeOffset, shakeOffset * 0.45);
+  }
+
+  // 6c) Her gemi için ayrı V-biçimli su izi (1,8 saniyede sönen köpük)
+  if (sel.shipWakes && sel.shipWakes.size > 0 && nowAnimMs > 0) {
+    const spd = Math.max(1, sel.animSpeed ?? 1);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const trail of sel.shipWakes.values()) {
+      for (let i = 1; i < trail.length; i++) {
+        const p = trail[i];
+        const prev = trail[i - 1];
+        const r = sat(((nowAnimMs - p.t) * spd) / 1800);
+        if (r >= 1 || nowAnimMs < prev.t || p.t - prev.t > 240 || Math.hypot(p.x - prev.x, p.y - prev.y) > 26) {
+          continue;
+        }
+        const sp0 = camera.worldToScreen(prev.x, prev.y, width, height);
+        const sp1 = camera.worldToScreen(p.x, p.y, width, height);
+        const z = camera.zoom;
+        ctx.globalAlpha = 0.22 * (1 - r);
+        ctx.strokeStyle = '#7dd6cc';
+        ctx.lineWidth = (7 + 14 * r) * z;
+        ctx.beginPath();
+        ctx.moveTo(sp0.x, sp0.y);
+        ctx.lineTo(sp1.x, sp1.y);
+        ctx.stroke();
+
+        for (const side of [-1, 1] as const) {
+          const d = side * (6 + 24 * r) * z;
+          const s = d + Math.sin(i * 0.72 + nowAnimMs * 0.005) * 1.4 * z;
+          ctx.globalAlpha = Math.pow(1 - r, 1.45) * (0.58 + 0.25 * Math.cos(i * 1.7));
+          ctx.strokeStyle = '#defdff';
+          ctx.lineWidth = (1.5 + r * 1.8) * z;
+          ctx.beginPath();
+          ctx.moveTo(sp0.x - prev.dy * d, sp0.y + prev.dx * d * 0.68);
+          ctx.lineTo(sp1.x - p.dy * s, sp1.y + p.dx * s * 0.68);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   const hitByUnit = new Map<string, { flash: number; shakeX: number }>();
   if (sel.hitEffects && sel.hitEffects.length > 0) {
     for (const h of sel.hitEffects) {
@@ -1058,76 +1126,156 @@ export function renderGame(
         shakeX: hitInfo?.shakeX ?? 0,
         isMarching: motion?.isMarching,
         marchPhase: motion?.marchPhase,
+        travelPx: motion?.travelPx,
+        stride: motion?.stride,
+        weight: motion?.weight,
+        dirX: motion?.dirX,
+        dirY: motion?.dirY,
         attackProgress: atkInfo?.progress,
         attackFacing: atkInfo?.facing,
+        visualHp: sel.visualHpOverrides?.get(unit.id),
       }
     );
   }
 
-  // 7b) Top güllesi yay çizimi & tüfek yaylım ateşi parlamaları
-  if (sel.projectiles && sel.projectiles.length > 0) {
+  // 7b) Yerel namlu parlaması, süvari kılıç yayı ve darbe halkası (uçan mermi/gülle/lazer YOK!)
+  if (sel.strikeOverlay) {
+    const a = sel.strikeOverlay;
+    const z = camera.zoom;
+    const tp = camera.worldToScreen(a.targetX, a.targetY, width, height);
+    const ap = camera.worldToScreen(a.attackerX, a.attackerY, width, height);
+
+    if (a.sword && a.k > 0.33 && a.k < 0.7) {
+      const ang = Math.atan2(a.dy, a.dx);
+      const r = (a.k - 0.33) / 0.37;
+      ctx.save();
+      ctx.translate(tp.x, tp.y - 16 * z);
+      ctx.rotate(ang);
+      ctx.globalAlpha = Math.sin(Math.PI * r);
+      for (let i = 0; i < 18; i++) {
+        const angStep = Math.PI * (r - 0.5) - i * 0.046;
+        ctx.beginPath();
+        ctx.arc(-16 * z, 0, 30 * z, angStep - 0.08, angStep + 0.03);
+        ctx.strokeStyle = i < 3 ? '#ffffff' : '#ffe58c';
+        ctx.lineWidth = (18 - i) * 0.32 * z;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (const ball of a.shots) {
+      const f = (a.k - ball.start) / Math.max(0.001, ball.end - ball.start);
+      if (f < 0 || f > 1) continue;
+      const limit = ball.small ? 0.85 : 0.59;
+      if (f >= limit) continue;
+      const sp = camera.worldToScreen(ball.x, ball.y, width, height);
+      const ep = camera.worldToScreen(ball.ex, ball.ey, width, height);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 1 - sat(f / limit);
+      ctx.translate(sp.x, sp.y);
+      ctx.rotate(Math.atan2(ep.y - sp.y, ep.x - sp.x));
+      const rad = (ball.small ? 16 : 26) * z;
+      const flame = ctx.createRadialGradient(3 * z, 0, 0, 3 * z, 0, rad);
+      flame.addColorStop(0, '#fffedc');
+      flame.addColorStop(0.36, 'rgba(255, 180, 66, 0.68)');
+      flame.addColorStop(1, 'rgba(255, 88, 0, 0)');
+      ctx.fillStyle = flame;
+      ctx.beginPath();
+      ctx.arc(3 * z, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      for (const [px, py] of [
+        [-2, -2],
+        [9, -4],
+        [7, -1],
+        [rad / z, 0],
+        [8, 2],
+        [12, 4],
+        [-2, 2],
+      ]) {
+        ctx.lineTo(px * z, py * z);
+      }
+      ctx.fillStyle = '#ffe687';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (a.j > 0 && a.j < 0.26 && !a.sword) {
+      ctx.save();
+      ctx.globalAlpha = 1 - a.j / 0.26;
+      ctx.beginPath();
+      ctx.arc(tp.x, tp.y - 14 * z, (5 + 42 * a.j) * z, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 182, 55, 0.65)';
+      ctx.fill();
+      ctx.lineWidth = 2 * z;
+      ctx.strokeStyle = '#ffefbf';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (a.reply) {
+      ctx.save();
+      ctx.font = `800 ${Math.max(10, 12 * z)}px Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffe3a0';
+      ctx.strokeStyle = 'rgba(8, 12, 22, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.strokeText('Karşı saldırı', ap.x, ap.y - 44 * z);
+      ctx.fillText('Karşı saldırı', ap.x, ap.y - 44 * z);
+      ctx.restore();
+    }
+  }
+
+  // 7c) Yerel savaş partikülleri (duman, toz, kıvılcım, taş, su sıçraması/köpük)
+  if (sel.combatParticles && sel.combatParticles.length > 0 && nowAnimMs > 0) {
+    const spd = Math.max(1, sel.animSpeed ?? 1);
+    const z = camera.zoom;
     ctx.save();
-    for (const pr of sel.projectiles) {
-      const el = nowAnimMs - pr.createdAt;
-      if (el < 0 || el > pr.durationMs) continue;
-      const t = el / pr.durationMs;
-      const p0 = camera.worldToScreen(pr.fromX, pr.fromY, width, height);
-      const p1 = camera.worldToScreen(pr.toX, pr.toY, width, height);
-      if (pr.style === 'musket') {
-        // 3 paralel hızlı tüfek yaylım ateşi kıvılcımı
-        const dx = p1.x - p0.x;
-        const dy = p1.y - p0.y;
-        const len = Math.max(1, Math.hypot(dx, dy));
-        const nx = -dy / len;
-        const ny = dx / len;
-        for (let k = -1; k <= 1; k++) {
-          const offset = k * 4.5 * camera.zoom;
-          const headT = Math.min(1, t * 1.35 - Math.abs(k) * 0.08);
-          const tailT = Math.max(0, headT - 0.34);
-          if (headT <= 0) continue;
-          ctx.strokeStyle = `rgba(254, 240, 138, ${((1 - t) * 0.92).toFixed(2)})`;
-          ctx.lineWidth = Math.max(1.4, 2.2 * camera.zoom);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(p0.x + dx * tailT + nx * offset, p0.y + dy * tailT + ny * offset);
-          ctx.lineTo(p0.x + dx * headT + nx * offset, p0.y + dy * headT + ny * offset);
-          ctx.stroke();
-        }
-      } else {
-        // Top güllesi / donanma borda ateşi: parabolik yay + ateş izi + patlama halkası
-        const arcH = (pr.style === 'naval' ? 28 : 44) * camera.zoom;
-        const x = p0.x + (p1.x - p0.x) * t;
-        const y = p0.y + (p1.y - p0.y) * t - Math.sin(t * Math.PI) * arcH;
-        const prevT = Math.max(0, t - 0.14);
-        const px = p0.x + (p1.x - p0.x) * prevT;
-        const py = p0.y + (p1.y - p0.y) * prevT - Math.sin(prevT * Math.PI) * arcH;
-
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.78)';
-        ctx.lineWidth = Math.max(2, 3.2 * camera.zoom);
-        ctx.lineCap = 'round';
+    for (const p of sel.combatParticles) {
+      const tSec = ((nowAnimMs - p.birth) * spd) / 1000;
+      const r = tSec / p.life;
+      if (r < 0 || r > 1) continue;
+      const isSmoke = p.kind === 'smoke';
+      const isDust = p.kind === 'dust';
+      const isSpark = p.kind === 'spark';
+      const isFoam = p.kind === 'foam' || p.kind === 'spray';
+      const wx = p.x + p.vx * tSec + (isSmoke ? 10 * r * r : 0);
+      const wy = p.y + p.vy * tSec + (isSmoke || isDust ? 0 : isFoam ? 120 : 165) * tSec * tSec;
+      const sp = camera.worldToScreen(wx, wy, width, height);
+      ctx.globalAlpha = (1 - r) * (isSmoke ? 0.64 : isDust ? 0.32 : 1);
+      if (isSmoke || isDust) {
+        const rad = p.size * (5 + 18 * r) * z;
+        const grad = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, rad);
+        grad.addColorStop(0, isSmoke ? '#eee9db' : '#f4d699');
+        grad.addColorStop(0.55, isSmoke ? 'rgba(211,207,195,0.7)' : 'rgba(220,196,150,0.45)');
+        grad.addColorStop(1, 'rgba(165,161,153,0)');
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(x, y, Math.max(2.6, 4.0 * camera.zoom), 0, Math.PI * 2);
-        ctx.fillStyle = '#1e293b';
+        ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 1.4;
+      } else if (isFoam) {
+        ctx.fillStyle = '#d7ffff';
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, 2.2 * p.size * z, 1.0 * p.size * z, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isSpark) {
+        ctx.strokeStyle = '#ffed9a';
+        ctx.lineWidth = 1.8 * p.size * z;
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y);
+        ctx.lineTo(sp.x - p.vx * 0.042 * z, sp.y - p.vy * 0.042 * z);
         ctx.stroke();
-
-        if (t > 0.82) {
-          const imp = (t - 0.82) / 0.18;
-          ctx.beginPath();
-          ctx.arc(p1.x, p1.y, (6 + imp * 16) * camera.zoom, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(251, 146, 60, ${((1 - imp) * 0.85).toFixed(2)})`;
-          ctx.lineWidth = 2.4 * camera.zoom;
-          ctx.stroke();
-        }
+      } else {
+        ctx.fillStyle = '#70391a';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 2.3 * p.size * z, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
+    ctx.restore();
+  }
+  if (shakeOffset !== 0) {
     ctx.restore();
   }
 

@@ -110,6 +110,8 @@ export interface UIViewState {
   diplomacyTargetId: string;
   logCollapsed: boolean;
   onboarding: OnboardingState;
+  animSpeed?: 0 | 1 | 2;
+  animBusy?: boolean;
 }
 
 export interface HUDCallbacks {
@@ -122,6 +124,7 @@ export interface HUDCallbacks {
   onRallyArmy:(armyId:string)=>void;
   onEmbarkUnit:(unitId:string)=>void;
   onEndTurn: () => void;
+  onCycleAnimSpeed: () => void;
   onOpenPauseMenu: () => void;
   onQuickSave: () => void;
   onSetAutoReinforceMode: (mode: AutoReinforceMode) => void;
@@ -234,8 +237,9 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     <button id="council-open">🏛 Divan${state.pendingCrisis?'<b class="alert-dot">!</b>':''}</button>
     <button id="btn-tech" class="${canUnlockAny?'research-idle':''}">📘 Teknoloji</button>
     <button id="btn-diplomacy">🕊 Diplomasi ${state.pendingOffer?'✉':wars||''}</button>
-    <button id="btn-end-turn" class="btn-primary" ${state.winnerNationId||state.activeEvent||state.pendingOffer||state.pendingCrisis?'disabled':''}>▶ TURU BİTİR</button>
+    <button id="btn-end-turn" class="btn-primary" ${ui.animBusy||state.winnerNationId||state.activeEvent||state.pendingOffer||state.pendingCrisis?'disabled':''}>${ui.animBusy?'⏳ Bekle…':'▶ TURU BİTİR'}</button>
     <div class="top-util-group">
+      <button id="btn-anim-speed" title="Animasyon Hızı (1× / 2× / Kapalı)">${ui.animSpeed===0?'⏹ Kapalı':ui.animSpeed===2?'⏩ 2×':'▶ 1×'}</button>
       <button id="btn-reinforce-mode" title="Otomatik Takviye · ${REINFORCE_LABEL[reinforceMode]}">✚</button>
       <button id="btn-quicksave" title="Hızlı Kaydet">💾</button>
       <button id="btn-help" title="Nasıl Oynanır? / Rehber">?</button>
@@ -243,6 +247,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     </div></div>`;
   function nHunger(){return food.hunger.hunger?'<b class="alert-dot">! '+food.hunger.hunger+'</b>':'';}
   document.getElementById('btn-help')!.onclick=cb.onHelp;
+  document.getElementById('btn-anim-speed')?.addEventListener('click', cb.onCycleAnimSpeed);
   document.getElementById('btn-reinforce-mode')?.addEventListener('click', () => {
     cb.onSetAutoReinforceMode(NEXT_REINFORCE[reinforceMode]);
   });
