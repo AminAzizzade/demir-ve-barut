@@ -326,13 +326,44 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
   // 2) ŞEHİR UZMANLIĞI SEÇİMİ (Lv3+, Sınır = Askerî/Kale, İç Bölge = Ekonomi/Bilim/Tarım!)
   chooseCitySpecializations(state, nationId, myCities, frontierRefCities, foodRep.netFood < 12, cb);
 
-  // 3) KALE ONARIMI
+  // 3) KALE ONARIMI VE KIYI SAVUNMASI (Düşman donanması kıyıda veya savunma modundaysa Kıyı Bataryası öncelikli!)
   if (bankruptcy === 0 && nation.gold >= 110 && nation.industry >= 15) {
     for (const city of myCities) {
       if (city.fortHp===undefined) continue;
       const maxF = computeCityFortMaxHp(state, city);
       if ((city.fortHp ?? maxF) < maxF - 10) {
         cb.repairFort(city.id);
+      }
+    }
+  }
+  if (atWar && bankruptcy === 0 && cb.buildRedoubt && state.activeNationId === nationId && hasPort) {
+    const enemySeaThreat = Object.values(state.units).filter(
+      (u) =>
+        areAtWar(state, nationId, u.nationId) &&
+        (UNIT_TYPES[u.typeId]?.unitClass === 'naval' || Boolean(u.embarked))
+    );
+    const portCities = myCities.filter((c) => c.isPort);
+    const threatenedPorts = portCities.filter((p) =>
+      enemySeaThreat.some((s) => hexDistance(s.coord, p.coord) <= 6)
+    );
+    const batCount = countNationForts(state, nationId, 'coastal_battery');
+    const maxDefenseBats = Math.min(3, Math.max(1, Math.ceil(portCities.length / 2)));
+    if (batCount < maxDefenseBats && (threatenedPorts.length > 0 || (mode === 'defense' && enemySeaThreat.length >= 2))) {
+      const batCost = getFortBuildCost(state, nationId, 'coastal_battery');
+      if (nation.gold >= batCost.gold + 60 && nation.industry >= batCost.industry) {
+        const refPorts = threatenedPorts.length > 0 ? threatenedPorts : portCities;
+        const coastalSpot = Object.values(state.tiles).find(
+          (t) =>
+            t.ownerNationId === nationId &&
+            !t.cityId &&
+            !t.redoubt &&
+            isCoastalLandTile(state, t.coord) &&
+            !getUnitAt(state, t.coord) &&
+            refPorts.some((p) => hexDistance(t.coord, p.coord) <= 2)
+        );
+        if (coastalSpot && cb.buildRedoubt(coastalSpot.coord, 'coastal_battery')) {
+          ledger.militarySpent += batCost.gold;
+        }
       }
     }
   }

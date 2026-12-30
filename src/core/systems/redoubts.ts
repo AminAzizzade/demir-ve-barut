@@ -30,7 +30,8 @@ export function countNationForts(s: GameState, nationId: string, kind: FortKind)
   let count = 0;
   for (const t of Object.values(s.tiles)) {
     const f = t.redoubt;
-    if (!f || f.nationId !== nationId) continue;
+    // Yalnızca ayakta olan (hp > 0) kale/bataryalar sayılır; yıkılanlar düştüğü için aynı fiyattan tekrar kurulabilir!
+    if (!f || f.nationId !== nationId || f.hp <= 0) continue;
     if ((f.kind ?? 'fort') === kind) count++;
   }
   return count;

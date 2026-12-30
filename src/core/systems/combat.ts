@@ -699,6 +699,10 @@ export function resolveCombat(
   if(defTile?.redoubt && defTile.redoubt.hp>0) {
     const hit=Math.ceil(damageDealt*(UNIT_TYPES[attacker.typeId].unitClass==='artillery'?1.75:0.45));
     defTile.redoubt.hp=Math.max(0,defTile.redoubt.hp-hit);
+    // Oyuncu/AI yapımı kale veya kıyı bataryası tamamen yıkılınca haritadan silinir (aynı fiyattan yeniden kurulabilir)
+    if (defTile.redoubt.hp <= 0 && !defTile.redoubt.name) {
+      delete defTile.redoubt;
+    }
   }
   if (defCity) {
     const maxF = computeCityFortMaxHp(state, defCity);
@@ -926,7 +930,10 @@ export function executeHeavyArtilleryBarrage(
   const sublimeMult = hasAnyTech(state, unit.nationId, ['ot_sublime_doctrine']) ? 1.2 : 1.0;
   let totalDmg = 0;
   const siege = siegeBonus(state,unit);
-  if(enemyFort && tabya) tabya.hp=Math.max(0,tabya.hp-35-siege);
+  if(enemyFort && tabya){
+    tabya.hp=Math.max(0,tabya.hp-35-siege);
+    if (tabya.hp <= 0 && !tabya.name && tile) delete tile.redoubt;
+  }
   if (city && (city.fortHp ?? 0) > 0) {
     const fDmg = Math.min(city.fortHp ?? 0, Math.round(35 * sublimeMult)+siege);
     city.fortHp = Math.max(0, (city.fortHp ?? 0) - fDmg);
