@@ -465,6 +465,8 @@ export interface ResearchMilestoneState {
 }
 
 export interface NationRuntime {
+  /** Yalnızca online istemcide: başka bir oyuncunun ülkesi, gizli alanları boş gelir */
+  masked?: boolean;
   goldenAgeTurns?: number;
   id: string;
   gold: number;
@@ -856,4 +858,11 @@ export interface GameState {
   firstTechDiscoverers?: Record<string, string>;
   firstEraDiscoverers?: Partial<Record<EraNumber, string>>;
   logs: string[];
+  /** Yalnızca online oyunda, `logs` ile aynı sırada: kaydı görebilen ülkeler. null: herkes */
+  logOwners?: (string[] | null)[];
+  /** Yalnızca online istemcide: sunucunun gizli alanlardan hesapladığı ve herkese gösterilen değerler (`net/playerView.ts`) */
+  publicPowers?: Record<string, number>;
+  publicRankings?: Record<string, import('./systems/diplomacy.js').HegemonRankingEntry>;
+  /** Her teknolojiyi kaç devletin tamamladığı (araştırma indirimi için) */
+  techSpread?: Record<string, number>;
 }

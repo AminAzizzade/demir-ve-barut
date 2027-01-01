@@ -9,6 +9,7 @@ import { createRhineScenario } from '../dist/data/scenarios/rhineFrontier.js';
 import { createQuickBattleScenario, createShortCampaignScenario } from '../dist/data/scenarios/v5Modes.js';
 import { ONLINE_ACTIONS } from '../dist/net/onlineActions.js';
 import { removeHuman, restoreHuman, switchPlayer } from '../dist/core/systems/players.js';
+import { ownEntries, playerState, publicState } from '../dist/net/playerView.js';
 import { NATIONS, PLAYABLE_NATION_IDS } from '../dist/data/nations.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,11 +54,16 @@ const RESERVE_MS = 5 * 60_000;
 // Her oyuncuya göre değişen alanlar. Kalanı herkes için aynıdır ve yalnızca farkı gönderilir.
 const PERSONAL_KEYS = new Set(['playerNationId', 'activeNationId', 'pendingOffer', 'pendingCrisis', 'activeEvent']);
 
+/** Başka oyunculardan gizlenecek ülkeler. Kopan oyuncunun ülkesi yapay zekâdayken de gizli kalır. */
+function secretNations(room) {
+  return new Set([...room.players.values()].map((p) => p.nationId).concat(room.engine.state.humanNationIds ?? []).filter(Boolean));
+}
+
 /** Durumu iki seviyeli anahtarlara ayırır: `tiles` altındaki her kare, `units` altındaki her birlik ayrı izlenir. */
 function flattenShared(state) {
   const flat = new Map();
   for (const [k, v] of Object.entries(state)) {
-    if (PERSONAL_KEYS.has(k) || k === 'inboxes' || k === 'offerQueue' || v === undefined) continue;
+    if (PERSONAL_KEYS.has(k) || v === undefined) continue;
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       flat.set(JSON.stringify([k]), '{}');
       const prefix = JSON.stringify([k]).slice(0, -1);
@@ -67,13 +73,35 @@ function flattenShared(state) {
   return flat;
 }
 
-function patchJson(prev, next) {
-  const set = [];
-  const del = [];
-  for (const [key, value] of next) if (prev.get(key) !== value) set.push(`[${key},${value}]`);
-  for (const key of prev.keys()) if (!next.has(key)) del.push(key);
-  return `"set":[${set.join(',')}],"del":[${del.join(',')}]`;
+/** Bir oyuncunun ortak durumun üzerine yazılan kendi kayıtları, aynı anahtar biçiminde */
+function flattenOwn(room, token, secret) {
+  const id = room.players.get(token)?.nationId;
+  return new Map(ownEntries(room.engine.state, id, secret).map(([key, value]) => [JSON.stringify(key), JSON.stringify(value)]));
 }
+
+function diff(prev, next) {
+  const set = new Map();
+  const del = [];
+  for (const [key, value] of next) if (prev.get(key) !== value) set.set(key, value);
+  for (const key of prev.keys()) if (!next.has(key)) del.push(key);
+  return { set, del };
+}
+
+/** Ortak farkın ardından oyuncunun kendi kayıtları yazılır. Ortak hâli değişen kaydın gizli alanları da yeniden gider. */
+function ownDiff(shared, sharedFlat, prev, next) {
+  const set = new Map();
+  const del = [];
+  for (const [key, value] of next) if (prev.get(key) !== value || shared.set.has(key)) set.set(key, value);
+  for (const key of prev.keys()) {
+    if (next.has(key) || shared.set.has(key)) continue;
+    if (sharedFlat.has(key)) set.set(key, sharedFlat.get(key));
+    else del.push(key);
+  }
+  return { set, del };
+}
+
+const entriesJson = (set) => [...set].map(([key, value]) => `[${key},${value}]`).join(',');
+const joinParts = (...parts) => parts.filter(Boolean).join(',');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -753,8 +781,8 @@ export class RoomManager {
 
   buildClientState(room, viewerToken) {
     if (!room.engine) return null;
-    const { inboxes: _inboxes, offerQueue: _offers, ...s } = room.engine.state;
-    return { ...s, ...this.personalState(room, viewerToken) };
+    const id = room.players.get(viewerToken)?.nationId;
+    return { ...playerState(room.engine.state, id, secretNations(room)), ...this.personalState(room, viewerToken) };
   }
 
   handleAction(codeRaw, token, method, args = []) {
@@ -937,7 +965,12 @@ export class RoomManager {
       }
       this.armTurn(room);
     }
-    if (room.engine && !room.flat) room.flat = flattenShared(room.engine.state);
+    if (room.engine) {
+      const secret = secretNations(room);
+      if (!room.flat) room.flat = flattenShared(publicState(room.engine.state, secret));
+      // Açık başka sekmesi yoksa farklar bu andan başlar
+      if (!room.clients.has(token)) player.own = flattenOwn(room, token, secret);
+    }
 
     if (!room.clients.has(token)) room.clients.set(token, new Set());
     room.clients.get(token).add(client);
@@ -985,12 +1018,23 @@ export class RoomManager {
 
   broadcast(room, eventName, extra, actorNationId = null) {
     // Ortak durumun yalnızca son yayından beri değişen parçaları gönderilir
-    let patch = '';
+    let patchFor = null;
     if (eventName === 'state' && room.engine) {
-      const next = flattenShared(room.engine.state);
-      patch = `{"full":${!room.flat},"from":${room.rev},"to":${room.rev + 1},${patchJson(room.flat ?? new Map(), next)}}`;
+      const secret = secretNations(room);
+      const full = !room.flat;
+      const next = flattenShared(publicState(room.engine.state, secret));
+      const shared = diff(room.flat ?? new Map(), next);
+      const sharedSet = entriesJson(shared.set);
+      const sharedDel = shared.del.join(',');
       room.flat = next;
       room.rev++;
+      patchFor = (token) => {
+        const player = room.players.get(token);
+        const mine = flattenOwn(room, token, secret);
+        const own = ownDiff(shared, next, (full ? null : player.own) ?? new Map(), mine);
+        player.own = mine;
+        return `{"full":${full},"from":${room.rev - 1},"to":${room.rev},"set":[${joinParts(sharedSet, entriesJson(own.set))}],"del":[${joinParts(sharedDel, own.del.join(','))}]}`;
+      };
     }
     for (const [viewerToken, sockets] of room.clients.entries()) {
       let payload;
@@ -1007,7 +1051,7 @@ export class RoomManager {
         payload = { room: this.serializeRoomFor(room, viewerToken) };
       }
       let json = JSON.stringify(payload);
-      if (patch) json = `${json.slice(0, -1)},"patch":${patch}}`;
+      if (patchFor) json = `${json.slice(0, -1)},"patch":${patchFor(viewerToken)}}`;
       const line = `event: ${eventName}\ndata: ${json}\n\n`;
       for (const res of sockets) {
         try {

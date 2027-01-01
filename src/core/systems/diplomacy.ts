@@ -1,3 +1,4 @@
+import { writeLog } from './gameLog.js';
 import { allTiles } from '../hex/tileList.js';
 import { removeUnit } from './unitLoss.js';
 import {frontReadiness} from './frontManager.js';
@@ -211,8 +212,7 @@ export function enforceTradeEmbargoes(state:GameState) {
     rel.tradePact=false;
     const {id,enemy,partner}=conflict;
     const link=state.nations[id].overlordId===partner?'hamisi':state.nations[partner].overlordId===id?'vasalı':'müttefiki';
-    state.logs.unshift('⚓ Ticaret Ambargosu: '+NATIONS[id].name+', '+link+' '+NATIONS[partner].name+' ile savaşan '+NATIONS[enemy].name+' ile ticareti kesti!');
-    if (state.logs.length>30) state.logs.pop();
+    writeLog(state, '⚓ Ticaret Ambargosu: '+NATIONS[id].name+', '+link+' '+NATIONS[partner].name+' ile savaşan '+NATIONS[enemy].name+' ile ticareti kesti!');
   }
 }
 
@@ -314,6 +314,8 @@ export function sharesLandBorder(state: GameState, nationA: string, nationB: str
  * insan gücü rezervi ve ekonomik tabanı kapsar.
  */
 export function getNationPower(state: GameState, nationId: string): number {
+  const known = state.publicPowers?.[nationId];
+  if (known !== undefined) return known;
   let power = 0;
   for (const u of Object.values(state.units)) {
     if (u.nationId !== nationId) continue;
@@ -409,6 +411,7 @@ export interface HegemonRankingEntry {
  * - %5  Teknolojik üstünlük
  */
 export function getHegemonRankings(state: GameState): HegemonRankingEntry[] {
+  if (state.publicRankings) return Object.values(state.publicRankings).sort((a, b) => b.index - a.index);
   const britMainlandCities = Object.values(state.cities).filter(
     (c) => c.nationId === 'britain' && c.coreNationId !== 'britain'
   ).length;
@@ -1093,7 +1096,7 @@ export function evaluatePeaceAcceptance(
   const mpPressure = target.manpower >= 180 ? 0 : Math.round(((180 - Math.max(0, target.manpower)) / 180) * 10);
   const deficitPressure =
     target.lastSummary.netGold < 0 ? Math.min(8, Math.round(-target.lastSummary.netGold / 15)) : 0;
-  const ecoPressure = Math.min(22, goldPressure + mpPressure + deficitPressure);
+  const ecoPressure = target.masked ? 0 : Math.min(22, goldPressure + mpPressure + deficitPressure); // Hazinesi gizliyse tahmine girmez
   if (ecoPressure >= 3) {
     factors.push({ label: `Ekonomik Baskı (${Math.round(target.gold)}g)`, value: ecoPressure });
   }
@@ -2285,7 +2288,7 @@ export function evaluateCallToArms(
   if (!isDefensive && !hasBorder && allyId !== 'britain') score-=35;
   score-=Math.min(2,allyActiveWars)*30;
   if ((allyNation.bankruptcyTurns??0)>0 || threatened) score-=35;
-  if (allyNation.gold < 90 || allyNation.manpower < 120) score -= 15;
+  if (!allyNation.masked && (allyNation.gold < 90 || allyNation.manpower < 120)) score -= 15;
 
   const veto = !isDefensive && !accessible ? 'Kara sınırı veya deniz erişimi yok' :
     allyActiveWars>=2 && !(isDefensive && trust>=85 && threat>=70) ? 'İki veya daha fazla savaşta' :

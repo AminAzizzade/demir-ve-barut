@@ -195,6 +195,7 @@ export function isPortBlockaded(state: GameState, city: City): boolean {
 
 /** Şehrin Kale maksimum dayanıklılığını hesaplar (Yıldız Kale + uzmanlık + ulusal teknolojiler) */
 export function computeCityFortMaxHp(state: GameState, city: City): number {
+  if (state.nations[city.nationId]?.masked && city.fortMaxHp) return city.fortMaxHp; // Teknolojisi gizli, suru haritada görünür
   const mult = city.nationId === 'ottoman' ? 1.2 : city.nationId === 'serbia' ? 1.15 : 1;
   return Math.round(baseFortHp(state, city) * mult);
 }

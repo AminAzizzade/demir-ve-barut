@@ -1,3 +1,4 @@
+import { writeLog } from './systems/gameLog.js';
 import {applyTerrainEffects,imperial,imperialMarch,embarkCost} from './systems/nationalPowers.js';
 import {
   coastalBatteries,
@@ -209,6 +210,10 @@ export class GameEngine {
     }
     for (const nationId of this.state.turnOrder) {
       const n = this.state.nations[nationId];
+      if (n?.masked) {
+        refreshSupplyPaths(this.state, nationId);
+        continue; // Başka oyuncunun ülkesi: gizli alanları boştur, onlardan bir şey hesaplanmaz
+      }
       if (n) {
         if (n.food === undefined) {
           const cap = computeNationFoodReport(this.state, nationId).storageCapacity;
@@ -292,11 +297,19 @@ export class GameEngine {
     }
   }
 
-  public addLog(msg: string): void {
-    this.state.logs.unshift(msg);
-    if (this.state.logs.length > 30) {
-      this.state.logs.pop();
-    }
+  /** `owners` verilirse online oyunda kaydı yalnızca o ülkelerin oyuncuları görür. */
+  public addLog(msg: string, owners: string[] | null = null): void {
+    writeLog(this.state, msg, owners);
+  }
+
+  /** Krizler herkese duyurulur, ödenen altının tutarını yalnızca taraflar bilir. */
+  private addCrisisLog(msg: string, sides: string[]): void {
+    this.addLog(msg, /\d+ Altın/.test(msg) ? sides : null);
+  }
+
+  /** Kaynak, üretim, araştırma ve ordu emirleri gibi rakibin görmemesi gereken kayıtlar */
+  private addPrivateLog(msg: string, ...owners: string[]): void {
+    writeLog(this.state, msg, owners.length ? owners : [this.state.activeNationId]);
   }
 
   public createArmy(id:string,name:string){return createArmy(this.state,id,name);}
@@ -413,7 +426,7 @@ export class GameEngine {
       }
       const tile=s.tiles[hexKey(u.coord)];
       const place=s.cities[tile?.cityId??tile?.provinceCityId??'']?.name;
-      this.addLog((arrived?'⚑ ':'⚠ ')+label+(place?' · '+place+' civarı':'')+' · '+reason);
+      this.addPrivateLog((arrived?'⚑ ':'⚠ ')+label+(place?' · '+place+' civarı':'')+' · '+reason);
       return arrived;
     };
     if(hexKey(u.coord)===hexKey(goal))return stop('Hedefe ulaştı.',true);
@@ -502,7 +515,7 @@ export class GameEngine {
       stepChanges: [],
     });
     if (leavesContact) this.applyContactLoss(unit);
-    this.addLog(`⛵ ${unit.customName || UNIT_TYPES[unit.typeId].name} (${check.cost} Altın) nakliye gemisiyle denize açıldı!`);
+    this.addPrivateLog(`⛵ ${unit.customName || UNIT_TYPES[unit.typeId].name} (${check.cost} Altın) nakliye gemisiyle denize açıldı!`);
     return true;
   }
 
@@ -677,25 +690,25 @@ export class GameEngine {
     }
     if (result.attackerBecameVeteran) {
       const mLog = recordResearchMilestone(this.state, attacker.nationId, 'veteran_created');
-      if (mLog) this.addLog(mLog);
+      if (mLog) this.addPrivateLog(mLog, attacker.nationId);
     }
     if (result.defenderBecameVeteran) {
       const mLog = recordResearchMilestone(this.state, defNationId, 'veteran_created');
-      if (mLog) this.addLog(mLog);
+      if (mLog) this.addPrivateLog(mLog, defNationId);
     }
     if (result.fortDamage > 0 && UNIT_TYPES[attacker.typeId]?.unitClass === 'artillery') {
       const mLog = recordResearchMilestone(this.state, attacker.nationId, 'artillery_fort_assist');
-      if (mLog) this.addLog(mLog);
+      if (mLog) this.addPrivateLog(mLog, attacker.nationId);
     }
     const combatWarRel = getRelation(this.state, attacker.nationId, defNationId);
     if (result.defenderDestroyed) {
       const atkCls = UNIT_TYPES[attacker.typeId]?.unitClass;
       if (atkCls === 'infantry' || atkCls === 'skirmisher') {
         const mLog = recordResearchMilestone(this.state, attacker.nationId, 'infantry_win');
-        if (mLog) this.addLog(mLog);
+        if (mLog) this.addPrivateLog(mLog, attacker.nationId);
       } else if (atkCls === 'naval') {
         const mLog = recordResearchMilestone(this.state, attacker.nationId, 'naval_win');
-        if (mLog) this.addLog(mLog);
+        if (mLog) this.addPrivateLog(mLog, attacker.nationId);
       }
       addWarScore(this.state, attacker.nationId, defNationId, 6 + (defHadGeneral ? 8 : 0), 'battle');
       this.grantVictoryWarSupport(attacker.nationId, 2, combatWarRel?.warTurns ?? 1);
@@ -713,7 +726,7 @@ export class GameEngine {
       const defCity = defTile?.cityId ? this.state.cities[defTile.cityId] : null;
       if (defCity && defCity.isCapital && defCity.nationId === defNationId) {
         const mLog = recordResearchMilestone(this.state, defNationId, 'capital_defended');
-        if (mLog) this.addLog(mLog);
+        if (mLog) this.addPrivateLog(mLog, defNationId);
       }
       addWarScore(this.state, defNationId, attacker.nationId, 6 + (atkHadGeneral ? 8 : 0), 'battle');
       this.grantVictoryWarSupport(defNationId, 2, combatWarRel?.warTurns ?? 1);
@@ -794,7 +807,7 @@ export class GameEngine {
       const city = this.state.cities[cityId];
       if (!this.state.nations[city.nationId]?.isAI) {
         this.state.nations[city.nationId].lastSummary = previewNationEconomy(this.state, city.nationId);
-        this.addLog(`${city.name} vergi politikası "${TAX_POLICIES[taxLevel].label}" olarak ayarlandı.`);
+        this.addPrivateLog(`${city.name} vergi politikası "${TAX_POLICIES[taxLevel].label}" olarak ayarlandı.`);
       }
     }
     return ok;
@@ -808,7 +821,7 @@ export class GameEngine {
       this.state.activeNationId
     );
     if (this.state.activeNationId === this.state.playerNationId) {
-      this.addLog(`🏛 Tüm şehirlerin (${count}) vergi politikası "${TAX_POLICIES[taxLevel].label}" yapıldı.`);
+      this.addPrivateLog(`🏛 Tüm şehirlerin (${count}) vergi politikası "${TAX_POLICIES[taxLevel].label}" yapıldı.`);
     }
     return true;
   }
@@ -816,10 +829,10 @@ export class GameEngine {
   public setCitySpecialization(cityId: string, specId: CitySpecializationId): boolean {
     const res = setCitySpecialization(this.state, cityId, specId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     if (specId === 'industry_hub') {
       const mLog = recordResearchMilestone(this.state, this.state.activeNationId, 'industry_hub');
-      if (mLog) this.addLog(mLog);
+      if (mLog) this.addPrivateLog(mLog);
     }
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
@@ -831,7 +844,7 @@ export class GameEngine {
   public repairFort(cityId: string): boolean {
     const res = repairCityFort(this.state, cityId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
@@ -848,7 +861,7 @@ export class GameEngine {
   public buildArtilleryFacility(coord: HexCoord): boolean {
     const res = buildArtilleryFacility(this.state, this.state.activeNationId, coord);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -859,42 +872,42 @@ export class GameEngine {
   public upgradeArtilleryFacility(facilityId: string): boolean {
     const res = upgradeArtilleryFacility(this.state, facilityId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
   public repairArtilleryFacility(facilityId: string): boolean {
     const res = repairArtilleryFacility(this.state, facilityId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
   public queueArtillery(facilityId: string, typeId: string): boolean {
     const res = queueArtilleryProduction(this.state, facilityId, typeId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
   public upgradeShipyard(cityId: string): boolean {
     const res = startShipyardUpgrade(this.state, cityId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
   public queueNavalUnit(cityId: string, typeId: string): boolean {
     const res = queueNavalProduction(this.state, cityId, typeId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
   public startUnitUpgrade(unitId: string): boolean {
     const res = startUnitUpgrade(this.state, unitId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
@@ -903,7 +916,7 @@ export class GameEngine {
   public disbandUnit(unitId: string): boolean {
     const res = disbandUnit(this.state, unitId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -914,7 +927,7 @@ export class GameEngine {
   public moveUnitToReserve(unitId: string): boolean {
     const res = moveUnitToReserve(this.state, unitId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -925,14 +938,14 @@ export class GameEngine {
   public recallReserveUnit(reserveId: string, cityId: string): boolean {
     const res = startReserveRecall(this.state, this.state.activeNationId, reserveId, cityId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     return true;
   }
 
   public buyFood(amount: number): boolean {
     const res = buyFoodFromMarket(this.state, this.state.activeNationId, amount);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -943,7 +956,7 @@ export class GameEngine {
   public sellFood(amount: number): boolean {
     const res = sellFoodToMarket(this.state, this.state.activeNationId, amount);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -954,7 +967,7 @@ export class GameEngine {
   public sendFoodAid(targetNationId: string, amount: number): boolean {
     const res = sendFoodAidBetween(this.state, this.state.activeNationId, targetNationId, amount);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log, this.state.activeNationId, targetNationId);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -972,14 +985,14 @@ export class GameEngine {
       durationTurns
     );
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log, this.state.activeNationId, targetNationId);
     return true;
   }
 
   public startGreatProject(projectId: GreatProjectId): boolean {
     const res = startGreatProject(this.state, this.state.activeNationId, projectId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -1017,9 +1030,10 @@ export class GameEngine {
   }
 
   public respondCrisis(crisisId: string, choice: CrisisResponseChoice): boolean {
+    const crisis = this.state.activeCrises?.find((c) => c.id === crisisId);
     const res = resolveCrisisResponse(this.state, crisisId, choice);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addCrisisLog(res.log, crisis ? [crisis.initiatorId, crisis.targetId] : []);
     for (const nid of this.state.turnOrder) {
       refreshSupplyPaths(this.state, nid);
       this.state.nations[nid].lastSummary = previewNationEconomy(this.state, nid);
@@ -1068,7 +1082,7 @@ export class GameEngine {
     if (ok) {
       const city = this.state.cities[cityId];
       const def = BUILDINGS[buildingId];
-      this.addLog(`🏗 ${city.name}: ${def.name} Sv. ${city.construction?.targetLevel} inşaatı başladı (${city.construction?.turnsRemaining} tur).`);
+      this.addPrivateLog(`🏗 ${city.name}: ${def.name} Sv. ${city.construction?.targetLevel} inşaatı başladı (${city.construction?.turnsRemaining} tur).`);
       this.state.nations[city.nationId].lastSummary = previewNationEconomy(this.state, city.nationId);
     }
     return ok;
@@ -1077,7 +1091,7 @@ export class GameEngine {
   public upgradeCity(cityId: string): boolean {
     const res = upgradeCityLevel(this.state, cityId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log);
     const city = this.state.cities[cityId];
     this.state.nations[city.nationId].lastSummary = previewNationEconomy(this.state, city.nationId);
     return true;
@@ -1087,7 +1101,7 @@ export class GameEngine {
     const ok = demolishCityBuilding(this.state, cityId, buildingId);
     if (ok) {
       const city = this.state.cities[cityId];
-      this.addLog(`🔨 ${city.name}: ${BUILDINGS[buildingId].name} kaldırıldı.`);
+      this.addPrivateLog(`🔨 ${city.name}: ${BUILDINGS[buildingId].name} kaldırıldı.`);
       this.state.nations[city.nationId].lastSummary = previewNationEconomy(this.state, city.nationId);
     }
     return ok;
@@ -1096,7 +1110,7 @@ export class GameEngine {
   public researchTech(techId: string): boolean {
     const msg = startTechResearch(this.state, this.state.activeNationId, techId);
     if (!msg) return false;
-    this.addLog(msg);
+    this.addPrivateLog(msg);
     return true;
   }
 
@@ -1125,7 +1139,7 @@ export class GameEngine {
     nation.food = Math.max(0, (nation.food ?? 0) - recruitFoodCost);
 
     spawnCompletedUnit(this.state, city.nationId, typeId, city.coord, city);
-    this.addLog(`${city.name} şehrinde ${def.name} basıldı.`);
+    this.addPrivateLog(`${city.name} şehrinde ${def.name} basıldı.`);
     if (!nation.isAI) {
       refreshSupplyPaths(this.state, city.nationId);
     }
@@ -1137,7 +1151,7 @@ export class GameEngine {
     const id=trainOfficer(this.state,nationId,branch,rng);
     if(!id)return null;
     const officer=getGeneralDef(this.state,id)!;
-    this.addLog(officer.stars===4
+    this.addPrivateLog(officer.stars===4
       ? '🌟 ASKERÎ DEHA DOĞDU: '+NATIONS[nationId].name+' ordusundan 4★ genç komutan '+officer.name+' yetişti!'
       : '🎖 '+officer.name+' ('+officer.stars+'★) yetişti.');
     return id;
@@ -1183,7 +1197,7 @@ export class GameEngine {
     unit.maxMp = baseDef.maxMp + gen.mpBonus + navExtra + (unit.researchMp ?? 0);
     rt.lastAssignedTurn = this.state.turn;
 
-    this.addLog(
+    this.addPrivateLog(
       `🎖 ${gen.name}, ${unit.customName || baseDef.name} birliğinin komutasına atandı! (+${gen.hpBonus} MaxHP${alreadyHired ? '' : `, -${gen.goldCost} Altın`})`
     );
     return true;
@@ -1205,7 +1219,7 @@ export class GameEngine {
     unit.maxMp = baseDef.maxMp + navExtra + (unit.researchMp ?? 0);
     unit.mpLeft = Math.min(unit.mpLeft, unit.maxMp + Number(!!unit.homeMp));
     if (gen) {
-      this.addLog(`🎖 ${gen.shortName} yedek karargâha çekildi (2 tur yeniden atama beklemesi).`);
+      this.addPrivateLog(`🎖 ${gen.shortName} yedek karargâha çekildi (2 tur yeniden atama beklemesi).`);
     }
     return true;
   }
@@ -1287,7 +1301,7 @@ export class GameEngine {
       res = sendUltimatumBetween(s, from, me, offer.ultimatumDemand ?? 'tribute', accept);
     } else if (!accept) {
       rel.lastActionTurn = s.turn;
-      this.addLog(`✖ ${NATIONS[me].name}, ${NATIONS[from].name} teklifini reddetti.`);
+      this.addLog(`✖ ${NATIONS[me].name}, ${NATIONS[from].name} teklifini reddetti.`, [me, from]);
       return true;
     } else {
       // "Tur başına bir adım" kuralı teklifi gönderirken işler, yanıtı engellemez
@@ -1302,7 +1316,7 @@ export class GameEngine {
       if (!res.ok) rel.lastActionTurn = before;
     }
     const log = res.ok ? res.log : `✉ ${NATIONS[from].name} teklifinin koşulları artık geçerli değil.`;
-    if (log) this.addLog(log);
+    if (log) this.addLog(log, !res.ok || (offer.kind === 'ultimatum' && accept) ? [me, from] : null);
     for (const nid of s.turnOrder) {
       refreshSupplyPaths(s, nid);
       s.nations[nid].lastSummary = previewNationEconomy(s, nid);
@@ -1357,14 +1371,14 @@ export class GameEngine {
   public sendEnvoy(targetNationId: string): boolean {
     const res = sendDiplomaticEnvoy(this.state, this.state.activeNationId, targetNationId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log, this.state.activeNationId, targetNationId);
     return true;
   }
 
   public sendSubsidy(targetNationId: string): boolean {
     const res = sendSubsidyGift(this.state, this.state.activeNationId, targetNationId);
     if (!res.ok) return false;
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addPrivateLog(res.log, this.state.activeNationId, targetNationId);
     return true;
   }
 
@@ -1411,7 +1425,7 @@ export class GameEngine {
     }
     const res = sendUltimatumBetween(this.state, this.state.activeNationId, targetNationId, demand);
     if (!res.ok) return { ok: false, yielded: false };
-    if (res.log) this.addLog(res.log);
+    if (res.log) this.addLog(res.log, res.yielded ? [this.state.activeNationId, targetNationId] : null); // Haraç tutarı iki tarafın bilgisi
     this.state.nations[this.state.activeNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.activeNationId
@@ -1471,7 +1485,7 @@ export class GameEngine {
     const msg = resolveEventChoice(this.state, choiceId);
     if (!msg) return false;
     showNextOffer(this.state);
-    this.addLog(msg);
+    this.addPrivateLog(msg);
     this.state.nations[this.state.playerNationId].lastSummary = previewNationEconomy(
       this.state,
       this.state.playerNationId
@@ -1524,7 +1538,7 @@ export class GameEngine {
           adjustTrust(rel, -25);
           this.addLog(`💔 GARANTİ İHLALİ: ${NATIONS[fromId].name} savunmasını reddettiniz! Garanti düştü (-15 İtibar).`);
         } else if (offer.isDefensiveCall) {
-          this.addLog(declineAllyCall(this.state,fromId,pId,true));
+          this.addLog(declineAllyCall(this.state,fromId,pId,true), [pId, fromId]);
           if (this.state.nations[fromId]?.overlordId === pId) {
             this.state.nations[fromId].overlordId = null;
             this.addLog(`💔 HİMAYE ÇÖKTÜ: Vasalınız ${NATIONS[fromId].name} savunmasına katılmadığınız için vasallık bozuldu (-20 İtibar)!`);
@@ -1534,19 +1548,19 @@ export class GameEngine {
             this.addLog(`🔥 VASAL İSYANI: Hamîniz ${NATIONS[fromId].name} savaşına katılmadınız — vasallık bozuldu!`);
           }
         } else {
-          this.addLog(declineAllyCall(this.state,fromId,pId,false));
+          this.addLog(declineAllyCall(this.state,fromId,pId,false), [pId, fromId]);
         }
         return true;
       }
       if (offer.kind === 'military_access') {
         rel.score = Math.max(-100, rel.score - 3);
-        this.addLog(`🚩 ${NATIONS[fromId].name} askerî geçiş talebi reddedildi (tarafsızlık korundu).`);
+        this.addLog(`🚩 ${NATIONS[fromId].name} askerî geçiş talebi reddedildi (tarafsızlık korundu).`, [pId, fromId]);
         return true;
       }
       if (offer.kind !== 'peace') {
         rel.score = Math.max(-100, rel.score - 5);
       }
-      this.addLog(`✖ ${NATIONS[fromId].name} diplomatik teklifi reddedildi.`);
+      this.addLog(`✖ ${NATIONS[fromId].name} diplomatik teklifi reddedildi.`, [pId, fromId]);
       return true;
     }
 
@@ -1555,11 +1569,11 @@ export class GameEngine {
       if(winner!==pId && winner!==fromId)return false;
       const loser = winner===pId ? fromId : pId;
       const res = signPeaceTreaty(this.state, winner, loser, offer.demandIds ?? [], true);
-      if(!res.ok){this.addLog('Barış koşulları artık geçerli değil. Savaş sürüyor.');return false;}
+      if(!res.ok){this.addLog('Barış koşulları artık geçerli değil. Savaş sürüyor.', [pId, fromId]);return false;}
       if (res.ok && res.log) this.addLog(`🕊 ${res.log}`);
     } else if (offer.kind === 'trade') {
       const block=tradeBlockReason(this.state,pId,fromId);
-      if (block) { this.addLog(block); return false; }
+      if (block) { this.addLog(block, [pId, fromId]); return false; }
       rel.tradePact = true;
       this.addLog(`🤝 ${NATIONS[fromId].name} ile Ticaret Anlaşması imzalandı!`);
     } else if (offer.kind === 'alliance') {
@@ -1582,7 +1596,8 @@ export class GameEngine {
       rel.militaryAccessTurns = offer.militaryAccessTurns ?? 8;
       adjustTrust(rel, 5);
       this.addLog(
-        `🚩 ${NATIONS[fromId].name} ile ${rel.militaryAccessTurns} turluk Askerî Geçiş Hakkı imzalandı${fee > 0 ? ` (+${fee} Altın)` : ''}!`
+        `🚩 ${NATIONS[fromId].name} ile ${rel.militaryAccessTurns} turluk Askerî Geçiş Hakkı imzalandı${fee > 0 ? ` (+${fee} Altın)` : ''}!`,
+        [pId, fromId]
       );
     } else if (offer.kind === 'call_to_arms' && offer.targetEnemyId) {
       const enemyId = offer.targetEnemyId;
@@ -1604,7 +1619,7 @@ export class GameEngine {
       this.state.nations[pId].gold -= gold;
       this.state.nations[fromId].gold += gold;
       rel.truceTurns = 6;
-      this.addLog(`⚡ ${NATIONS[fromId].name} ültimatomu kabul edildi (-${gold} Altın, 6 tur ateşkes).`);
+      this.addLog(`⚡ ${NATIONS[fromId].name} ültimatomu kabul edildi (-${gold} Altın, 6 tur ateşkes).`, [pId, fromId]);
     }
 
     for (const nid of this.state.turnOrder) {
@@ -1787,29 +1802,29 @@ export class GameEngine {
     recoverForts(this.state,nationId);
     for (const l of fireCoastalBatteries(this.state, nationId)) this.addLog(l);
     const ecoLogs = processTurnStartEconomy(this.state, nationId);
-    for (const l of ecoLogs) this.addLog(l);
+    for (const l of ecoLogs) this.addPrivateLog(l);
 
     const foodLogs = processTurnStartFood(this.state, nationId);
-    for (const l of foodLogs) this.addLog(l);
+    for (const l of foodLogs) this.addPrivateLog(l);
 
     const facLogs = processTurnStartFacilities(this.state, nationId);
-    for (const l of facLogs) this.addLog(l);
+    for (const l of facLogs) this.addPrivateLog(l);
 
     const yardLogs = processTurnStartShipyards(this.state, nationId);
-    for (const l of yardLogs) this.addLog(l);
+    for (const l of yardLogs) this.addPrivateLog(l);
 
     const upgLogs = processTurnStartUnitUpgrades(this.state, nationId);
-    for (const l of upgLogs) this.addLog(l);
+    for (const l of upgLogs) this.addPrivateLog(l);
 
     const resLogs = processTurnStartReserves(this.state, nationId);
-    for (const l of resLogs) this.addLog(l);
+    for (const l of resLogs) this.addPrivateLog(l);
 
     const projLogs = processTurnStartProjects(this.state, nationId);
     for (const l of projLogs) this.addLog(l);
 
     const techRes = processTurnTech(this.state, nationId);
     if (techRes.log) {
-      this.addLog(techRes.log);
+      this.addPrivateLog(techRes.log);
       this.state.nations[nationId].lastSummary = previewNationEconomy(this.state, nationId);
       if (techRes.eraReached && nationId === this.state.playerNationId) {
         this.visualQueue.push({ kind: 'era_up', nationId, era: techRes.eraReached });
@@ -1883,7 +1898,7 @@ export class GameEngine {
 
     // 3) İkmal, ücretli takviye ve kuşatma işleme
     const supplyLogs = processTurnStartSupply(this.state, nationId);
-    for (const l of supplyLogs) this.addLog(l);
+    for (const l of supplyLogs) this.addPrivateLog(l);
     // Supply must be current before checking medical eligibility.
     for(const unit of Object.values(this.state.units)){
       if(unit.nationId!==nationId || unit.hp<=0)continue;
@@ -1902,8 +1917,9 @@ export class GameEngine {
     for (const l of dipLogs) this.addLog(l);
 
     refreshNationalAmbitions(this.state, nationId);
+    const crisisSides = [nationId, ...(this.state.activeCrises ?? []).filter((c) => c.targetId === nationId).map((c) => c.initiatorId)];
     const crisisLogs = processTurnCrises(this.state, nationId);
-    for (const l of crisisLogs) this.addLog(l);
+    for (const l of crisisLogs) this.addCrisisLog(l, crisisSides);
 
     // 5) Başkent Direniş Süresi (3 tur geri dönüş fırsatı) & Senaryo Tur Zaferi kontrolü
     this.updateCapitalResistanceAndCheckVictory(nationId);

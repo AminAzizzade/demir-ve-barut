@@ -67,11 +67,13 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 
 **Kanıt:** İstemci maç sürerken 4 dakikada bir `/healthz` adresine istek gönderiyor (`KEEP_AWAKE_MS`). Test önce kaldı, sonra geçti: lobide, maç bitince ve maçtan çıkınca istek gitmiyor. Tarayıcıda giden istekler kaydedildi: menüde ilk 259 saniyede (4. dakika vuruşu dahil) istek gitmedi, maçtayken 478. saniyede `/healthz` gitti, maçtan ana menüye çıkınca 720. saniyedeki vuruşta gitmedi (756. saniyede bakıldı). Gerçek sunucudaki 20 dakikalık deneme 6. işte.
 
-### [ ] 4. GitHub'a gönder
+### [x] 4. GitHub'a gönder
 
 `git push -u origin online-modlar`. Giriş isterse 👤 kullanıcı yapar. `main` dalına dokunma.
 
 **Bitti sayılır:** `git ls-remote origin online-modlar` ile `git rev-parse HEAD` aynı değeri verdi.
+
+**Kanıt:** `git push -u origin online-modlar` çalıştı. `git ls-remote origin online-modlar` ve `git rev-parse HEAD` aynı değeri verdi (`4fae9f7…`). `main` dalına dokunulmadı.
 
 ### [ ] 5. Render'da yayınla 👤
 
@@ -130,7 +132,7 @@ Yerelde değil, gerçek adreste dene:
 
 **Kanıt:** `tests/contact.test.mjs` içinde 9 test var: 1 kare sınırı ve %10 bedel, temas yokken değişiklik olmaması, barıştaki komşu, sıra tabanlı ve tek kişilik oyun, otomatik yürüyüş ve ordu yürüyüşü. Kural yazılmadan önce 5'i kaldı, sonra hepsi geçti. `npm test`: 282/282. Maç betiği kuraldan sonra iki modda da geçti (canlı 7 oyuncu 40 tur, 292 durum karşılaştırması aynı; sıra tabanlı 10 tur). Tarayıcıda canlı maçta temastaki birlik seçildi: panelde "TEMASTA · en çok 1 kare, −9 can" yazdı, yalnızca bitişik boş kareler açıldı, yürüyünce can 83'ten 74'e indi ve o tur bir daha yürüyemedi. Çekilme sonrası panel 1400×850, 390×844 ve 844×390'da düzgün, konsol hatasız. Yapay zekânın temastan kaçışını azaltacak ek bir puanlama denendi, 40 turda 35 yerine 34 ayrılma verdiği için eklenmedi.
 
-### [ ] 9. Rakibin gizli bilgisini gönderme
+### [x] 9. Rakibin gizli bilgisini gönderme
 
 **Sorun:** `server/rooms.mjs` içindeki `flattenShared` bütün ülkelerin durumunu herkese yolluyor. Tarayıcı araçlarını açan biri rakibin altınını, araştırmasını, üretim sırasını ve yürüyüş hedeflerini görebiliyor.
 
@@ -142,6 +144,8 @@ Yerelde değil, gerçek adreste dene:
 - Günlük kayıtları (`logs`) ve görsel olaylar da bilgi sızdırmasın.
 
 **Bitti sayılır:** Bir test, A oyuncusuna giden bütün mesajlarda B'nin gizli alanlarının olmadığını doğruluyor. İlk mesaj, fark, yeniden bağlanma ve ülke devralma ayrı ayrı denendi. Diplomasi ekranı iki modda da düzgün. 2. işteki betik yeniden geçti.
+
+**Kanıt:** Sunucu artık her oyuncuya ayrı görünüm gönderiyor (`src/net/playerView.ts`): rakip oyuncuların kaynakları, araştırması, üretimi, yedekleri, otomatik yürüyüş hedefleri, ordu emirleri ve özel günlük kayıtları gitmiyor, sahibine tam gidiyor. Liste "açık alanlar" listesi olduğu için sonradan eklenen alan kendiliğinden gizli kalır. `tests/privacy.test.mjs` (6 test) giden ham metinde arıyor: ilk mesaj, fark, yeniden bağlanma ve ülke devralma. Sızıntı testleri değişiklikten önce kaldı, sonra geçti. Güç, hegemonya, araştırma bedeli, sur ve saldırı tahmini gizlemeden önceki değerlerle aynı. `npm test` 288/288. Diplomasi ekranı canlı odada 1400×850, sıra tabanlı odada 390×844 ve 844×390 boyutunda düzgün, konsol hatasız. 7 oyunculu maç denemesi geçti: canlı 40 tur (292 karşılaştırma aynı), sıra tabanlı 10 tur. Oyuncu başına inen veri canlıda 2,26 MB'tan 1,7 MB'a indi. Bilerek açık kalanlar: tamamlanmış askerî teknolojiler (saldırı tahmini bunları kullanıyor), haritadaki birlikler ve yapay zekâ ülkeleri.
 
 ### [ ] 10. Kötüye kullanım koruması
 

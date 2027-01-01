@@ -128,6 +128,10 @@ export function getPerSlotResearchRate(state: GameState, nationId: string, activ
 }
 
 export function countNationsWithTech(state: GameState, techId: string, excludeNationId?: string): number {
+  if (state.techSpread) {
+    const own = excludeNationId !== undefined && hasTech(state, excludeNationId, techId);
+    return (state.techSpread[techId] ?? 0) - Number(own);
+  }
   let count = 0;
   for (const [id, n] of Object.entries(state.nations)) {
     if (id === excludeNationId) continue;
