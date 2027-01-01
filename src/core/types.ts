@@ -781,6 +781,8 @@ export interface Unit {
   expiresOnTurn?: number;
   homeCityId?: string;
   homeMp?:boolean;
+  /** Canlı modda temastan ayrıldığı tur. O tur bir daha yürüyemez */
+  leftContactTurn?: number;
   mpSpentThisTurn?: number;
   modernizingShipyardCityId?: string;
 }
@@ -844,6 +846,8 @@ export interface GameState {
   triggeredEventIds: string[];
   /** Yalnızca online oyunda: insanların yönettiği ülkeler. Tek kişilik oyunda tanımsızdır. */
   humanNationIds?: string[];
+  /** Yalnızca canlı online maçta: temas kuralı geçerlidir (`contact.ts`) */
+  liveMode?: boolean;
   /** Yalnızca online oyunda: sırası gelmemiş insanların bekleyen kararları */
   inboxes?: Record<string, PlayerInbox>;
   /** Yalnızca online oyunda: oyuncuların birbirine gönderdiği ve sırada bekleyen teklifler (alıcıya göre) */

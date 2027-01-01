@@ -1,3 +1,4 @@
+import { contactLoss, inContact, pinnedThisTurn } from '../core/systems/contact.js';
 import { escapeHtml } from './html.js';
 import {
   coastalBatteries,
@@ -772,6 +773,20 @@ function renderUnitPanel(
       <div class="meter-label"><span>Moral</span><strong>${u.morale} / ${u.maxMorale}${u.routedTurns > 0 ? ' (BOZGUN)' : ''}</strong></div>
       <div class="meter-track"><div class="meter-fill morale" style="width:${morPct}%"></div></div>
     </div>
+
+    ${
+      inContact(state, u)
+        ? `<div class="construction-box contact-box">⚔ <strong>TEMASTA</strong> · ${
+            isMine
+              ? pinnedThisTurn(state, u)
+                ? 'Bu tur temastan çekildi, bir daha yürüyemez.'
+                : `En çok 1 kare yürür, ayrılırsa <strong>−${contactLoss(u)} can</strong>. Saldırmak bedelsiz.`
+              : 'Ayrılırsa canının %10’unu kaybeder.'
+          }</div>`
+        : isMine && pinnedThisTurn(state, u)
+          ? '<div class="construction-box contact-box">⚔ Temastan çekildi, bu tur bir daha yürüyemez.</div>'
+          : ''
+    }
 
     <span id="army-badge"></span>
 

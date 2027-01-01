@@ -495,6 +495,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
             <p class="guide-p">• <strong>Karşı Ateş:</strong> Yakın çatışmada savunan %65 güçle karşılık verir. Topçuya (2–3 hex) piyade karşılık veremez.</p>
             <p class="guide-p">• <strong>Kare Düzeni:</strong> Süvari saldırısına +%60 savunma sağlar, ama topçudan +%35 fazla hasar yer.</p>
             <p class="guide-p">• <strong>Çevirme & Bozgun:</strong> 2–3 yönden sarılan birlik hızla moral kaybeder; 0 moralde kontrol dışı geri çekilir.</p>
+            <p class="guide-p">• <strong>Temas (yalnızca canlı maç):</strong> Savaştığın bir düşman kara birliğine bitişik birlik temastadır. Turda en çok 1 kare yürür ve ayrılırken canının %10’unu kaybeder. Saldırmak bedelsizdir.</p>
           </div>
           <div class="dip-box">
             <div class="subhead" style="margin-top:0">📦 3’lü İkmal & Arazi Fethi</div>

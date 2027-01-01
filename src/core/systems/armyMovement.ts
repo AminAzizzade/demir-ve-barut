@@ -2,6 +2,7 @@ import type {GameState,CommandedArmy,HexCoord,Unit} from '../types.js';
 import {hexDistance,hexKey} from '../hex/coords.js';
 import {getReachablePaths,getUnitAt,legalStep} from '../hex/pathfinding.js';
 import {armyOf} from './armyCommand.js';
+import {inContact} from './contact.js';
 import {UNIT_TYPES} from '../../data/units.js';
 
 export function marchTarget(s:GameState,u:Unit){
@@ -18,6 +19,8 @@ export function planMarch(s:GameState,a:CommandedArmy,goal:HexCoord,followersOnl
   for(const id of unitIds){
     const u=s.units[id];
     if(!u||(id!==c.id&&(u.independentOrders||u.autoMarchTarget||u.manualOverrideTurn===s.turn))||u.upgradingTo||u.routedTurns||u.mpLeft<=0)continue;
+    // Komutanını izleyen birlik, oyuncu istemeden temastan ayrılıp bedel ödemez
+    if(followersOnly && inContact(s,u))continue;
     const role=UNIT_TYPES[u.typeId].unitClass;
     const anchor=orders.find(o=>o.id===c.id)?.to??c.coord;
     const score=(p:HexCoord)=>{

@@ -107,7 +107,7 @@ Yerelde değil, gerçek adreste dene:
 
 7. iş kullanıcıyı beklerken bunlara başlanabilir.
 
-### [ ] 8. Canlı modda temas kuralı
+### [x] 8. Canlı modda temas kuralı
 
 **Sorun:** Komut sunucuya ulaştığı anda uygulanıyor. Saldırıya uğrayacak ordu hızlı davranırsa bedelsiz kaçıyor.
 
@@ -125,6 +125,8 @@ Yerelde değil, gerçek adreste dene:
 - Seçili birlik temastaysa ekranda görünsün, kaçış bedeli yürümeden önce yazsın. Oyun içi rehbere ekle.
 
 **Bitti sayılır:** Testler şunları doğruluyor: temasta 1 kare sınırı ve bedel var, temas yokken değişiklik yok, barıştaki komşu temas sayılmıyor, sıra tabanlı ve tek kişilik oyun aynı, otomatik yürüyüş kuralı delmiyor. 2. işteki maç betiği yeniden geçti.
+
+**Kanıt:** `tests/contact.test.mjs` içinde 9 test var: 1 kare sınırı ve %10 bedel, temas yokken değişiklik olmaması, barıştaki komşu, sıra tabanlı ve tek kişilik oyun, otomatik yürüyüş ve ordu yürüyüşü. Kural yazılmadan önce 5'i kaldı, sonra hepsi geçti. `npm test`: 282/282. Maç betiği kuraldan sonra iki modda da geçti (canlı 7 oyuncu 40 tur, 292 durum karşılaştırması aynı; sıra tabanlı 10 tur). Tarayıcıda canlı maçta temastaki birlik seçildi: panelde "TEMASTA · en çok 1 kare, −9 can" yazdı, yalnızca bitişik boş kareler açıldı, yürüyünce can 83'ten 74'e indi ve o tur bir daha yürüyemedi. Çekilme sonrası panel 1400×850, 390×844 ve 844×390'da düzgün, konsol hatasız. Yapay zekânın temastan kaçışını azaltacak ek bir puanlama denendi, 40 turda 35 yerine 34 ayrılma verdiği için eklenmedi.
 
 ### [ ] 9. Rakibin gizli bilgisini gönderme
 

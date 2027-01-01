@@ -8,6 +8,7 @@ import {
   isCoastalLandTile,
   recoverForts,
 } from './systems/redoubts.js';
+import { inContact, payContactLoss, pinnedThisTurn } from './systems/contact.js';
 import {removeUnit} from './systems/unitLoss.js';
 import {computeUnitMaxMorale} from './systems/production.js';
 import { militaryTurn } from './systems/militaryTech.js';
@@ -32,6 +33,7 @@ import {
   Season,
   Stance,
   TaxLevel,
+  Unit,
 } from './types.js';
 import { UNIT_TYPES } from '../data/units.js';
 import { betweenHumans, isHuman, sendToHuman, showNextOffer, switchPlayer } from './systems/players.js';
@@ -468,7 +470,7 @@ export class GameEngine {
     if (unit.embarked) return { ok: false, reason: 'Zaten denizde', cost };
     if (unit.isHomelandMilitia) return { ok: false, reason: 'Vatan milisi denize açılamaz', cost };
     if (unit.upgradingTo || unit.routedTurns > 0) return { ok: false, reason: 'Birlik hazır değil', cost };
-    if (unit.mpLeft <= Number(!!unit.homeMp)) return { ok: false, reason: 'Hareket puanı bitti', cost };
+    if (unit.mpLeft <= Number(!!unit.homeMp) || pinnedThisTurn(this.state, unit)) return { ok: false, reason: 'Hareket puanı bitti', cost };
     const nation = this.state.nations[unit.nationId];
     if (!nation || nation.gold < cost) return { ok: false, reason: `${cost} Altın gerekir`, cost };
     const waterCoord = hexNeighbors(unit.coord).find((n) => {
@@ -485,6 +487,7 @@ export class GameEngine {
     const unit = this.state.units[unitId];
     const nation = this.state.nations[unit.nationId];
     const fromCoord = { ...unit.coord };
+    const leavesContact = inContact(this.state, unit);
     nation.gold -= check.cost;
     unit.embarked = true;
     unit.stance = 'line';
@@ -498,8 +501,15 @@ export class GameEngine {
       path: [fromCoord, { ...check.waterCoord }],
       stepChanges: [],
     });
+    if (leavesContact) this.applyContactLoss(unit);
     this.addLog(`⛵ ${unit.customName || UNIT_TYPES[unit.typeId].name} (${check.cost} Altın) nakliye gemisiyle denize açıldı!`);
     return true;
+  }
+
+  /** Canlı mod: düşmana bitişikken yerinden ayrılan birlik bedel öder ve o tur durur. */
+  private applyContactLoss(unit: Unit): void {
+    const loss = payContactLoss(this.state, unit);
+    if (loss > 0) this.visualQueue.push({ kind: 'banner', coord: { ...unit.coord }, text: `Temastan çekildi: −${loss} can`, color: '#fca5a5' });
   }
 
   public moveUnit(unitId: string, target: HexCoord,automatic=false): boolean {
@@ -604,6 +614,7 @@ export class GameEngine {
       }
     }
 
+    const leavesContact = inContact(this.state, unit);
     unit.coord = { ...target };
     if (unit.embarked && this.state.tiles[targetKey]?.terrain !== 'water') {
       unit.embarked = false;
@@ -615,6 +626,7 @@ export class GameEngine {
     unit.mpLeft = Math.max(0, unit.mpLeft - node.cost);
     unit.mpSpentThisTurn = (unit.mpSpentThisTurn ?? 0) + node.cost;
     this.visualQueue.push({ kind: 'move', unitId: unit.id, path: node.path, stepChanges });
+    if (leavesContact) this.applyContactLoss(unit);
 
     // AI turlarında ikmal yenilemesi her tekil adımda değil, o AI'ın tüm taktik hamlesi bitince 1 kez yapılır!
     if (!this.state.nations[unit.nationId]?.isAI) {

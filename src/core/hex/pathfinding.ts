@@ -2,6 +2,7 @@ import { GameState, HexCoord, TerrainType, Unit } from '../types.js';
 import { UNIT_TYPES } from '../../data/units.js';
 import { hexDistance, hexKey, hexNeighbors } from './coords.js';
 import { areAtWar, canEnterTerritory, isSupplyPartner } from '../systems/diplomacy.js';
+import { inContact, pinnedThisTurn } from '../systems/contact.js';
 
 export function legalStep(state:GameState,unit:Unit,coord:HexCoord):boolean {
   const tile=state.tiles[hexKey(coord)];
@@ -102,7 +103,7 @@ export function findLongPath(state:GameState,unit:Unit,goal:HexCoord):HexCoord[]
 /** Dijkstra reachable hexes with both cost and exact hex-by-hex path */
 export function getReachablePaths(state: GameState, unit: Unit): Map<string, ReachableNode> {
   const reachable = new Map<string, ReachableNode>();
-  if (unit.mpLeft <= 0 || unit.routedTurns > 0 || unit.stance === 'square' || unit.upgradingTo) {
+  if (unit.mpLeft <= 0 || unit.routedTurns > 0 || unit.stance === 'square' || unit.upgradingTo || pinnedThisTurn(state, unit)) {
     return reachable;
   }
 
@@ -113,6 +114,8 @@ export function getReachablePaths(state: GameState, unit: Unit): Map<string, Rea
   }
 
   const startKey = hexKey(unit.coord);
+  // Canlı modda temastaki birlik yalnızca 1 kare yürüyebilir
+  const oneStep = inContact(state, unit, unitByHex);
   const bestCost = new Map<string, number>([[startKey, 0]]);
   const parent = new Map<string, HexCoord>();
   const queue = [{ coord: unit.coord, cost: 0, home: !!unit.homeMp }];
@@ -188,7 +191,7 @@ export function getReachablePaths(state: GameState, unit: Unit): Map<string, Rea
           const u = unitByHex.get(hexKey(n));
           return u && areAtWar(state, unit.nationId, u.nationId);
         });
-        if (!adjEnemy) {
+        if (!adjEnemy && !oneStep) {
           queue.push({ coord: next, cost: nextCost, home });
         }
       }
@@ -205,7 +208,7 @@ export function getReachableHexes(
   precomputedUnitByHex?: Map<string, Unit>
 ): Map<string, number> {
   const reachable = new Map<string, number>();
-  if (unit.mpLeft <= 0 || unit.routedTurns > 0 || unit.stance === 'square' || unit.upgradingTo) {
+  if (unit.mpLeft <= 0 || unit.routedTurns > 0 || unit.stance === 'square' || unit.upgradingTo || pinnedThisTurn(state, unit)) {
     return reachable;
   }
 
@@ -218,6 +221,8 @@ export function getReachableHexes(
   }
 
   const startKey = hexKey(unit.coord);
+  // Canlı modda temastaki birlik yalnızca 1 kare yürüyebilir
+  const oneStep = inContact(state, unit, unitByHex);
   const bestCost = new Map<string, number>([[startKey, 0]]);
   const queue = [{ coord: unit.coord, cost: 0, home: !!unit.homeMp }];
   const isNaval = UNIT_TYPES[unit.typeId].unitClass === 'naval' || Boolean(unit.embarked);
@@ -290,7 +295,7 @@ export function getReachableHexes(
             break;
           }
         }
-        if (!adjEnemy) {
+        if (!adjEnemy && !oneStep) {
           queue.push({ coord: next, cost: nextCost, home });
         }
       }

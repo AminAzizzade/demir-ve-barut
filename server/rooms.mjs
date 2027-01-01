@@ -138,6 +138,7 @@ export class RoomManager {
           r.engineState.humanNationIds ??= Object.keys(r.engineState.nations).filter(
             (id) => !r.engineState.nations[id].isAI
           );
+          if (r.mode === 'live') r.engineState.liveMode = true;
           engine = new GameEngine(r.engineState, true);
         }
         this.rooms.set(r.code, {
@@ -571,7 +572,10 @@ export class RoomManager {
     initialState.playerNationId = firstHuman;
     initialState.humanNationIds = initialState.turnOrder.filter((id) => humanNationIds.has(id));
 
-    if (room.mode === 'live') initialState.maxTurns ??= LIVE_MAX_TURNS;
+    if (room.mode === 'live') {
+      initialState.maxTurns ??= LIVE_MAX_TURNS;
+      initialState.liveMode = true;
+    }
 
     room.engine = new GameEngine(initialState);
     room.status = 'playing';
