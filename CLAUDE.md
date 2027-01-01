@@ -38,22 +38,28 @@ Node 20 veya üstü gerekir. Tek bağımlılık `typescript`. Arayüz kütüphan
 | `src/mobile.css` | Telefon düzeninin tamamı. CSS dosyaları içinde en son yüklenir |
 | `src/net/` | Online istemci, izinli komut listesi, durum farkı |
 | `server.mjs`, `server/rooms.mjs` | HTTP sunucusu, odalar, SSE yayını |
+| `src/net/playerView.ts` | Bir oyuncunun hangi bilgileri görebileceği |
+| `server/limits.mjs` | İstek sınırları ve gerçek adresin bulunması |
 
 ## Online nasıl çalışır
 
 - Kararı sunucu verir. İstemci komutu `POST /api/rooms/:kod/action` ile yollar. Sunucu aynı motoru `dist/` içinden çalıştırır ve yeni durumu SSE ile herkese gönderir.
 - İlk mesaj tam durumdur, sonrakiler yalnızca farktır (`src/net/statePatch.ts`).
+- Rakip oyuncuların gizli alanları gönderilmez. Yeni bir ülke alanı kendiliğinden gizlidir, herkes görsün istersen `PUBLIC_NATION_FIELDS` listesine yaz. Şehir, birlik, tesis ve ordudaki yeni gizli alanı `playerView.ts` içindeki ilgili `mask...` işlevine ekle.
+- Günlüğe kaynak, üretim veya emir yazarken `addPrivateLog` kullan. `addLog` herkese görünür.
 - Yeni bir oyuncu komutu eklerken adını `src/net/onlineActions.ts` listesine yaz. Argümanları farklıysa `server/rooms.mjs` içindeki `ARG_CHECKS` ve `MAX_ARGS` alanlarına da bak.
 - `turn` modu: oyuncular sırayla oynar. Süre sınırsız, 90, 180 veya 300 saniye olabilir, varsayılan 180.
 - `live` modu: herkes aynı anda oynar. Tur 60 saniye, maç 40 tur. Turu `engine.resolveLiveRound()` kapatır.
 - Hemen Oyna (`POST /api/quick`): açık bir canlı maça sokar, yoksa yeni maç kurar. En çok 7 oyuncu.
 - Bağlantısı kopan oyuncunun ülkesini yapay zekâ yönetir, oyuncu dönünce geri alır.
+- Render'da (`RENDER=true`) oyuncunun adresi vekil başlıklarından okunur, bilgisayarda doğrudan bağlantıdan.
 
 ## Dikkat
 
 - Oyuncu adı ve sohbet gibi kullanıcı metinlerini `innerHTML` içine koymadan önce `escapeHtml` (`src/ui/html.ts`) ile temizle.
 - Sunucu yalnızca izinli dosyaları dışarı açar (`isPublicFile`). Yeni bir klasör eklersen orayı da güncelle.
 - CSS veya `main.ts` değişince `index.html` içindeki `?v=` sayısını artır.
+- `assets/` içindeki bir görsel değişince kodda o görselin adresindeki `?v=` sayısını artır veya dosyaya yeni ad ver, yoksa oyuncular bir süre eskisini görür.
 - Arayüz değişikliğini masaüstünde ve telefonda (390×844 dik, 844×390 yatay) gözle kontrol et.
 - Dokunmatik ekranda fareyle üzerine gelme yok. Saldırıda ilk dokunuş tahmini gösterir, ikincisi saldırır.
 - `/data/` çalışan maçların kaydıdır. `/dist/`, `/output/` ve `/data/` git'e girmez.

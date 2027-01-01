@@ -84,6 +84,8 @@ Kullanıcıyı adım adım yönlendir: https://render.com/deploy?repo=https://gi
 
 **Bitti sayılır:** Kullanıcı `...onrender.com` adresini verdi, adres `docs/DURUM.md` içine yazıldı ve `/healthz` `ok: true` döndü.
 
+**Kanıt:** Bekliyor: yayını kullanıcı açacak. 2 Ocak 2027'de https://demir-ve-barut.onrender.com adresinde oyunun eski bir sürümünün açık olduğu görüldü (`main.js?v=ui2`).
+
 ### [ ] 6. Yayındaki oyunu kontrol et
 
 Yerelde değil, gerçek adreste dene:
@@ -193,6 +195,8 @@ Yerelde değil, gerçek adreste dene:
 - Kullanıcı onaylarsa `online-modlar` dalını `main` ile birleştir. Render'ın izlediği dalı da buna göre ayarla.
 
 Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrulandı, ne bitmedi, oyunun linki.
+
+**Kanıt:** Yapılan kısım (2 Ocak 2027): bütün testler 297/297, maç betiği canlı 40 tur ve sıra tabanlı 10 tur geçti. Dal GitHub'dan temiz klasöre indirildi, Render'ın komutlarıyla kuruldu, açıldı, `/healthz` ve Hemen Oyna çalıştı. `docs/DURUM.md` ve `CLAUDE.md` güncellendi. Kalan: 6. işteki canlı kontroller (yayın bekleniyor) ve `main` birleştirmesi (kullanıcı onayı gerekiyor).
 
 ## Kapsam dışı
 
