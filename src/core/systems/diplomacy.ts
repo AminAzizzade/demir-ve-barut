@@ -1,13 +1,16 @@
+import { allTiles } from '../hex/tileList.js';
 import { removeUnit } from './unitLoss.js';
 import {frontReadiness} from './frontManager.js';
 import { bordersProvince, transferCityWithRegion, settlePeaceBorders } from './provinces.js';
 export { getCityProvinceTileKeys, transferCityWithRegion } from './provinces.js';
 import {
   CasusBelliId,
+  City,
   DiplomaticFactor,
   DiplomaticRelation,
   GameState,
   PeaceDemand,
+  Unit,
   WarJoinKind,
 } from '../types.js';
 import { NATIONS, RELIGION_LABELS } from '../../data/nations.js';
@@ -41,8 +44,15 @@ export const CASUS_BELLI_META: Record<
   ally_betrayal: { label: 'İttifak İhaneti', threat: 35, repDelta: -30 },
 };
 
+// Bu anahtar tur başına yüz binlerce kez istenir, her seferinde yeni metin kurmak pahalıdır
+const relationKeys = new Map<string, Map<string, string>>();
+
 export function relationKey(a: string, b: string): string {
-  return a < b ? `${a}:${b}` : `${b}:${a}`;
+  let row = relationKeys.get(a);
+  if (!row) relationKeys.set(a, (row = new Map()));
+  let key = row.get(b);
+  if (key === undefined) row.set(b, (key = a < b ? `${a}:${b}` : `${b}:${a}`));
+  return key;
 }
 
 export function getRelation(state: GameState, a: string, b: string): DiplomaticRelation | undefined {
@@ -264,18 +274,25 @@ export function addThreatToward(state: GameState, observerId: string, subjectId:
   }
 }
 
-let cachedBorderRef: WeakMap<GameState, { sig: string; pairs: Set<string> }> = new WeakMap();
+const cachedBorderRef: WeakMap<GameState, { turn: number; owners: string[]; pairs: Set<string> }> = new WeakMap();
 
 export function sharesLandBorder(state: GameState, nationA: string, nationB: string): boolean {
   if (nationA === nationB) return false;
-  let citySig = `${state.turn}`;
-  for (const c of Object.values(state.cities)) {
-    citySig += c.nationId[0];
-  }
+  // Sınırlar tur değişince veya bir şehrin sahibi değişince yeniden hesaplanır
   let entry = cachedBorderRef.get(state);
-  if (!entry || entry.sig !== citySig) {
+  let fresh = entry?.turn === state.turn;
+  let cityCount = 0;
+  if (entry && fresh) {
+    for (const id in state.cities) {
+      if (entry.owners[cityCount++] !== state.cities[id].nationId[0]) {
+        fresh = false;
+        break;
+      }
+    }
+  }
+  if (!entry || !fresh || cityCount !== entry.owners.length) {
     const pairs = new Set<string>();
-    for (const tile of Object.values(state.tiles)) {
+    for (const tile of allTiles(state)) {
       const a = tile.ownerNationId;
       if (!a) continue;
       for (const n of hexNeighbors(tile.coord)) {
@@ -285,7 +302,7 @@ export function sharesLandBorder(state: GameState, nationA: string, nationB: str
         }
       }
     }
-    entry = { sig: citySig, pairs };
+    entry = { turn: state.turn, owners: Object.values(state.cities).map((c) => c.nationId[0]), pairs };
     cachedBorderRef.set(state, entry);
   }
   return entry.pairs.has(relationKey(nationA, nationB));
@@ -334,22 +351,40 @@ export function getNationPower(state: GameState, nationId: string): number {
   return Math.round(power);
 }
 
+/** Bütün devletlerin `getNationPower` değeri. Birlikleri devlet sayısı kadar değil, bir kez dolaşır. */
+export function getAllNationPowers(state: GameState): Map<string, number> {
+  const split = new Map<string, { units: Record<string, Unit>; cities: Record<string, City> }>();
+  for (const id of state.turnOrder) split.set(id, { units: {}, cities: {} });
+  for (const u of Object.values(state.units)) {
+    const own = split.get(u.nationId);
+    if (own) own.units[u.id] = u;
+  }
+  for (const c of Object.values(state.cities)) {
+    const own = split.get(c.nationId);
+    if (own) own.cities[c.id] = c;
+  }
+  const powers = new Map<string, number>();
+  for (const [id, own] of split) powers.set(id, getNationPower({ ...state, ...own }, id));
+  return powers;
+}
+
 /** Devletin kendi gücü + aktif müttefik, himaye ve bağımsızlık garantörlerinin caydırıcılık gücü */
-export function getBlocPower(state: GameState, nationId: string): number {
-  let total = getNationPower(state, nationId);
+export function getBlocPower(state: GameState, nationId: string, powers?: Map<string, number>): number {
+  const power = (id: string): number => powers?.get(id) ?? getNationPower(state, id);
+  let total = power(nationId);
   const counted = new Set<string>([nationId]);
   for (const other of state.turnOrder) {
     if (other === nationId) continue;
     const rel = getRelation(state, nationId, other);
     const vassalLink = isVassalOf(state, other, nationId) || isVassalOf(state, nationId, other);
     if ((rel?.allied && !rel.atWar) || vassalLink) {
-      total += Math.round(getNationPower(state, other) * 0.65);
+      total += Math.round(power(other) * 0.65);
       counted.add(other);
     }
   }
   for (const guarantorId of getGuaranteesFor(state, nationId)) {
     if (counted.has(guarantorId) || areAtWar(state, guarantorId, nationId)) continue;
-    total += Math.round(getNationPower(state, guarantorId) * 0.55);
+    total += Math.round(power(guarantorId) * 0.55);
     counted.add(guarantorId);
   }
   return total;
@@ -379,6 +414,13 @@ export function getHegemonRankings(state: GameState): HegemonRankingEntry[] {
   ).length;
   const britContinentalActive = britMainlandCities >= 5;
 
+  const unitsOf = new Map<string, Unit[]>();
+  for (const u of Object.values(state.units)) {
+    const list = unitsOf.get(u.nationId);
+    if (list) list.push(u);
+    else unitsOf.set(u.nationId, [u]);
+  }
+
   const raw = state.turnOrder.map((id) => {
     const n = state.nations[id];
     const ownedCities = Object.values(state.cities).filter((c) => c.nationId === id);
@@ -389,8 +431,7 @@ export function getHegemonRankings(state: GameState): HegemonRankingEntry[] {
     const britFactor = id === 'britain' && !britContinentalActive ? 0.3 : 1.0;
 
     let mil = 0;
-    for (const u of Object.values(state.units)) {
-      if (u.nationId !== id) continue;
+    for (const u of unitsOf.get(id) ?? []) {
       const hpRatio = Math.max(0, u.hp / Math.max(1, u.maxHp));
       const morFactor = 0.75 + 0.25 * (u.morale / Math.max(1, u.maxMorale));
       mil += (hpRatio * 24 + (u.generalId ? 6 * hpRatio : 0)) * morFactor;
@@ -581,12 +622,13 @@ export function refreshEuropeanCoalition(state: GameState): string | null {
   }
 
   // Yeni koalisyon kurulmalı mı? (Yüksek AE >= 54 VEYA Onaylı Kıtasal Hegemon karşısında Britanya/komşular birleşir!)
+  const cityOwners = new Set(Object.values(state.cities).map((c) => c.nationId));
   for (const candTarget of state.turnOrder) {
     const members = state.turnOrder.filter((mid) => {
       if (mid === candTarget) return false;
       const rel = getRelation(state, mid, candTarget);
       if (rel?.allied || isVassalOf(state, mid, candTarget)) return false;
-      const alive = Object.values(state.cities).some((c) => c.nationId === mid);
+      const alive = cityOwners.has(mid);
       if (!alive) return false;
       const ae = getThreatToward(state, mid, candTarget);
       if (ae >= 54) return true;
@@ -1957,7 +1999,7 @@ export function evaluateDiplomaticProposal(
 
   // 12) DEVLET ÜST AKLI (Staatsräson) — KESİN VETO DESTEKLİ!
   if (kind === 'alliance') {
-    const gsEval = evaluateGrandStrategyForAlliance(state, fromId, toId, hasSharedWar, Boolean(commonThreat));
+    const gsEval = evaluateGrandStrategyForAlliance(state, fromId, toId, hasSharedWar, Boolean(commonThreat), hegemon);
     for (const f of gsEval.factors) {
       factors.push(f);
     }

@@ -796,7 +796,7 @@ export class RoomManager {
       result = true;
       if (this.everyoneReady(room)) {
         this.finishLiveRound(room);
-        return { ok: true, result, room: this.serializeRoomFor(room, token), state: this.buildClientState(room, token) };
+        return { ok: true, result, rev: room.rev, room: this.serializeRoomFor(room, token), state: this.buildClientState(room, token) };
       }
     } else if (method === 'endTurn') {
       this.advanceToNextHuman(room);
@@ -826,6 +826,7 @@ export class RoomManager {
     return {
       ok: true,
       result,
+      rev: room.rev,
       visualEvents,
       room: this.serializeRoomFor(room, token),
       state: this.buildClientState(room, token),
@@ -928,6 +929,7 @@ export class RoomManager {
         restoreHuman(s, mine);
         player.ready = false;
         this.say(room, `👋 ${player.name} geri döndü ve ülkesinin yönetimini aldı.`, mine);
+        this.broadcast(room, 'state', [], mine);
       }
       this.armTurn(room);
     }

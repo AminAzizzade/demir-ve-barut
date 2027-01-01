@@ -968,14 +968,16 @@ export function executeHeavyArtilleryBarrage(
 export function canUnitAttackCity(state: GameState, attacker: Unit, city: import('../types.js').City): boolean {
   if (attacker.hasAttacked || attacker.routedTurns > 0 || attacker.upgradingTo) return false;
   if (attacker.nationId === city.nationId) return false;
-  if (!areAtWar(state, attacker.nationId, city.nationId)) return false;
   const def = UNIT_TYPES[attacker.typeId];
   if (!def || def.attack <= 0 || def.unitClass === 'depot') return false;
+  // Ucuz eleme: hiçbir araştırma menzili 3'ün (veya birliğin kendi menzilinin) üstüne çıkarmaz
+  const dist = hexDistance(attacker.coord, city.coord);
+  if (dist < 1 || dist > Math.max(def.range, 3)) return false;
+  if (!areAtWar(state, attacker.nationId, city.nationId)) return false;
   if (getUnitAt(state, city.coord)) return false; // Garnizon varsa normal birlik saldırısı yapılır
   const wallHp = city.fortHp ?? computeCityFortMaxHp(state, city);
   if (wallHp <= 0) return false;
 
-  const dist = hexDistance(attacker.coord, city.coord);
   let range = def.range;
   if (def.unitClass === 'artillery' && hasAnyTech(state, attacker.nationId, ['art_rifled_guns', 'rifled_artillery', 'art_steel_guns', 'steel_rifled_guns'])) {
     range = Math.max(range, 3);

@@ -162,7 +162,9 @@ export function processTurnStartSupply(state: GameState, nationId: string): stri
   const destroyedIds: string[] = [];
   const enemyHexes = new Set<string>();
   const enemyCavHexes = new Set<string>();
+  const unitByHex = new Map<string, Unit>();
   for (const u of Object.values(state.units)) {
+    if (!unitByHex.has(hexKey(u.coord))) unitByHex.set(hexKey(u.coord), u);
     if (areAtWar(state, nationId, u.nationId)) {
       const k = hexKey(u.coord);
       enemyHexes.add(k);
@@ -310,7 +312,7 @@ export function processTurnStartSupply(state: GameState, nationId: string): stri
 
     // Bug #1 fix: Çevirme moral kaybı YALNIZCA SAVAŞTA olunan düşmanlardan sayılır!
     const adjEnemies = hexNeighbors(unit.coord).filter((n) => {
-      const u = getUnitAt(state, n);
+      const u = unitByHex.get(hexKey(n));
       return u && areAtWar(state, nationId, u.nationId);
     }).length;
     if (adjEnemies >= 3) {

@@ -29,7 +29,7 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 
 **Kanıt:** 2 Ocak 2027. `npm install`, `npm run build` ve `npm test` çalıştı, 271 testin 271'i geçti. `npm run dev` ile Büyük Avrupa'da Osmanlı seçildi, bir birlik yürütüldü, tur bitirildi, 2. tura geçildi, konsolda hata yok (1400×850). `package-lock.json` eskiydi (kullanılmayan vite ve vitest içeriyordu), `npm install` düzeltti ve kaydedildi.
 
-### [ ] 2. Yedi oyunculu tam maç denemesi
+### [x] 2. Yedi oyunculu tam maç denemesi
 
 Şimdiye kadar en çok üç oyuncuyla denendi. `scripts/` içine, sunucuya HTTP ve SSE ile bağlanan yedi sahte oyuncu kuran bir betik yaz. Gerçek komutlar göndersinler: yürüyüş, saldırı, asker üretimi, araştırma, teklif ve yanıt.
 
@@ -46,6 +46,15 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 - Bellek 512 MB'ın rahatça altında kaldı.
 - 0.1 işlemciyle tur kapanışı ölçüldü. 5 saniyeyi geçiyorsa hızlandırıldı ya da kullanıcıya seçenekleriyle anlatıldı.
 - Ölçümler Kanıt satırında.
+
+**Kanıt:** 2 Ocak 2027. `scripts/mac-denemesi.mjs` yazıldı (kullanımı dosyanın başında).
+- Canlı, 7 oyuncu, 40 tur: 108 saniyede bitti, kazanan belli oldu. 10-13. turlarda bir oyuncu koptu ve döndü, 20. turda sunucu zorla kapatılıp açıldı. 292 durum karşılaştırmasının hepsi sunucuyla aynı. 2647 komut. Oyuncu başına 2,3 MB veri, bellek en çok 267 MB.
+- Sıra tabanlı, 7 oyuncu, 10 tur: aynı kopma ve yeniden başlatmayla bitti. 75 karşılaştırma aynı, oyuncu başına 585 KB, bellek en çok 241 MB.
+- Bulunan hata: kopan oyuncu dönüp ülkesini geri alınca diğerlerinin ekranına yeni durum gitmiyordu. Önce testi yazıldı, sonra düzeltildi.
+- Hızlandırma: aynı 40 tur (sabit tohumla) önce ve sonra birebir aynı oyun durumunu verdi. Tam güçte tek insanlı tur kapanışı ortanca 1016 ms'den 276 ms'ye, yedi insanlı 324 ms'den 128 ms'ye indi.
+- 0.1 işlemciyle tek insanlı tur: eski kod 9,6-14,2 saniye, yeni kod 2,6-4,7 saniye. Yalnızca sunucu yeni açıldığındaki ilk tur 6,5 saniye. Yedi insanlı tur ortanca 3,0, en çok 3,5 saniye. Kısıtlı denemede bellek en çok 225 MB.
+- Docker bu bilgisayarda açılmadı (kendi `dockerInference` dosyası bozuk). Bu yüzden 0.1 işlemci sınırı Windows iş nesnesiyle kuruldu (`--cpu 0.1`). 512 MB sınırı zorlanmadı, yalnızca kullanılan bellek ölçüldü. `--docker` seçeneği yazıldı ama denenmedi.
+- `npm test`: 272 testin 272'si geçti.
 
 ### [ ] 3. Maç sürerken sunucu uyumasın
 

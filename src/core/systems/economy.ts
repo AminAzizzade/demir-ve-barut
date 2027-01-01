@@ -77,8 +77,8 @@ function isCityUnderSiege(state: GameState, city: City): boolean {
   for (const u of Object.values(state.units)) {
     if (
       u.nationId !== city.nationId &&
-      areAtWar(state, city.nationId, u.nationId) &&
-      hexDistance(u.coord, city.coord) <= 1
+      hexDistance(u.coord, city.coord) <= 1 &&
+      areAtWar(state, city.nationId, u.nationId)
     ) {
       return true;
     }
@@ -183,8 +183,8 @@ export function isPortBlockaded(state: GameState, city: City): boolean {
   if (!city.isPort) return false;
   for (const u of Object.values(state.units)) {
     if (
-      UNIT_TYPES[u.typeId]?.unitClass === 'naval' &&
       hexDistance(u.coord, city.coord) === 1 &&
+      UNIT_TYPES[u.typeId]?.unitClass === 'naval' &&
       areAtWar(state, city.nationId, u.nationId)
     ) {
       return true;

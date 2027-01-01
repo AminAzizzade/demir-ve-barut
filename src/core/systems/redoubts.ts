@@ -1,3 +1,4 @@
+import { allTiles } from '../hex/tileList.js';
 import type { GameState, HexCoord, HexTile } from '../types.js';
 import { hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
 import { UNIT_TYPES } from '../../data/units.js';
@@ -28,7 +29,7 @@ export function isCoastalLandTile(s: GameState, c: HexCoord): boolean {
 
 export function countNationForts(s: GameState, nationId: string, kind: FortKind): number {
   let count = 0;
-  for (const t of Object.values(s.tiles)) {
+  for (const t of allTiles(s)) {
     const f = t.redoubt;
     // Yalnızca ayakta olan (hp > 0) kale/bataryalar sayılır; yıkılanlar düştüğü için aynı fiyattan tekrar kurulabilir!
     if (!f || f.nationId !== nationId || f.hp <= 0) continue;
@@ -95,7 +96,7 @@ export function improveFort(s: GameState, c: HexCoord): boolean {
 }
 
 export function recoverForts(s: GameState, id: string): void {
-  for (const t of Object.values(s.tiles)) {
+  for (const t of allTiles(s)) {
     const f = t.redoubt;
     if (f?.nationId !== id || f.hp >= f.maxHp) continue;
     if (
@@ -122,7 +123,7 @@ export function fireCoastalBatteries(s: GameState, nationId: string): string[] {
   });
   if (enemySeaUnits.length === 0) return logs;
 
-  for (const tile of Object.values(s.tiles)) {
+  for (const tile of allTiles(s)) {
     const f = tile.redoubt;
     if (!f || f.nationId !== nationId || f.kind !== 'coastal_battery' || f.hp <= 0) continue;
     const spec = coastalBatteries[(f.level ?? 1) - 1];

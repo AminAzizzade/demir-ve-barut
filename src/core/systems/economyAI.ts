@@ -1,3 +1,4 @@
+import { allTiles } from '../hex/tileList.js';
 import {
   countNationForts,
   FortKind,
@@ -352,7 +353,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
       const batCost = getFortBuildCost(state, nationId, 'coastal_battery');
       if (nation.gold >= batCost.gold + 60 && nation.industry >= batCost.industry) {
         const refPorts = threatenedPorts.length > 0 ? threatenedPorts : portCities;
-        const coastalSpot = Object.values(state.tiles).find(
+        const coastalSpot = allTiles(state).find(
           (t) =>
             t.ownerNationId === nationId &&
             !t.cityId &&
@@ -698,7 +699,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     invest();
   }
   if(!crisis && (!threatened.size || nation.gold >= 600) && nation.era>1 && state.activeNationId===nationId){
-    const candidates=Object.values(state.tiles).filter(t=>t.redoubt?.nationId===nationId &&
+    const candidates=allTiles(state).filter(t=>t.redoubt?.nationId===nationId &&
       t.redoubt.level<nation.era && (t.redoubt.name || t.redoubt.kind==='coastal_battery' || hexNeighbors(t.coord).some(c=>{
         const owner=state.tiles[hexKey(c)]?.ownerNationId;
         return owner && owner!==nationId;
@@ -716,7 +717,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     if (portCities.length > 0 && batCount < maxBatteries && (surplusTreasury || mode === 'defense')) {
       const batCost = getFortBuildCost(state, nationId, 'coastal_battery');
       if (nation.gold >= batCost.gold + 260 && nation.industry >= batCost.industry + 15) {
-        const coastalSpot = Object.values(state.tiles).find(
+        const coastalSpot = allTiles(state).find(
           (t) =>
             t.ownerNationId === nationId &&
             !t.cityId &&
@@ -732,7 +733,7 @@ export function runEconomyAI(state: GameState, nationId: string, cb: EconomyAICa
     if (surplusTreasury && fortCount < 2) {
       const fortCost = getFortBuildCost(state, nationId, 'fort');
       if (nation.gold >= fortCost.gold + 400 && nation.industry >= fortCost.industry + 20) {
-        const borderSpot = Object.values(state.tiles).find(
+        const borderSpot = allTiles(state).find(
           (t) =>
             t.ownerNationId === nationId &&
             t.terrain !== 'water' &&

@@ -18,6 +18,8 @@ npm install
 npm run dev      # derler ve http://localhost:5173 adresinde açar
 npm run build    # yalnızca tsc
 npm test         # derler ve bütün testleri çalıştırır (yaklaşık 1-2 dakika)
+node scripts/mac-denemesi.mjs              # 7 sahte oyuncuyla 40 turluk canlı maç (yaklaşık 2 dakika)
+node scripts/mac-denemesi.mjs --mode turn  # aynısı sıra tabanlı modda, 10 tur
 ```
 
 Node 20 veya üstü gerekir. Tek bağımlılık `typescript`. Arayüz kütüphanesi yok.

@@ -6,6 +6,7 @@ import {
   countIndependentAllies,
   getBlocPower,
   getContinentalHegemon,
+  getAllNationPowers,
   getNationPower,
   getRelation,
   getThreatToward,
@@ -33,11 +34,15 @@ export function getSharedSpheres(nationA: string, nationB: string): SphereId[] {
  * Haritadaki güç dengesine, aktif savaşlara, tehdit (AE) puanlarına, çekirdek kayıplara
  * ve nüfuz alanı çatışmalarına bakarak devletin baş tehdidini ve ittifak ihtiyacını hesaplar.
  */
-export function computeNationGrandStrategy(state: GameState, nationId: string): NationGrandStrategy {
+export function computeNationGrandStrategy(
+  state: GameState,
+  nationId: string,
+  hegemon: string | null = getContinentalHegemon(state),
+  powers: Map<string, number> = getAllNationPowers(state)
+): NationGrandStrategy {
   const doc = NATIONS[nationId]?.doctrine;
-  const myPower = getNationPower(state, nationId);
-  const myBloc = getBlocPower(state, nationId);
-  const hegemon = getContinentalHegemon(state);
+  const myPower = powers.get(nationId) ?? getNationPower(state, nationId);
+  const myBloc = getBlocPower(state, nationId, powers);
 
   const scoredThreats: Array<{ id: string; score: number }> = [];
 
@@ -47,7 +52,7 @@ export function computeNationGrandStrategy(state: GameState, nationId: string): 
     if (!rel) continue;
 
     let tScore = 0;
-    const otherPower = getNationPower(state, otherId);
+    const otherPower = powers.get(otherId) ?? getNationPower(state, otherId);
     const ae = getThreatToward(state, nationId, otherId);
 
     if (rel.atWar) tScore += 55;
@@ -94,7 +99,7 @@ export function computeNationGrandStrategy(state: GameState, nationId: string): 
 
   let needsAlly = false;
   if (primary) {
-    const threatBloc = getBlocPower(state, primary);
+    const threatBloc = getBlocPower(state, primary, powers);
     const atWarWithPrimary = areAtWar(state, nationId, primary);
     needsAlly =
       atWarWithPrimary ||
@@ -144,14 +149,16 @@ export function evaluateGrandStrategyForAlliance(
   fromId: string,
   toId: string,
   hasSharedWar: boolean,
-  hasCommonHighAE: boolean
+  hasCommonHighAE: boolean,
+  hegemon: string | null
 ): GrandStrategyAllianceResult {
   const factors: DiplomaticFactor[] = [];
-  const toGS = computeNationGrandStrategy(state, toId);
-  const fromGS = computeNationGrandStrategy(state, fromId);
+  const powers = getAllNationPowers(state);
+  const toGS = computeNationGrandStrategy(state, toId, hegemon, powers);
+  const fromGS = computeNationGrandStrategy(state, fromId, hegemon, powers);
   const toDoc = NATIONS[toId]?.doctrine;
-  const fromPow = getNationPower(state, fromId);
-  const toPow = getNationPower(state, toId);
+  const fromPow = powers.get(fromId) ?? getNationPower(state, fromId);
+  const toPow = powers.get(toId) ?? getNationPower(state, toId);
 
   // 1) KESİN VETO: Teklif eden devlet bizzat hedef devletin Baş Tehdidi!
   if (toGS.primaryThreatId === fromId && !hasSharedWar) {

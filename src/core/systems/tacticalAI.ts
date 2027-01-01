@@ -1,7 +1,7 @@
 import { getCityProvinceTileKeys } from './provinces.js';
 import { findLongPath, legalStep } from '../hex/pathfinding.js';
 import {ready} from './armyCommand.js';
-import {supportScore} from './frontManager.js';
+import {supportScorer} from './frontManager.js';
 import {organizeArmies} from './armyAI.js';
 import { ArtilleryFacility, City, GameState, HexCoord, Unit } from '../types.js';
 import { UNIT_TYPES } from '../../data/units.js';
@@ -800,6 +800,27 @@ function pickBestLandMoveHex(
     !defendingOwnCity &&
     (unit.supplyStatus === 'red' || unit.hp / Math.max(1, unit.maxHp) < 0.28);
 
+  // Bütün hedef kareler için aynı olan bilgiler yalnızca bir kez hesaplanır
+  const attackersNear = new Map<string, number>();
+  const attackersNearCity = (ec: City): number => {
+    let n = attackersNear.get(ec.id);
+    if (n === undefined) attackersNear.set(ec.id, (n = countFriendlyCityAttackers(state, unit.nationId, ec.coord, cache)));
+    return n;
+  };
+  const marching = !retreating && !unit.isHomelandMilitia && def.unitClass !== 'depot';
+  const raiders = marching ? cache.enemies.filter((e) => getMinCityDist(e.coord, cache.myCities) <= 3) : [];
+  // V14: Kara sınırı olan düşman şehirleri varsa kara ordusu deniz aşırı hedef için kıyıda yığılmasın
+  const landNeighbors = new Set(
+    (marching ? [...new Set(cache.enemyCities.map((ec) => ec.nationId))] : []).filter((id) => sharesLandBorder(state, unit.nationId, id))
+  );
+  const landBorderCities = cache.enemyCities.filter((ec) => landNeighbors.has(ec.nationId));
+  const navTargets = landBorderCities.length > 0 ? landBorderCities : cache.enemyCities;
+  const lostCoreTargets = navTargets.filter((ec) => ec.coreNationId === unit.nationId);
+  const seeksCoast =
+    unit.nationId === 'britain' && cache.enemyCities.length > 0 && getMinEnemyDist(unit.coord, cache.enemies) > 6;
+
+  const support = supportScorer(state, unit, cache.enemies);
+
   let bestCoord: HexCoord | null = null;
   let bestScore = defendingOwnCity && enemyNearCurCity <= 6 ? 35 : -Infinity;
 
@@ -895,15 +916,15 @@ function pickBestLandMoveHex(
           const hasGarrison = cache.unitByHex.has(hexKey(ec.coord));
           if (wallHp <= 0 && !hasGarrison) continue;
           const d = hexDistance(c, ec.coord);
-          const attackersNear = countFriendlyCityAttackers(state, unit.nationId, ec.coord, cache);
+          if (d > 3) continue;
           if (def.unitClass === 'artillery' && d >= 2 && d <= 3) {
             score += 95;
             break;
           } else if (def.unitClass !== 'artillery') {
-            if (attackersNear >= 2 && d === 1) {
+            if (d === 1 && attackersNearCity(ec) >= 2) {
               score += def.unitClass === 'cavalry' ? 54 : hasGarrison ? 72 : 90;
               break;
-            } else if (attackersNear < 2 && d === 2) {
+            } else if (d === 2 && attackersNearCity(ec) < 2) {
               // Tek başına şehre intihar dalışı yapmak yerine 2 karede toplanma pozisyonu al
               score += 76;
               break;
@@ -914,9 +935,7 @@ function pickBestLandMoveHex(
 
       // 2.5) Ada/denizaşırı güçler (Britanya) kara düşmanı yakınında yoksa denize çıkabilmek için düşmana bakan kıyıya yürür
       if (
-        unit.nationId === 'britain' &&
-        cache.enemyCities.length > 0 &&
-        getMinEnemyDist(unit.coord, cache.enemies) > 6 &&
+        seeksCoast &&
         hexNeighbors(c).some((n) => state.tiles[hexKey(n)]?.terrain === 'water')
       ) {
         score += 36;
@@ -932,22 +951,17 @@ function pickBestLandMoveHex(
       }
 
       // 4) Kendi şehirlerimize sızmış düşman süvarisini/birliğini önleme (Intercept)
-      for (const e of cache.enemies) {
-        const eDistToMyCity = getMinCityDist(e.coord, cache.myCities);
-        if (eDistToMyCity <= 3 && hexDistance(c, e.coord) === 1) {
+      for (const e of raiders) {
+        if (hexDistance(c, e.coord) === 1) {
           score += 42;
           break;
         }
       }
 
       if (cache.enemyCities.length > 0) {
-        // V14: Kara sınırı olan düşman şehirleri varsa kara ordusu deniz aşırı hedef için kıyıda yığılmasın
-        const landBorderCities = cache.enemyCities.filter((ec) => sharesLandBorder(state, unit.nationId, ec.nationId));
-        const navTargets = landBorderCities.length > 0 ? landBorderCities : cache.enemyCities;
         const minCityDist = getMinCityDist(c, navTargets);
         score += (15 - minCityDist) * 6;
         // Kaybedilmiş kendi anavatan şehirlerini geri almaya ek öncelik!
-        const lostCoreTargets = navTargets.filter((ec) => ec.coreNationId === unit.nationId);
         if (lostCoreTargets.length > 0) {
           score += (15 - getMinCityDist(c, lostCoreTargets)) * 5;
         }
@@ -966,7 +980,7 @@ function pickBestLandMoveHex(
     }
 
     if(!retreating) {
-      score+=supportScore(state,unit,c,cache.enemies);
+      score+=support(c);
       if(!unit.hasAttacked && def.attack>0){
         const candidate={...unit,coord:c};
         let gain=0;

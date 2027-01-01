@@ -70,26 +70,30 @@ export function objectiveFor(s:GameState,u:Unit,avoid?:string){
     -(n.ambitions?.some(a=>!a.completed&&a.targetCityIds.includes(c.id))?3:0);
   return Object.values(s.cities).filter(c=>areAtWar(s,u.nationId,c.nationId)).sort((a,b)=>score(a)-score(b))[0];
 }
-export function supportScore(s:GameState,u:Unit,p:Unit['coord'],enemies:Unit[]){
+/** Birliğin gidebileceği her kareye ordusu açısından puan veren işlev. Kareye bağlı olmayan kısım bir kez hesaplanır. */
+export function supportScorer(s:GameState,u:Unit,enemies:Unit[]):(p:Unit['coord'])=>number{
   const army=armyOf(s,u.id);
-  if(!army) return 0;
-  const c=army.commanderUnitId && s.units[army.commanderUnitId];
-  if(!c) return 0;
+  const c=army?.commanderUnitId && s.units[army.commanderUnitId];
+  if(!army || !c) return ()=>0;
   const obj=army.targetCityId && s.cities[army.targetCityId];
-  const progress=obj ? (hexDistance(u.coord,obj.coord)-hexDistance(p,obj.coord))*9 : 0;
+  const progress=(p:Unit['coord'])=>obj ? (hexDistance(u.coord,obj.coord)-hexDistance(p,obj.coord))*9 : 0;
   if(u.id!==c.id){
-    const gap=hexDistance(c.coord,p);
     const shield=c.hp<c.maxHp*.4 && UNIT_TYPES[u.typeId].unitClass==='infantry';
-    return progress-Math.max(0,gap-2)*9+(shield && gap===1?45:0);
+    return p=>{
+      const gap=hexDistance(c.coord,p);
+      return progress(p)-Math.max(0,gap-2)*9+(shield && gap===1?45:0);
+    };
   }
-  const threats=enemies.filter(v=>!v.routedTurns && !v.upgradingTo && UNIT_TYPES[v.typeId].attack>0 && hexDistance(v.coord,p)<=v.maxMp+UNIT_TYPES[v.typeId].range).length;
-  const cover=Object.keys(s.units).filter(id=>{
-    const v=s.units[id];
-    return v && v.id!==u.id && v.nationId===u.nationId && ready(v) && hexDistance(v.coord,p)<=2;
-  }).length;
+  const dangerous=enemies.filter(v=>!v.routedTurns && !v.upgradingTo && UNIT_TYPES[v.typeId].attack>0);
+  const friends=Object.values(s.units).filter(v=>v.id!==u.id && v.nationId===u.nationId && ready(v));
   // A healthy, escorted commander can close to contact. An isolated wounded one should disengage.
   const wounded=u.hp<u.maxHp*.5;
-  const isolated=threats>=2 && !cover;
-  const penalty=isolated ? (wounded?240:105)+20*(threats-2) : 0;
-  return progress-penalty-threats*(wounded?45:cover?2:6);
+  return p=>{
+    const threats=dangerous.filter(v=>hexDistance(v.coord,p)<=v.maxMp+UNIT_TYPES[v.typeId].range).length;
+    const cover=friends.filter(v=>hexDistance(v.coord,p)<=2).length;
+    const isolated=threats>=2 && !cover;
+    const penalty=isolated ? (wounded?240:105)+20*(threats-2) : 0;
+    return progress(p)-penalty-threats*(wounded?45:cover?2:6);
+  };
 }
+export const supportScore=(s:GameState,u:Unit,p:Unit['coord'],enemies:Unit[])=>supportScorer(s,u,enemies)(p);

@@ -9,7 +9,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = process.env.HOST ?? '0.0.0.0';
 
-const roomManager = new RoomManager();
+// Deneme betiği kısa turlarla ve ayrı bir kayıt dosyasıyla çalışır (scripts/mac-denemesi.mjs)
+const roomManager = new RoomManager(process.env.ROOMS_FILE || undefined, {
+  liveRoundMs: Number(process.env.LIVE_ROUND_MS) || undefined,
+  awayMs: Number(process.env.AWAY_MS) || undefined,
+});
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

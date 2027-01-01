@@ -48,9 +48,8 @@ export function getTerrainMoveCost(terrain: TerrainType, unit: Unit): number {
 }
 
 export function getUnitAt(state: GameState, coord: HexCoord): Unit | undefined {
-  const target = hexKey(coord);
   for (const unit of Object.values(state.units)) {
-    if (hexKey(unit.coord) === target) return unit;
+    if (unit.coord.q === coord.q && unit.coord.r === coord.r) return unit;
   }
   return undefined;
 }

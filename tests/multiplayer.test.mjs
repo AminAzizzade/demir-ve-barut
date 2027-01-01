@@ -550,3 +550,35 @@ test('Başlamış arkadaş maçına kodla girilir, biten maça girilmez', () => 
     assert.equal(g.mgr.joinRoom(g.room.code, { playerName: 'X' }).ok, false);
   }
 });
+
+test('Dönen oyuncunun ülkesini geri aldığı, diğer oyuncuların ekranına da hemen ulaşır', () => {
+  const g = startLive(['Ahmet', 'Mehmet', 'Ayşe']);
+  const [a, b] = g.tokens;
+  const connect = (token) => {
+    const raw = {};
+    const res = { writeHead() {}, write(text) {
+      const [head, data] = text.split('\n');
+      const msg = data ? JSON.parse(data.slice(6)) : null;
+      if (head === 'event: sync') Object.assign(raw, msg.state);
+      if (head === 'event: state') { applyStatePatch(raw, msg.patch); Object.assign(raw, msg.personal); }
+    } };
+    const req = { headers: {}, on(_name, fn) { req.close = fn; } };
+    g.mgr.attachSSE(g.room.code, token, req, res);
+    return { raw, close: () => req.close() };
+  };
+  const watcher = connect(a), other = connect(g.tokens[2]), leaver = connect(b);
+  let back = null;
+  try {
+    leaver.close();
+    for (let i = 0; i < 2; i++) g.mgr.finishLiveRound(g.room);
+    assert.ok(!watcher.raw.humanNationIds.includes(g.nationOf(b)));
+    back = connect(b);
+    clearTimeout(g.room.timer);
+    for (const [client, token] of [[watcher, a], [back, b]]) {
+      assert.deepEqual(client.raw, JSON.parse(JSON.stringify(view(g, token))));
+    }
+  } finally {
+    for (const c of [watcher, other, back]) c?.close();
+    clearTimeout(g.room.timer);
+  }
+});

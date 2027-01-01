@@ -1,3 +1,4 @@
+import { allTiles } from '../hex/tileList.js';
 import {UNIT_TYPES} from '../../data/units.js';
 import type { GameState } from '../types.js';
 import { HEX_DIRECTIONS, hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
@@ -332,7 +333,7 @@ function relocateLandUnits(state:GameState,eligible:(u:GameState['units'][string
   const leaving=units.filter(u=>UNIT_TYPES[u.typeId].unitClass!=='naval' && eligible(u));
   if(!leaving.length)return 0;
   const occupied=new Set(units.map(u=>hexKey(u.coord)));
-  const land=Object.values(state.tiles).filter(t=>t.terrain!=='water');
+  const land=allTiles(state).filter(t=>t.terrain!=='water');
   let count=0;
   for(const u of leaving){
     const old=hexKey(u.coord);
@@ -368,7 +369,7 @@ export function settlePeaceBorders(state:GameState,a:string,b:string,access:bool
     const k = x < y ? `${x}_${y}` : `${y}_${x}`;
     return Boolean(state.relations[k]?.atWar);
   };
-  for(const tile of Object.values(state.tiles)){
+  for(const tile of allTiles(state)){
     if(tile.terrain==='water'||!tile.provinceCityId)continue;
     const owner=state.cities[tile.provinceCityId]?.nationId;
     if(owner!==a && owner!==b)continue;
@@ -422,7 +423,7 @@ export function clearEliminatedLinks(state: GameState, id: string, conquerorId?:
     dead.completedProjects = [];
   }
   if (conquerorId) {
-    for (const t of Object.values(state.tiles)) {
+    for (const t of allTiles(state)) {
       if (t.ownerNationId === id) {
         t.ownerNationId = conquerorId;
         if (t.redoubt?.nationId === id) t.redoubt.nationId = conquerorId;
