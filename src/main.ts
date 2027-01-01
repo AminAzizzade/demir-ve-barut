@@ -62,6 +62,10 @@ const SAVE_STORAGE_KEY = 'demir_ve_barut_save_v1';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
+// Haritanın CSS piksel boyu. Dokunmatik ekranda tuval daha sık pikselle çizilir, yoksa harita bulanık kalır.
+let viewW = 1;
+let viewH = 1;
+const touchScreen = window.matchMedia('(pointer: coarse)').matches;
 const miniCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
 const miniCtx = miniCanvas.getContext('2d')!;
 
@@ -261,10 +265,10 @@ function renderOnlineOverlay(): void {
   banner.className = `online-banner ${room.isMyTurn ? 'my-turn' : 'wait-turn'}`;
   banner.innerHTML = `
     <span>${turnText}</span>
-    <span style="color:#94a3b8">•</span>
-    <span style="color:#facc15">Oda ${room.code}</span>
-    <button id="btn-online-chat-toggle" class="btn small secondary">💬 Sohbet (${room.chat.length})</button>
-    <button id="btn-online-invite-in" class="btn small secondary">🔗 Davet</button>
+    <span class="dot-sep" style="color:#94a3b8">•</span>
+    <span class="room-code" style="color:#facc15">Oda ${room.code}</span>
+    <button id="btn-online-chat-toggle" class="btn small secondary" title="Sohbet">💬 <span class="lbl">Sohbet</span> (${room.chat.length})</button>
+    <button id="btn-online-invite-in" class="btn small secondary" title="Davet">🔗 <span class="lbl">Davet</span></button>
   `;
   document.getElementById('btn-online-chat-toggle')?.addEventListener('click', () => {
     onlineChatOpen = !onlineChatOpen;
@@ -807,8 +811,8 @@ function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void 
         const targetZoom = Math.max(
           camera.zoom,
           Math.min(
-            canvas.width / (Math.abs(pf.x - pt.x) + 194),
-            (canvas.height - 160) / (Math.abs(pf.y - pt.y) + 180),
+            viewW / (Math.abs(pf.x - pt.x) + 194),
+            (viewH - 160) / (Math.abs(pf.y - pt.y) + 180),
             1.45
           )
         );
@@ -1020,7 +1024,7 @@ function renderCanvasFrame(now: number, updateMinimap = false): void {
     else shipWakes.delete(uid);
   }
 
-  renderGame(ctx, canvas.width, canvas.height, engine.state, camera, {
+  renderGame(ctx, viewW, viewH, engine.state, camera, {
     selectedUnitId,
     selectedCityId,
     selectedFacilityId,
@@ -1046,7 +1050,7 @@ function renderCanvasFrame(now: number, updateMinimap = false): void {
     showHexGrid,
   });
   if (updateMinimap) {
-    renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+    renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, viewW, viewH);
   }
 }
 
@@ -1086,7 +1090,7 @@ function startAnimationLoop(): void {
         attackEffects.length > 0 ||
         captureRipples.length > 0;
       if (!stillBusy) {
-        renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+        renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, viewW, viewH);
       }
       animFrameId = requestAnimationFrame(tick);
       return;
@@ -1119,8 +1123,12 @@ document.addEventListener('visibilitychange', () => {
 
 function resizeCanvas(): void {
   const rect = canvas.parentElement!.getBoundingClientRect();
-  canvas.width = rect.width;
-  canvas.height = rect.height;
+  const ratio = touchScreen ? Math.min(2, window.devicePixelRatio || 1) : 1;
+  viewW = Math.floor(rect.width);
+  viewH = Math.floor(rect.height);
+  canvas.width = viewW * ratio;
+  canvas.height = viewH * ratio;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   draw();
 }
 
@@ -1166,7 +1174,7 @@ function buildHexMenu(): HexMenuContext | null {
   if (!menuOpen || menuScreen !== 'none' || pauseOpen) return null;
   if (selectedUnitId && engine.state.units[selectedUnitId]) {
     const u = engine.state.units[selectedUnitId];
-    const p = camera.hexToScreen(u.coord, canvas.width, canvas.height);
+    const p = camera.hexToScreen(u.coord, viewW, viewH);
     const tile = engine.state.tiles[hexKey(u.coord)];
     const fac = getFacilityAt(engine.state, u.coord);
     return {
@@ -1181,7 +1189,7 @@ function buildHexMenu(): HexMenuContext | null {
   }
   if (selectedCityId && engine.state.cities[selectedCityId]) {
     const c = engine.state.cities[selectedCityId];
-    const p = camera.hexToScreen(c.coord, canvas.width, canvas.height);
+    const p = camera.hexToScreen(c.coord, viewW, viewH);
     return {
       x: p.x,
       y: p.y,
@@ -1193,7 +1201,7 @@ function buildHexMenu(): HexMenuContext | null {
     };
   }
   if (selectedEmptyHex) {
-    const p = camera.hexToScreen(selectedEmptyHex, canvas.width, canvas.height);
+    const p = camera.hexToScreen(selectedEmptyHex, viewW, viewH);
     return {
       x: p.x,
       y: p.y,
@@ -2094,8 +2102,28 @@ canvas.addEventListener('mousedown', (e) => {
   lastMouseY = e.clientY;
 });
 
+let touchAttackKey: string | null = null;
+/** İki parmakla yakınlaştırma: parmakların ortasındaki nokta haritada yerinde kalır. */
+let pinch: { dist: number; zoom: number; wx: number; wy: number } | null = null;
+function pinchInfo(t: TouchList): { dist: number; x: number; y: number } {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    dist: Math.max(1, Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)),
+    x: (t[0].clientX + t[1].clientX) / 2 - rect.left,
+    y: (t[0].clientY + t[1].clientY) / 2 - rect.top,
+  };
+}
+
 canvas.addEventListener('touchstart', (e) => {
-  if (isModalBlocking() || actionLocked || e.touches.length !== 1) return;
+  if (isModalBlocking() || actionLocked) return;
+  if (e.touches.length === 2) {
+    const p = pinchInfo(e.touches);
+    const w = camera.screenToWorld(p.x, p.y, viewW, viewH);
+    pinch = { dist: p.dist, zoom: camera.zoom, wx: w.x, wy: w.y };
+    isDragging = false;
+    return;
+  }
+  if (e.touches.length !== 1) return;
   isDragging = true;
   dragMoved = false;
   lastMouseX = e.touches[0].clientX;
@@ -2103,6 +2131,14 @@ canvas.addEventListener('touchstart', (e) => {
 }, { passive: true });
 
 canvas.addEventListener('touchmove', (e) => {
+  if (pinch && e.touches.length === 2) {
+    const p = pinchInfo(e.touches);
+    camera.zoom = Math.max(0.14, Math.min(1.9, (pinch.zoom * p.dist) / pinch.dist));
+    camera.x = pinch.wx - (p.x - viewW / 2) / camera.zoom;
+    camera.y = pinch.wy - (p.y - viewH / 2) / camera.zoom;
+    renderCanvasFrame(performance.now(), false);
+    return;
+  }
   if (!isDragging || e.touches.length !== 1) return;
   const dx = e.touches[0].clientX - lastMouseX;
   const dy = e.touches[0].clientY - lastMouseY;
@@ -2112,13 +2148,25 @@ canvas.addEventListener('touchmove', (e) => {
     camera.y -= dy / camera.zoom;
     lastMouseX = e.touches[0].clientX;
     lastMouseY = e.touches[0].clientY;
-    draw();
+    renderCanvasFrame(performance.now(), false);
   }
 }, { passive: true });
 
-canvas.addEventListener('touchend', () => {
-  isDragging = false;
-}, { passive: true });
+function endTouch(e: TouchEvent): void {
+  if (pinch && e.touches.length === 1) {
+    // Bir parmak kalktı: kalan parmakla sıçramadan kaydırmaya devam et
+    lastMouseX = e.touches[0].clientX;
+    lastMouseY = e.touches[0].clientY;
+    isDragging = true;
+    dragMoved = true;
+  } else {
+    if (pinch || dragMoved) draw();
+    isDragging = false;
+  }
+  pinch = null;
+}
+canvas.addEventListener('touchend', endTouch, { passive: true });
+canvas.addEventListener('touchcancel', endTouch, { passive: true });
 
 window.addEventListener('mousemove', (e) => {
   if ((!isDragging && e.target!==canvas) || isModalBlocking() || councilOpen()) return;
@@ -2140,7 +2188,7 @@ window.addEventListener('mousemove', (e) => {
     return;
   }
 
-  const hex = camera.screenToHex(sx, sy, canvas.width, canvas.height);
+  const hex = camera.screenToHex(sx, sy, viewW, viewH);
   if (!hoveredHex || hoveredHex.q !== hex.q || hoveredHex.r !== hex.r) {
     hoveredHex = engine.state.tiles[hexKey(hex)] ? hex : null;
     combatPreview = null;
@@ -2159,7 +2207,7 @@ window.addEventListener('mouseup', (e) => {
   if (!isDragging) return;
   isDragging = false;
   if (dragMoved) {
-    renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+    renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, viewW, viewH);
   }
   if (advancing || actionLocked || dragMoved || isModalBlocking()) return;
 
@@ -2168,13 +2216,16 @@ window.addEventListener('mouseup', (e) => {
   const sy = e.clientY - rect.top;
   if (sx < 0 || sy < 0 || sx > rect.width || sy > rect.height) return;
 
-  const clickedHex = camera.screenToHex(sx, sy, canvas.width, canvas.height);
+  const clickedHex = camera.screenToHex(sx, sy, viewW, viewH);
   const key = hexKey(clickedHex);
   const tile = engine.state.tiles[key];
   if (!tile) return;
 
   const clickedUnit = getUnitAt(engine.state, clickedHex);
   const clickedFac = getFacilityAt(engine.state, clickedHex);
+  // Dokunmatik ekranda üzerine gelme yok: ilk dokunuş tahmini gösterir, ikincisi saldırır
+  const armed = touchAttackKey === `${selectedUnitId}>${key}`;
+  touchAttackKey = null;
 
   if(choosingMarch && selectedUnitId){
     const prev=engine.state.logs[0];
@@ -2201,6 +2252,18 @@ window.addEventListener('mouseup', (e) => {
   }
 
   if (selectedUnitId && engine.state.units[selectedUnitId]?.nationId === engine.state.playerNationId) {
+    const attackable = clickedUnit
+      ? attackableUnitIds.has(clickedUnit.id)
+      : Boolean(tile.cityId && attackableUnitIds.has(`city:${tile.cityId}`));
+    if (touchScreen && attackable && !armed) {
+      touchAttackKey = `${selectedUnitId}>${key}`;
+      combatPreview = clickedUnit ? previewCombat(engine.state, engine.state.units[selectedUnitId], clickedUnit) : null;
+      draw();
+      showToast(combatPreview
+        ? `⚔ Vereceğin hasar ${combatPreview.expectedDamage}, karşı ateş ${combatPreview.canCounter ? combatPreview.expectedCounterDamage : 'yok'}. Saldırmak için tekrar dokun.`
+        : '⚔ Şehre saldırmak için tekrar dokun.');
+      return;
+    }
     if (clickedUnit && attackableUnitIds.has(clickedUnit.id)) {
       onboardingUnitMoved = true;
       engine.attackUnit(selectedUnitId, clickedUnit.id);
@@ -2268,6 +2331,12 @@ window.addEventListener('mouseup', (e) => {
     menuOpen = false;
   }
 
+  if (touchScreen && (selectedUnitId || selectedEmptyHex || selectedFacilityId)) {
+    // Telefonda panel ekranın yarısını kaplar: seçilen kare altında kalmasın
+    const p = camera.hexToScreen(clickedHex, viewW, viewH);
+    if (viewH > viewW) camera.y += Math.max(0, p.y - viewH * 0.45) / camera.zoom;
+    else camera.x += Math.max(0, p.x - (viewW - 380)) / camera.zoom;
+  }
   recomputeSelection();
   draw();
 });

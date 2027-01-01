@@ -807,3 +807,6 @@ progress::-webkit-progress-value {
   font-size: 10.5px;
   color: var(--text-muted);
 }
+
+/* Seçili düğmenin yazısı koyu zeminde okunmuyordu */
+#selection-panel .btn.active { color: var(--brass-bright) !important; }

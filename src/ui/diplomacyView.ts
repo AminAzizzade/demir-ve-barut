@@ -569,9 +569,11 @@ function bindProposals(root:HTMLElement) {
     if(info.querySelector('.factor-strip')) info.querySelector('.factor-strip')!.insertAdjacentHTML('beforebegin','<h2>Kararı etkileyenler</h2>');
     action.textContent=active?(action.disabled?'Yürürlükte':'Anlaşmayı sonlandır'):names[action.id]??'Teklifi gönder';
     action.className='cta';
-    item.onclick=()=>{
+    item.onclick=e=>{
       for(const b of list.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===item));
       for(const child of detail.children) (child as HTMLElement).hidden=child!==info;
+      // Telefonda ayrıntı listenin altında kalır, seçince oraya kaydır
+      if(e.isTrusted && window.matchMedia('(max-width:740px)').matches) detail.scrollIntoView({behavior:'smooth',block:'center'});
     };
     list.append(item);
     info.append(action);
