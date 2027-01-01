@@ -196,7 +196,7 @@ Yerelde değil, gerçek adreste dene:
 
 Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrulandı, ne bitmedi, oyunun linki.
 
-**Kanıt:** Yapılan kısım (2 Ocak 2027): bütün testler 297/297, maç betiği canlı 40 tur ve sıra tabanlı 10 tur geçti. Dal GitHub'dan temiz klasöre indirildi, Render'ın komutlarıyla kuruldu, açıldı, `/healthz` ve Hemen Oyna çalıştı. `docs/DURUM.md` ve `CLAUDE.md` güncellendi. Kalan: 6. işteki canlı kontroller (yayın bekleniyor) ve `main` birleştirmesi (kullanıcı onayı gerekiyor).
+**Kanıt:** Yapılan kısım (2 Ocak 2027): bütün testler 297/297, maç betiği ilk denemede sunucunun yeni "ping" olayı yüzünden çöktü (oyun değil, betik hatası), düzeltildi; ardından canlı 40 tur (291 karşılaştırma aynı) ve sıra tabanlı 10 tur (75 aynı) geçti. Çok hızlı yazınca sohbet mesajının kaybolması düzeltildi, ekranda bakıldı. Dal GitHub'dan temiz klasöre indirildi, Render'ın komutlarıyla kuruldu, açıldı, `/healthz` ve Hemen Oyna çalıştı. `docs/DURUM.md` ve `CLAUDE.md` güncellendi. Kalan: 6. işteki canlı kontroller (yayın bekleniyor) ve `main` birleştirmesi (kullanıcı onayı gerekiyor).
 
 ## Kapsam dışı
 

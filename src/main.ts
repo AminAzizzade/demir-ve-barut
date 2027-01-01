@@ -315,7 +315,12 @@ function renderOnlineOverlay(): void {
       const inp = document.getElementById('ingame-chat-input') as HTMLInputElement;
       const txt = inp?.value.trim();
       if (txt) {
-        void mp.sendChat(txt);
+        void mp.sendChat(txt).then((res) => {
+          if (res.ok) return;
+          showToast(`⚠ ${res.error}`);
+          const box = document.getElementById('ingame-chat-input') as HTMLInputElement | null;
+          if (box && !box.value) box.value = txt; // Gönderilemeyen mesaj kaybolmasın
+        });
         inp.value = '';
       }
     });
@@ -1908,7 +1913,9 @@ function draw(): void {
         draw();
       },
       onOnlineSendChat: (text) => {
-        void mp.sendChat(text);
+        void mp.sendChat(text).then((res) => {
+          if (!res.ok) showToast(`⚠ ${res.error}`);
+        });
       },
       onOnlineCopyInvite: (code) => {
         const url = `${window.location.origin}/?room=${code}`;

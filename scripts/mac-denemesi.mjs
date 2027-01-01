@@ -189,6 +189,7 @@ class Bot {
   }
 
   receive(kind, data) {
+    if (!data.room) return; // Yalnızca "bağlantı açık" işareti (ping)
     this.room = data.room;
     if (kind === 'sync' && data.state) {
       this.raw = data.state;
