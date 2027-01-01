@@ -45,6 +45,8 @@ const TURN_LIMITS = [0, 90, 180, 300];
 const DEFAULT_TURN_LIMIT = 180;
 const AWAY_MS = 60_000;
 const MAX_ROOMS = 60;
+// Aynı oyuncunun aynı anda açık sekmesi
+const MAX_STREAMS = 3;
 // Hemen Oyna maçları
 const QUICK_MAX_PLAYERS = 7;
 const QUICK_MIN_TURNS_LEFT = 10;
@@ -246,6 +248,15 @@ export class RoomManager {
     }
   }
 
+  hasPlayer(codeRaw, token) {
+    return Boolean(this.rooms.get(String(codeRaw ?? '').trim().toUpperCase())?.players.has(token));
+  }
+
+  countRoomsFrom(address) {
+    this.cleanupStaleRooms();
+    return [...this.rooms.values()].filter((r) => r.createdFrom === address).length;
+  }
+
   listOpenRooms() {
     this.cleanupStaleRooms();
     return [...this.rooms.values()]
@@ -303,7 +314,7 @@ export class RoomManager {
     };
   }
 
-  createRoom({ playerName, scenario = 'grand_europe', difficulty = 'normal', era = 1, mode = 'turn', turnLimit = DEFAULT_TURN_LIMIT }) {
+  createRoom({ playerName, scenario = 'grand_europe', difficulty = 'normal', era = 1, mode = 'turn', turnLimit = DEFAULT_TURN_LIMIT }, address = null) {
     if (!SCENARIOS.includes(scenario) || !DIFFICULTIES.includes(difficulty) || !MODES.includes(mode) || !TURN_LIMITS.includes(turnLimit)) {
       return { ok: false, error: 'Geçersiz senaryo, zorluk veya oyun türü.' };
     }
@@ -353,6 +364,7 @@ export class RoomManager {
         },
       ],
       clients: new Map(),
+      createdFrom: address, // Yalnızca bellekte durur, kayıt dosyasına yazılmaz
       createdAt: Date.now(),
       updatedAt: Date.now(),
       version: 1,
@@ -941,11 +953,18 @@ export class RoomManager {
       zip.on('error', () => res.destroy());
       zip.pipe(res);
     }
+    let ended = false;
     const client = {
       write(text) {
+        if (ended) return;
         if (!zip) return res.write(text);
         zip.write(text);
         zip.flush(zlib.constants.Z_SYNC_FLUSH);
+      },
+      end() {
+        ended = true;
+        (zip ?? res).end();
+        setTimeout(() => res.destroy(), 5000).unref(); // Karşı taraf çoktan gittiyse bağlantı açık kalmasın
       },
     };
 
@@ -973,7 +992,15 @@ export class RoomManager {
     }
 
     if (!room.clients.has(token)) room.clients.set(token, new Set());
-    room.clients.get(token).add(client);
+    const open = room.clients.get(token);
+    open.add(client);
+    // Telefonda ağ değişince eski akış bir süre açık görünür. Yenisini reddetmek yerine en eskisi kapatılır.
+    if (open.size > MAX_STREAMS) {
+      const [oldest] = open;
+      open.delete(oldest);
+      oldest.write('event: replaced\ndata: {}\n\n');
+      oldest.end();
+    }
 
     // Send immediate initial sync to the connecting client
     const initPayload = {
@@ -999,8 +1026,7 @@ export class RoomManager {
       clearInterval(heartbeat);
       zip?.destroy();
       const set = room.clients.get(token);
-      if (set) {
-        set.delete(client);
+      if (set?.delete(client)) {
         if (set.size === 0) {
           room.clients.delete(token);
           player.connected = false;

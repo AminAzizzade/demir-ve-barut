@@ -147,7 +147,7 @@ Yerelde değil, gerçek adreste dene:
 
 **Kanıt:** Sunucu artık her oyuncuya ayrı görünüm gönderiyor (`src/net/playerView.ts`): rakip oyuncuların kaynakları, araştırması, üretimi, yedekleri, otomatik yürüyüş hedefleri, ordu emirleri ve özel günlük kayıtları gitmiyor, sahibine tam gidiyor. Liste "açık alanlar" listesi olduğu için sonradan eklenen alan kendiliğinden gizli kalır. `tests/privacy.test.mjs` (6 test) giden ham metinde arıyor: ilk mesaj, fark, yeniden bağlanma ve ülke devralma. Sızıntı testleri değişiklikten önce kaldı, sonra geçti. Güç, hegemonya, araştırma bedeli, sur ve saldırı tahmini gizlemeden önceki değerlerle aynı. `npm test` 288/288. Diplomasi ekranı canlı odada 1400×850, sıra tabanlı odada 390×844 ve 844×390 boyutunda düzgün, konsol hatasız. 7 oyunculu maç denemesi geçti: canlı 40 tur (292 karşılaştırma aynı), sıra tabanlı 10 tur. Oyuncu başına inen veri canlıda 2,26 MB'tan 1,7 MB'a indi. Bilerek açık kalanlar: tamamlanmış askerî teknolojiler (saldırı tahmini bunları kullanıyor), haritadaki birlikler ve yapay zekâ ülkeleri.
 
-### [ ] 10. Kötüye kullanım koruması
+### [x] 10. Kötüye kullanım koruması
 
 **Sorun:** İstek sayısında sınır yok. Biri sunucuyu oda veya mesajla doldurabilir.
 
@@ -159,6 +159,8 @@ Yerelde değil, gerçek adreste dene:
 - Boş ve bitmiş odaların silindiğini kontrol et.
 
 **Bitti sayılır:** Testler sınırın çalıştığını ve aynı adresten 7 oyunculu normal maçın engellenmediğini gösteriyor.
+
+**Kanıt:** `server/limits.mjs`: oda kurma, katılma ve Hemen Oyna adres başına; komut, sohbet ve yeniden bağlanma oyuncu başına sınırlı. Bir adres en çok 10 açık oda kurabilir. Bir oyuncunun en çok 3 açık akışı olur, fazlası reddedilmez, en eskisi kapatılır (telefonda ağ değişince oyuncu dışarıda kalmasın). Sınırı aşana 429 ve Türkçe mesaj gider. Gerçek adres Render'da `cf-connecting-ip` başlığından, yoksa `x-forwarded-for` içindeki son değerden okunur, baştaki sahte değerlere bakılmaz. `tests/limits.test.mjs` gerçek sunucuyu açar: sınır testlerinin 5'i değişiklikten önce kaldı, sonra geçti. Aynı adresten 7 oyuncu girdi, oynadı, yazdı, sayfayı yeniledi, hiçbiri sınıra takılmadı. 7 oyunculu maç betiği 12 tur geçti. Boş ve bitmiş odaların silinmesi test edildi, silme artık `/healthz` isteğinde de çalışıyor. Bütün testler 295/295. Render'ın adres başlığı ancak yayında denenebilir, bu 6. işte yapılacak.
 
 ### [ ] 11. Zayıf internet
 

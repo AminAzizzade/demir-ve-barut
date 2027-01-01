@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { LIMITS, MAX_ROOMS_PER_ADDRESS, RateLimiter, clientAddress } from './server/limits.mjs';
 import { RoomManager } from './server/rooms.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,6 +15,21 @@ const roomManager = new RoomManager(process.env.ROOMS_FILE || undefined, {
   liveRoundMs: Number(process.env.LIVE_ROUND_MS) || undefined,
   awayMs: Number(process.env.AWAY_MS) || undefined,
 });
+
+const limiter = new RateLimiter();
+// Render bu değişkeni kendisi koyar. Bilgisayarda vekil olmadığı için başlıklara bakılmaz.
+const BEHIND_PROXY = process.env.RENDER === 'true';
+
+/** Sınır aşıldıysa 429 yanıtını gönderir ve true döner. */
+function limited(res, kind, who) {
+  const wait = limiter.take(kind, who);
+  if (wait) tooMany(res, LIMITS[kind].error, wait);
+  return wait > 0;
+}
+function tooMany(res, error, wait) {
+  res.setHeader('Retry-After', String(wait));
+  sendJson(res, 429, { ok: false, error });
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -83,15 +99,18 @@ const server = http.createServer(async (req, res) => {
 
   // Healthcheck for cloud hosting (Render / Railway / Fly.io)
   if (urlPath === '/healthz') {
+    roomManager.cleanupStaleRooms();
     sendJson(res, 200, { ok: true, rooms: roomManager.rooms.size, uptimeSec: Math.round(process.uptime()) });
     return;
   }
 
   // Multiplayer REST + SSE API
   if (urlPath.startsWith('/api/rooms') || urlPath === '/api/quick') {
+    const address = clientAddress(req, BEHIND_PROXY);
     try {
       if (urlPath === '/api/quick') {
         if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Yalnızca POST.' });
+        if (limited(res, 'quick', address)) return;
         const result = roomManager.quickPlay(await readJsonBody(req));
         sendJson(res, result.ok ? 200 : 400, result);
         return;
@@ -99,14 +118,19 @@ const server = http.createServer(async (req, res) => {
 
       // GET /api/rooms -> open lobbies
       if (method === 'GET' && urlPath === '/api/rooms') {
+        if (limited(res, 'general', address)) return;
         sendJson(res, 200, { ok: true, rooms: roomManager.listOpenRooms() });
         return;
       }
 
       // POST /api/rooms -> create room
       if (method === 'POST' && urlPath === '/api/rooms') {
+        if (limited(res, 'create', address)) return;
+        if (roomManager.countRoomsFrom(address) >= MAX_ROOMS_PER_ADDRESS) {
+          return tooMany(res, 'Çok fazla açık odan var. Önce onlardan birini kullan.', 600);
+        }
         const body = await readJsonBody(req);
-        const result = roomManager.createRoom(body);
+        const result = roomManager.createRoom(body, address);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
       }
@@ -118,12 +142,15 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'GET' && code && sub === 'events') {
         const token = parsedUrl.searchParams.get('token') ?? '';
+        if (limited(res, ...(roomManager.hasPlayer(code, token) ? ['rejoin', `akış|${token}`] : ['general', address]))) return;
         roomManager.attachSSE(code, token, req, res);
         return;
       }
 
       if (method === 'POST' && code && sub === 'join') {
         const body = await readJsonBody(req);
+        // Oyuncu kendi maçına dönerken adres sınırına takılmaz
+        if (limited(res, ...(roomManager.hasPlayer(code, body.token) ? ['rejoin', body.token] : ['join', address]))) return;
         const result = roomManager.joinRoom(code, body);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
@@ -131,6 +158,7 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'POST' && code && sub === 'leave') {
         const body = await readJsonBody(req);
+        if (limited(res, 'general', address)) return;
         const result = roomManager.leaveQuick(code, body.token);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
@@ -138,6 +166,7 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'POST' && code && sub === 'nation') {
         const body = await readJsonBody(req);
+        if (limited(res, 'general', address)) return;
         const result = roomManager.selectNation(code, body.token, body.nationId);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
@@ -145,6 +174,7 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'POST' && code && sub === 'start') {
         const body = await readJsonBody(req);
+        if (limited(res, 'general', address)) return;
         const result = roomManager.startGame(code, body.token);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
@@ -152,6 +182,7 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'POST' && code && sub === 'action') {
         const body = await readJsonBody(req);
+        if (limited(res, ...(roomManager.hasPlayer(code, body.token) ? ['action', body.token] : ['general', address]))) return;
         // Yeni durum herkese, hamleyi yapana da, olay akışından gider
         const { state: _state, visualEvents: _events, ...result } = roomManager.handleAction(code, body.token, body.method, body.args);
         sendJson(res, result.ok ? 200 : 400, result);
@@ -160,6 +191,7 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'POST' && code && sub === 'chat') {
         const body = await readJsonBody(req);
+        if (limited(res, ...(roomManager.hasPlayer(code, body.token) ? ['chat', body.token] : ['general', address]))) return;
         const result = roomManager.postChat(code, body.token, body.text);
         sendJson(res, result.ok ? 200 : 400, result);
         return;

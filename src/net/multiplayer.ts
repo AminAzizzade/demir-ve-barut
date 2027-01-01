@@ -101,12 +101,15 @@ export interface MultiplayerHandlers {
   onConnectionChange: (connected: boolean) => void;
   /** Maç sunucuda artık yok (sona erdi veya sunucu yeniden başladı) */
   onRoomLost: () => void;
+  /** Oyun çok sayıda sekmede açıldı, sunucu bu sekmeyi bıraktı */
+  onReplaced: () => void;
 }
 
 /** Render'ın ücretsiz planı 15 dakika yeni istek gelmezse sunucuyu kapatır. Açık olay akışı istek sayılmaz. */
 export const KEEP_AWAKE_MS = 4 * 60_000;
 
 const NETWORK_ERROR = 'Sunucuya bağlanılamadı.';
+const TOO_MANY = 429;
 
 export class MultiplayerClient {
   public code: string | null = null;
@@ -182,7 +185,7 @@ export class MultiplayerClient {
     code: string,
     playerName: string,
     existingToken?: string
-  ): Promise<{ ok: boolean; error?: string; reconnected?: boolean; state?: GameState | null }> {
+  ): Promise<{ ok: boolean; error?: string; retry?: boolean; reconnected?: boolean; state?: GameState | null }> {
     try {
       const cleanCode = code.trim().toUpperCase();
       const res = await fetch(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
@@ -191,7 +194,7 @@ export class MultiplayerClient {
         body: JSON.stringify({ playerName, token: existingToken }),
       });
       const data = await res.json();
-      if (!data.ok) return { ok: false, error: data.error ?? 'Odaya katılınamadı.' };
+      if (!data.ok) return { ok: false, error: data.error ?? 'Odaya katılınamadı.', retry: res.status === TOO_MANY };
       this.code = data.code;
       this.token = data.token;
       this.room = data.room;
@@ -209,7 +212,7 @@ export class MultiplayerClient {
       }
       return { ok: true, reconnected: Boolean(data.reconnected), state: data.state ?? null };
     } catch {
-      return { ok: false, error: NETWORK_ERROR };
+      return { ok: false, error: NETWORK_ERROR, retry: true };
     }
   }
 
@@ -255,7 +258,7 @@ export class MultiplayerClient {
     if (this.es !== es || !this.code || !this.token) return;
     const res = await this.joinRoom(this.code, '', this.token);
     if (res.ok || this.es !== es) return;
-    if (res.error === NETWORK_ERROR) void this.recover(es);
+    if (res.retry) void this.recover(es);
     else {
       this.disconnect(true);
       this.handlers.onRoomLost();
@@ -382,6 +385,11 @@ export class MultiplayerClient {
       this.handlers.onConnectionChange(false);
       if (es.readyState === EventSource.CLOSED) void this.recover(es);
     };
+    // Aynı oyuncu başka sekmelerde açık. Yeniden bağlanmak onları kapatırdı.
+    es.addEventListener('replaced', () => {
+      this.disconnect();
+      this.handlers.onReplaced();
+    });
     es.addEventListener('sync', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data);
       this.setRoom(data.room);

@@ -218,6 +218,12 @@ const mp = new MultiplayerClient({
     onlineStatusMsg = '⚠ Bu maç artık açık değil. Yeni bir maça girebilirsin.';
     draw();
   },
+  onReplaced: () => {
+    clearTransientUI();
+    menuScreen = 'home';
+    onlineStatusMsg = '⚠ Oyun başka sekmelerde açık, bu sekme maçtan çıktı.';
+    draw();
+  },
   onConnectionChange: (conn) => {
     if (mp.isActive()) {
       onlineStatusMsg = conn ? '' : '⚠ Bağlantı koptu, otomatik yeniden bağlanılıyor...';
