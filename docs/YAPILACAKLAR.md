@@ -179,6 +179,8 @@ Yerelde değil, gerçek adreste dene:
 
 **Bitti sayılır:** Her görsel grubu tabloda. Bilinmeyenler kullanıcıya soruldu.
 
+**Kanıt:** `docs/GORSELLER.md` yazıldı, `assets/` içindeki her grup tabloda. Dosyaların içi (EXIF, XMP, C2PA, yazı tipi adları), git geçmişi, belgeler ve betikler tarandı. Kesin olanlar: 3 harita görseli ChatGPT ile üretilmiş (dosyadaki imza), 10 SVG projenin kendi betiğinden, yazı tipleri SIL OFL, simgeler ISC. Bilinmeyenler: `assets/divan/` (71), `assets/divan2/` (11 resim) ve 10 harita PNG'si. Bunlar 2 Ocak 2027'de kullanıcıya soruldu, cevap bekleniyor.
+
 ---
 
 ## C. Kapanış
