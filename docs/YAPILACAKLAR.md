@@ -162,7 +162,7 @@ Yerelde değil, gerçek adreste dene:
 
 **Kanıt:** `server/limits.mjs`: oda kurma, katılma ve Hemen Oyna adres başına; komut, sohbet ve yeniden bağlanma oyuncu başına sınırlı. Bir adres en çok 10 açık oda kurabilir. Bir oyuncunun en çok 3 açık akışı olur, fazlası reddedilmez, en eskisi kapatılır (telefonda ağ değişince oyuncu dışarıda kalmasın). Sınırı aşana 429 ve Türkçe mesaj gider. Gerçek adres Render'da `cf-connecting-ip` başlığından, yoksa `x-forwarded-for` içindeki son değerden okunur, baştaki sahte değerlere bakılmaz. `tests/limits.test.mjs` gerçek sunucuyu açar: sınır testlerinin 5'i değişiklikten önce kaldı, sonra geçti. Aynı adresten 7 oyuncu girdi, oynadı, yazdı, sayfayı yeniledi, hiçbiri sınıra takılmadı. 7 oyunculu maç betiği 12 tur geçti. Boş ve bitmiş odaların silinmesi test edildi, silme artık `/healthz` isteğinde de çalışıyor. Bütün testler 295/295. Render'ın adres başlığı ancak yayında denenebilir, bu 6. işte yapılacak.
 
-### [ ] 11. Zayıf internet
+### [x] 11. Zayıf internet
 
 - İlk açılışta inen toplam boyutu ölç. `assets/` şu an 14 MB. Kullanılmayan dosyaları listele, ama kullanıcıya sormadan silme.
 - Görsellere önbellek başlığı ekle. HTML, CSS ve JS bugünkü gibi her seferinde yenilensin.
@@ -170,6 +170,8 @@ Yerelde değil, gerçek adreste dene:
 - Uyuyan sunucunun uyanması yaklaşık bir dakika sürer, o sırada Render kendi bekleme sayfasını gösterir. Bunun için ayrıca bir şey yapma.
 
 **Bitti sayılır:** Yavaş telefon bağlantısı ("Slow 4G") taklidiyle açılış süresi önce ve sonra ölçüldü. Bağlantı kesilip geri getirilerek denendi.
+
+**Kanıt:** Gerçek Chrome'da "Slow 4G" (180 KB/sn, 562 ms gecikme, 390×844) ile ölçüldü, bilgisayardaki sunucuda. İlk açılış: menü 16,1 sn → 9,8 sn, inen 3,9 MB → 2,4 MB. İkinci açılış: menü 15,8 → 9,5 sn, tamamı 26,1 → 9,5 sn, inen 3,9 MB → 0,5 MB. Maç görselleri ilk girişte 11,5 sn (1,7 MB), ikincide yeniden inmiyor. Yapılanlar: HTML, CSS ve JS sıkıştırılıyor ve eskisi gibi her seferinde yenileniyor; görseller ve yazı tipleri önbellekte kalıyor; JS dosyaları baştan isteniyor. Kopma: araya konan ara sunucuyla bağlantı gerçekten kesildi. Kapanan bağlantıda uyarı 0,1 sn, sessizce donan bağlantıda 25 sn sonra çıktı. Bağlantı dönünce oyun güncel turdan sürdü (1,4 sn ve 29 sn). Uyarı açık pencerelerin de üstünde, 1400×850, 390×844 ve 844×390'da bakıldı. `npm test` ile aynı testler 297/297. Kullanılmayan görseller (yaklaşık 0,4 MB, oyuncuya hiç inmiyor, silinmedi): `assets/divan/` içinde nat0–7, tree0–11, town, bricks, cav, fire, gear, happy, people.
 
 ### [ ] 12. Görsellerin kullanım hakkı
 

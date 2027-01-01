@@ -110,12 +110,17 @@ export const KEEP_AWAKE_MS = 4 * 60_000;
 
 const NETWORK_ERROR = 'Sunucuya bağlanılamadı.';
 const TOO_MANY = 429;
+/** Sunucu 10 saniyede bir ses verir. Telefon ağ değiştirince tarayıcı kopan akışı dakikalarca fark etmeyebilir. */
+export const SILENCE_MS = 25_000;
 
 export class MultiplayerClient {
   public code: string | null = null;
   public token: string | null = null;
   public room: OnlineRoomSnapshot | null = null;
   public connected = false;
+  /** Maçtayken bağlantı koptu, yeniden bağlanılıyor */
+  public lost = false;
+  private heardAt = 0;
   /** Canlı turun bu cihazın saatine göre bitişi */
   public roundEndsAt: number | null = null;
   private raw: GameState | null = null;
@@ -129,6 +134,15 @@ export class MultiplayerClient {
       // Menüde ve lobide istek gitmez, yoksa aylık ücretsiz süre boşa harcanır
       if (this.isActive() && this.room?.status === 'playing') void fetch('/healthz', { cache: 'no-store' }).catch(() => undefined);
     }, KEEP_AWAKE_MS);
+    window.setInterval(() => {
+      if (this.es && Date.now() - this.heardAt > SILENCE_MS) this.reconnect();
+    }, 5000);
+    window.addEventListener('offline', () => {
+      if (this.es) this.setConnected(false);
+    });
+    window.addEventListener('online', () => {
+      if (this.es && this.lost) this.reconnect();
+    });
   }
 
   public isActive(): boolean {
@@ -347,6 +361,7 @@ export class MultiplayerClient {
     this.rev = -1;
     this.roundEndsAt = null;
     this.connected = false;
+    this.lost = false;
     if (clearSaved) saveOnlineSession(null);
     this.handlers.onConnectionChange(false);
   }
@@ -366,6 +381,17 @@ export class MultiplayerClient {
     this.handlers.onState(room, structuredClone(state), [], null);
   }
 
+  private setConnected(on: boolean): void {
+    this.connected = on;
+    this.lost = !on;
+    this.handlers.onConnectionChange(on);
+  }
+
+  private reconnect(): void {
+    this.setConnected(false);
+    this.connectStream();
+  }
+
   private connectStream(): void {
     if (this.es) {
       this.es.close();
@@ -375,14 +401,13 @@ export class MultiplayerClient {
     const url = `/api/rooms/${encodeURIComponent(this.code)}/events?token=${encodeURIComponent(this.token)}`;
     const es = new EventSource(url);
     this.es = es;
+    this.heardAt = Date.now();
+    for (const name of ['ping', 'sync', 'room', 'state', 'chat']) es.addEventListener(name, () => (this.heardAt = Date.now()));
 
-    es.onopen = () => {
-      this.connected = true;
-      this.handlers.onConnectionChange(true);
-    };
+    es.onopen = () => this.setConnected(true);
     es.onerror = () => {
-      this.connected = false;
-      this.handlers.onConnectionChange(false);
+      this.heardAt = Date.now(); // Tarayıcı zaten yeniden deniyor
+      this.setConnected(false);
       if (es.readyState === EventSource.CLOSED) void this.recover(es);
     };
     // Aynı oyuncu başka sekmelerde açık. Yeniden bağlanmak onları kapatırdı.

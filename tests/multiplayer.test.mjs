@@ -589,7 +589,7 @@ test('İstemci maç sürerken sunucuyu uyanık tutar, lobide ve maçtan çıkın
   const oldFetch = globalThis.fetch;
   const sent = [];
   let tick;
-  globalThis.window = { setInterval: (fn, ms) => { assert.equal(ms, KEEP_AWAKE_MS); tick = fn; } };
+  globalThis.window = { setInterval: (fn, ms) => { if (ms === KEEP_AWAKE_MS) tick = fn; }, addEventListener() {} };
   globalThis.fetch = async (url) => { sent.push(url); throw new Error('bağlantı yok'); };
   try {
     const noop = () => {};
@@ -610,6 +610,51 @@ test('İstemci maç sürerken sunucuyu uyanık tutar, lobide ve maçtan çıkın
     await wait(5); // Başarısız istek hata olarak yükselmemeli
   } finally {
     globalThis.fetch = oldFetch;
+    delete globalThis.window;
+  }
+});
+
+test('İstemci kopan bağlantıyı fark eder, oyuncuya bildirir ve kendisi yeniden bağlanır', async () => {
+  const { MultiplayerClient, KEEP_AWAKE_MS, SILENCE_MS } = await import('../dist/net/multiplayer.js');
+  const oldNow = Date.now, oldSource = globalThis.EventSource;
+  const streams = [], on = {}, changes = [];
+  let watch, now = 1_000_000;
+  Date.now = () => now;
+  globalThis.window = { setInterval: (fn, ms) => { if (ms !== KEEP_AWAKE_MS) watch = fn; }, addEventListener: (name, fn) => { on[name] = fn; } };
+  globalThis.EventSource = class {
+    constructor() { this.on = {}; streams.push(this); }
+    addEventListener(name, fn) { (this.on[name] ??= []).push(fn); }
+    emit(name, data = {}) { for (const fn of this.on[name]) fn({ data: JSON.stringify(data) }); }
+    close() { this.closed = true; }
+  };
+  try {
+    const noop = () => {};
+    const client = new MultiplayerClient({ onRoom: noop, onState: noop, onChat: noop, onConnectionChange: (ok) => changes.push(ok), onRoomLost: noop, onReplaced: () => changes.push('sekme') });
+    watch(); on.offline(); on.online();
+    assert.equal(streams.length, 0, 'Maçta değilken bağlanmaz');
+    Object.assign(client, { code: 'ABCDEF', token: 't', room: { status: 'playing' } });
+    client.connectStream();
+    streams[0].onopen();
+    now += SILENCE_MS - 1000; streams[0].emit('ping');
+    now += SILENCE_MS - 1000; watch();
+    assert.equal(streams.length, 1, 'Ses geldiği sürece bağlantı sürer');
+    now += 2000; watch();
+    assert.equal(client.lost, true);
+    assert.equal(streams[0].closed, true);
+    streams[1].onopen();
+    assert.equal(client.lost, false);
+    on.offline();
+    assert.equal(client.lost, true);
+    on.online();
+    streams[2].onopen();
+    assert.deepEqual(changes, [true, false, true, false, false, true]);
+    streams[2].emit('replaced');
+    assert.equal(client.isActive(), false);
+    assert.equal(changes.at(-1), 'sekme');
+    assert.equal(streams.length, 3);
+  } finally {
+    Date.now = oldNow;
+    globalThis.EventSource = oldSource;
     delete globalThis.window;
   }
 });

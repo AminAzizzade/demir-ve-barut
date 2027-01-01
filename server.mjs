@@ -81,6 +81,42 @@ function readJsonBody(req, maxBytes = 256 * 1024) {
   });
 }
 
+// Her açılışta yeniden inen dosyalar. Yavaş telefon için sıkıştırılır, sıkıştırılmış hâli dosya değişene kadar bellekte kalır.
+const TEXT_FILES = new Set(['.html', '.css', '.js', '.mjs']);
+const zipped = new Map();
+function zippedFile(filePath, stat) {
+  const version = `${stat.size}|${stat.mtimeMs}`;
+  let entry = zipped.get(filePath);
+  if (entry?.version !== version) {
+    entry = { version, body: zlib.gzipSync(fs.readFileSync(filePath)) };
+    zipped.set(filePath, entry);
+  }
+  return entry.body;
+}
+
+/**
+ * Oyunun JS dosyaları birbirini çağırır. Tarayıcı bunları sırayla keşfederse yavaş bağlantıda açılış uzar,
+ * bu yüzden sayfaya hepsini baştan isteyen satırlar eklenir.
+ */
+function modulePreloads() {
+  const found = new Set();
+  const visit = (file) => {
+    if (found.has(file) || !fs.existsSync(file)) return;
+    found.add(file);
+    for (const [, to] of fs.readFileSync(file, 'utf8').matchAll(/^(?:import|export)\b[^'"]*['"](\.[^'"]+)['"]/gm)) visit(path.resolve(path.dirname(file), to));
+  };
+  visit(path.join(__dirname, 'dist', 'main.js'));
+  return [...found].slice(1).map((f) => `<link rel="modulepreload" href="/${path.relative(__dirname, f).replaceAll('\\', '/')}" />`).join('');
+}
+let indexPage = null;
+function readIndex(stat) {
+  if (indexPage?.mtimeMs !== stat.mtimeMs) {
+    const body = Buffer.from(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace('</head>', `${modulePreloads()}</head>`));
+    indexPage = { mtimeMs: stat.mtimeMs, body, zip: zlib.gzipSync(body) };
+  }
+  return indexPage;
+}
+
 // Tarayıcının ihtiyaç duyduğu dosyalar. Kayıtlar, sunucu kodu ve .git dışarıya açılmaz.
 function isPublicFile(relPath) {
   return relPath === 'index.html' || /^(assets|dist)\//.test(relPath) || /^src\/[\w.-]+\.css$/.test(relPath);
@@ -218,19 +254,38 @@ const server = http.createServer(async (req, res) => {
     filePath = `${filePath}.js`;
   }
 
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+  if (!stat || stat.isDirectory()) {
     res.writeHead(404);
     res.end('Not found');
     return;
   }
 
   const ext = path.extname(filePath);
-  const headers = {
-    'Content-Type': MIME[ext] ?? 'application/octet-stream',
-    ...(ext === '.html' || ext === '.css' || ext === '.js' || ext === '.mjs'
-      ? { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
-      : {}),
-  };
+  const headers = { 'Content-Type': MIME[ext] ?? 'application/octet-stream' };
+  if (TEXT_FILES.has(ext)) {
+    headers['Cache-Control'] = 'no-store, no-cache, must-revalidate';
+    headers.Vary = 'Accept-Encoding';
+    if (/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+      res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+      res.end(relPath === 'index.html' ? readIndex(stat).zip : zippedFile(filePath, stat));
+      return;
+    }
+    if (relPath === 'index.html') {
+      res.writeHead(200, headers);
+      res.end(readIndex(stat).body);
+      return;
+    }
+  } else {
+    // Görsel değişince adresindeki ?v= sayısı artar. Sayısı olmayanlar günde bir kez sorulur.
+    headers['Cache-Control'] = `public, max-age=${parsedUrl.searchParams.has('v') ? 31536000 : 86400}`;
+    headers.ETag = `"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
+    if (req.headers['if-none-match'] === headers.ETag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+  }
   const stream = fs.createReadStream(filePath);
   stream.on('open', () => res.writeHead(200, headers));
   stream.on('error', () => {

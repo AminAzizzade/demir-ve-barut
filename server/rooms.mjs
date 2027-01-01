@@ -1016,11 +1016,11 @@ export class RoomManager {
 
     const heartbeat = setInterval(() => {
       try {
-        client.write(`: ping\n\n`);
+        client.write('event: ping\ndata: {}\n\n'); // İstemci uzun süre ses duymazsa yeniden bağlanır
       } catch {
         clearInterval(heartbeat);
       }
-    }, 20000);
+    }, 10_000);
 
     req.on('close', () => {
       clearInterval(heartbeat);

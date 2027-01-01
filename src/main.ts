@@ -248,6 +248,7 @@ function renderOnlineOverlay(): void {
   const banner = document.getElementById('online-banner');
   const chatDock = document.getElementById('online-chat-dock');
   if (!banner || !chatDock) return;
+  document.getElementById('online-lost')?.classList.toggle('hidden', !(mp.lost && mp.isPlaying() && menuScreen === 'none'));
 
   if (!mp.isPlaying() || !mp.room || menuScreen !== 'none') {
     banner.classList.add('hidden');
