@@ -56,7 +56,7 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 - Docker bu bilgisayarda açılmadı (kendi `dockerInference` dosyası bozuk). Bu yüzden 0.1 işlemci sınırı Windows iş nesnesiyle kuruldu (`--cpu 0.1`). 512 MB sınırı zorlanmadı, yalnızca kullanılan bellek ölçüldü. `--docker` seçeneği yazıldı ama denenmedi.
 - `npm test`: 272 testin 272'si geçti.
 
-### [ ] 3. Maç sürerken sunucu uyumasın
+### [x] 3. Maç sürerken sunucu uyumasın
 
 **Sorun:** Render'ın ücretsiz planı 15 dakika yeni istek gelmezse sunucuyu kapatır ve diski siler. Oyuncular yalnızca açık SSE bağlantısıyla bekliyorsa yeni istek gitmez. Süresiz sıra tabanlı maçta herkes düşünürken maç kaybolabilir.
 
@@ -64,6 +64,8 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 - Arka plandaki telefon sekmesi zamanlayıcıları durdurabilir. En az bir oyuncunun sekmesi açıkken çalışması yeterli.
 
 **Bitti sayılır:** Maçtayken isteğin gittiği, maçtan çıkınca durduğu tarayıcıda görüldü. Gerçek sunucudaki 20 dakikalık deneme 6. işte yapılır.
+
+**Kanıt:** İstemci maç sürerken 4 dakikada bir `/healthz` adresine istek gönderiyor (`KEEP_AWAKE_MS`). Test önce kaldı, sonra geçti: lobide, maç bitince ve maçtan çıkınca istek gitmiyor. Tarayıcıda giden istekler kaydedildi: menüde ilk 259 saniyede (4. dakika vuruşu dahil) istek gitmedi, maçtayken 478. saniyede `/healthz` gitti, maçtan ana menüye çıkınca 720. saniyedeki vuruşta gitmedi (756. saniyede bakıldı). Gerçek sunucudaki 20 dakikalık deneme 6. işte.
 
 ### [ ] 4. GitHub'a gönder
 

@@ -103,6 +103,9 @@ export interface MultiplayerHandlers {
   onRoomLost: () => void;
 }
 
+/** Render'ın ücretsiz planı 15 dakika yeni istek gelmezse sunucuyu kapatır. Açık olay akışı istek sayılmaz. */
+export const KEEP_AWAKE_MS = 4 * 60_000;
+
 const NETWORK_ERROR = 'Sunucuya bağlanılamadı.';
 
 export class MultiplayerClient {
@@ -119,6 +122,10 @@ export class MultiplayerClient {
 
   constructor(handlers: MultiplayerHandlers) {
     this.handlers = handlers;
+    window.setInterval(() => {
+      // Menüde ve lobide istek gitmez, yoksa aylık ücretsiz süre boşa harcanır
+      if (this.isActive() && this.room?.status === 'playing') void fetch('/healthz', { cache: 'no-store' }).catch(() => undefined);
+    }, KEEP_AWAKE_MS);
   }
 
   public isActive(): boolean {

@@ -582,3 +582,34 @@ test('Dönen oyuncunun ülkesini geri aldığı, diğer oyuncuların ekranına d
     clearTimeout(g.room.timer);
   }
 });
+
+test('İstemci maç sürerken sunucuyu uyanık tutar, lobide ve maçtan çıkınca istek göndermez', async () => {
+  const { MultiplayerClient, KEEP_AWAKE_MS } = await import('../dist/net/multiplayer.js');
+  assert.ok(KEEP_AWAKE_MS <= 5 * 60_000, 'Render 15 dakikada uyur, bir iki istek kaçsa da yetişmeli');
+  const oldFetch = globalThis.fetch;
+  const sent = [];
+  let tick;
+  globalThis.window = { setInterval: (fn, ms) => { assert.equal(ms, KEEP_AWAKE_MS); tick = fn; } };
+  globalThis.fetch = async (url) => { sent.push(url); throw new Error('bağlantı yok'); };
+  try {
+    const noop = () => {};
+    const client = new MultiplayerClient({ onRoom: noop, onState: noop, onChat: noop, onConnectionChange: noop, onRoomLost: noop });
+    tick();
+    Object.assign(client, { code: 'ABCDEF', token: 't', room: { status: 'lobby' } });
+    tick();
+    assert.deepEqual(sent, []);
+    client.room.status = 'playing';
+    tick();
+    assert.deepEqual(sent, ['/healthz']);
+    client.room.status = 'finished';
+    tick();
+    client.room.status = 'playing';
+    client.disconnect();
+    tick();
+    assert.equal(sent.length, 1);
+    await wait(5); // Başarısız istek hata olarak yükselmemeli
+  } finally {
+    globalThis.fetch = oldFetch;
+    delete globalThis.window;
+  }
+});
