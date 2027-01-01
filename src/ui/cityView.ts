@@ -28,6 +28,10 @@ import { CITY_SPECIALIZATIONS, COMBAT_V4, SHIPYARD_TIERS } from '../data/balance
 import { getUnitAt } from '../core/hex/pathfinding.js';
 import { repaint } from './divan.js';
 import { D2_MOTIF, d2Icon, ensureDivanSprite } from './divanSprite.js';
+import { drawCity as drawCityCanvas, getCityArchStyle } from '../renderer/cityArt.js';
+
+let previewCityId: string | null = null;
+let previewCityLevel = 1;
 
 export type CityTab = 'manage' | 'build' | 'recruit' | 'shipyard';
 
@@ -361,10 +365,24 @@ export function renderModernCityPanel(
     const repairGold = Math.ceil((repairChunk / 20) * COMBAT_V4.fortRepairGoldPer20Hp);
     const repairInd = Math.ceil((repairChunk / 20) * COMBAT_V4.fortRepairIndustryPer20Hp);
     const activeSpecDef = city.specialization ? CITY_SPECIALIZATIONS[city.specialization] : null;
+    if (previewCityId !== city.id) {
+      previewCityId = city.id;
+      previewCityLevel = Math.max(1, Math.min(7, Math.round(city.level || 1)));
+    }
+    const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+    const previewBtns = romans
+      .map(
+        (rm, idx) =>
+          `<button data-d2-cprev="${idx + 1}" title="Seviye ${idx + 1} önizlemesi" style="padding:2px 6px;font-size:10px;border-radius:4px;border:1px solid ${previewCityLevel === idx + 1 ? '#facc15' : 'rgba(255,255,255,0.18)'};background:${previewCityLevel === idx + 1 ? 'rgba(250,204,21,0.22)' : 'rgba(12,20,26,0.72)'};color:${previewCityLevel === idx + 1 ? '#fef08a' : '#cbd5e1'};cursor:pointer;font-weight:700;">${rm}</button>`
+      )
+      .join('');
     rightDetail = `
-      <div class="d2-artwork">${d2Tiny(13)}</div>
+      <div class="d2-artwork" style="flex-direction:column;gap:4px;padding:4px 6px;">
+        <canvas id="d2-city-preview-canvas" width="320" height="196" style="width:100%;height:calc(100% - 24px);object-fit:contain;display:block;"></canvas>
+        <div style="display:flex;gap:3px;justify-content:center;align-items:center;">${previewBtns}</div>
+      </div>
       <div class="d2-name">
-        <div class="d2-eyebrow">Seviye ${city.level} / 7</div>
+        <div class="d2-eyebrow">Seviye ${city.level} / 7${previewCityLevel !== city.level ? ` · Önizleme: Sv.${previewCityLevel}` : ''}</div>
         <h2>Şehir Gelişimi</h2>
         <p>${activeSpecDef ? `${activeSpecDef.name} · ${activeSpecDef.summary}` : 'Uzmanlık seçilmedi — soldan bir uzmanlık belirleyebilirsin.'}</p>
       </div>
@@ -790,6 +808,25 @@ export function renderModernCityPanel(
     });
     panel.querySelector('#d2-upgrade-city')?.addEventListener('click', () => cb.onUpgradeCity(city.id));
     panel.querySelector('#d2-repair-fort')?.addEventListener('click', () => cb.onRepairFort(city.id));
+
+    // Şehir menüsü 1–7 seviye zeminli (terrain=true) önizleme tuvali
+    const cityPreviewCanvas = panel.querySelector<HTMLCanvasElement>('#d2-city-preview-canvas');
+    if (cityPreviewCanvas) {
+      const pctx = cityPreviewCanvas.getContext('2d');
+      if (pctx) {
+        const w = cityPreviewCanvas.width;
+        const h = cityPreviewCanvas.height;
+        pctx.clearRect(0, 0, w, h);
+        const archStyle = getCityArchStyle(city.nationId, city.coreNationId);
+        drawCityCanvas(pctx, w * 0.5, h * 0.58, Math.min(w * 0.44, h * 0.58), previewCityLevel, archStyle, Boolean(city.isPort), performance.now(), true);
+      }
+    }
+    panel.querySelectorAll<HTMLButtonElement>('button[data-d2-cprev]').forEach((b) => {
+      b.addEventListener('click', () => {
+        previewCityLevel = Math.max(1, Math.min(7, Number(b.dataset.d2Cprev) || city.level));
+        renderModernCityPanel(panel, state, cityId, activeTab, cb);
+      });
+    });
 
     // Build tab actions
     panel.querySelectorAll<HTMLButtonElement>('button[data-d2-bsub]').forEach((b) => {

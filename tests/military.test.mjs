@@ -7,6 +7,7 @@ import {createRhineScenario} from '../dist/data/scenarios/rhineFrontier.js';
 import {GameEngine} from '../dist/core/engine.js';
 import {hexKey,hexNeighbors} from '../dist/core/hex/coords.js';
 import {canResearchTech,getAvailableTechsForNation,getMissingPrereqs,hasTechCycle,processTurnTech,startTechResearch} from '../dist/core/systems/tech.js';
+import {findLongPath} from '../dist/core/hex/pathfinding.js';
 import {createGrandEuropeScenario} from '../dist/data/scenarios/grandEurope.js';
 import {getRelation,processTurnDiplomacy,evaluatePeaceAcceptance} from '../dist/core/systems/diplomacy.js';
 import {evaluatePeaceDesire} from '../dist/core/systems/diplomacyAI.js';
@@ -78,13 +79,16 @@ test('Kayıpsız çok cepheli savaşta süre ve kaynak sıkıntısı otomatik yo
   s.cities.paris.satisfaction=20;
   Object.values(s.units).find(u=>u.nationId==='france').supplyStatus='red';
   const before=evaluatePeaceDesire(s,'france','prussia');
+  const rel=getRelation(s,'france','prussia');
   for(let t=1;t<=25;t++){
     s.turn=t;
     processTurnDiplomacy(s,'france');
     assert.equal(f.warSupport,90);
+    if(rel.warTurns<16)assert.equal(evaluatePeaceDesire(s,'france','prussia'),before);
   }
-  assert.ok(getRelation(s,'france','prussia').warTurns>=25);
-  assert.equal(evaluatePeaceDesire(s,'france','prussia'),before);
+  assert.ok(rel.warTurns>=25);
+  // Sonuçsuz cephe 16. turdan sonra barış isteğini artırır, savaş desteğini düşürmez.
+  assert.ok(evaluatePeaceDesire(s,'france','prussia')>before);
   const result=evaluatePeaceAcceptance(s,'prussia','france',[]);
   assert.ok(!result.factors.some(v=>/Uzayan Savaş|Savaş Yorgunluğu/.test(v.label)));
 });
@@ -409,23 +413,29 @@ test('V8 sök-tak ve modernizasyonda can oranı korunur',()=>{
   processTurnStartUnitUpgrades(s,'ottoman');
   assert.equal(u.maxHp,types.guard_infantry.maxHp+90);assert.equal(u.hp,Math.round(u.maxHp/2));
 });
-test('V8 doğu sınırı, Afrika, Rusya ve iki boğazın kara bağlantısı',()=>{
+test('V8 doğu sınırı, Afrika, Rusya ve boğazların kara bağlantısı',()=>{
   const s=createGrandEuropeScenario('ottoman');
   assert.equal(EUROPE_BOUNDS.maxLon,38.8);
   for(const id of ['rostov','trabzon','tunis'])assert.ok(!s.cities[id]);
   const at=(lon,lat)=>{const {col,row}=lonLatToGrid(lon,lat,s.cols,s.rows);return s.tiles[hexKey(offsetToAxial(col,row))]};
   assert.equal(at(10.1,36.8).terrain,'water');
   assert.equal(Object.values(s.cities).filter(c=>c.nationId==='russia').length,10);
-  assert.equal(Object.values(s.units).filter(u=>u.nationId==='russia'&&types[u.typeId].unitClass!=='naval').length,6);
+  assert.equal(Object.values(s.units).filter(u=>u.nationId==='russia'&&types[u.typeId].unitClass!=='naval').length,10);
   assert.ok(s.cities.kharkov);
   for(const c of [s.cities.kiev,s.cities.smolensk])assert.ok(['farm','barracks'].every(b=>c.buildings.includes(b)));
-  for(const t of [at(29,41),at(26.3,40.2)]){
-    assert.notEqual(t.terrain,'water');
-    assert.ok(t.riverEdges.some(i=>{
-      const d=HEX_DIRECTIONS[i],z=s.tiles[hexKey({q:t.coord.q+d.q,r:t.coord.r+d.r})];
-      return z.terrain!=='water'&&z.riverEdges.includes((i+3)%6);
-    }));
-  }
+  const bosphorus=at(29,41);
+  assert.notEqual(bosphorus.terrain,'water');
+  assert.ok(bosphorus.riverEdges.some(i=>{
+    const d=HEX_DIRECTIONS[i],z=s.tiles[hexKey({q:bosphorus.coord.q+d.q,r:bosphorus.coord.r+d.r})];
+    return z.terrain!=='water'&&z.riverEdges.includes((i+3)%6);
+  }));
+  // Çanakkale girişi denizdir. Trakya ile Anadolu arasındaki kara yolu doğusundan geçer.
+  assert.equal(at(26.3,40.2).terrain,'water');
+  const walker=Object.values(s.units).find(v=>v.nationId==='ottoman'&&v.typeId===inf);
+  s.units={[walker.id]:walker};walker.coord={...s.cities.istanbul.coord};
+  const route=findLongPath(s,walker,s.cities.izmir.coord);
+  assert.ok(route.length>1);
+  assert.ok(route.every(c=>s.tiles[hexKey(c)].terrain!=='water'));
 });
 test('V8 yedek sınırı ve şehirsiz devletin ekonomik bağları',()=>{
   assert.deepEqual([0,2,5,12].map(reserveLimit),[3,3,5,8]);
@@ -817,7 +827,8 @@ test('V10 başkent önceliği, iki saldırgana iki takviye ve kuşatmacı istisn
   const side=s.cities.konigsberg;
   Object.assign(c,{fortHp:1,fortMaxHp:60});
   Object.assign(side,{fortHp:1,fortMaxHp:50});
-  const places=Object.values(s.tiles).filter(t=>t.ownerNationId===n && !t.cityId && t.terrain==='plains' && hexDistance(c.coord,t.coord)>=2 && hexDistance(side.coord,t.coord)>1)
+  // Şehre bitişik birlik garnizon sayılıp yerinde kalır. Takviyeler hiçbir şehre bitişik olmamalı.
+  const places=Object.values(s.tiles).filter(t=>t.ownerNationId===n && !t.cityId && t.terrain==='plains' && Object.values(s.cities).every(x=>hexDistance(x.coord,t.coord)>1))
     .sort((a,b)=>hexDistance(a.coord,c.coord)-hexDistance(b.coord,c.coord));
   for(const [i,t] of places.slice(0,2).entries())s.units[i]=unit(String(i),inf,t.coord.q,t.coord.r);
   const siege=hexNeighbors(s.cities.paris.coord)[0];

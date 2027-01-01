@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { RoomManager } from './server/rooms.mjs';
 
@@ -25,11 +26,14 @@ const MIME = {
 };
 
 function sendJson(res, status, data) {
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  res.end(JSON.stringify(data));
+  let body = Buffer.from(JSON.stringify(data));
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+  if (body.length > 1400 && /\bgzip\b/.test(res.req?.headers['accept-encoding'] ?? '')) {
+    body = zlib.gzipSync(body);
+    headers['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(status, headers);
+  res.end(body);
 }
 
 function readJsonBody(req, maxBytes = 256 * 1024) {
@@ -57,8 +61,19 @@ function readJsonBody(req, maxBytes = 256 * 1024) {
   });
 }
 
+// Tarayıcının ihtiyaç duyduğu dosyalar. Kayıtlar, sunucu kodu ve .git dışarıya açılmaz.
+function isPublicFile(relPath) {
+  return relPath === 'index.html' || /^(assets|dist)\//.test(relPath) || /^src\/[\w.-]+\.css$/.test(relPath);
+}
+
 const server = http.createServer(async (req, res) => {
-  const parsedUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    sendJson(res, 400, { ok: false, error: 'Geçersiz adres.' });
+    return;
+  }
   const urlPath = parsedUrl.pathname;
   const method = req.method ?? 'GET';
 
@@ -119,7 +134,8 @@ const server = http.createServer(async (req, res) => {
 
       if (method === 'POST' && code && sub === 'action') {
         const body = await readJsonBody(req);
-        const result = roomManager.handleAction(code, body.token, body.method, body.args);
+        // Yeni durum herkese, hamleyi yapana da, olay akışından gider
+        const { state: _state, visualEvents: _events, ...result } = roomManager.handleAction(code, body.token, body.method, body.args);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
       }
@@ -139,12 +155,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Static files (safe path resolution inside project root)
+  // Static files (only the public parts of the project)
   const relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
   let filePath = path.resolve(__dirname, relPath);
-  if (!filePath.startsWith(__dirname)) {
-    res.writeHead(403);
-    res.end('Forbidden');
+  if (!filePath.startsWith(__dirname + path.sep) || !isPublicFile(relPath)) {
+    res.writeHead(404);
+    res.end('Not found');
     return;
   }
 
@@ -165,8 +181,13 @@ const server = http.createServer(async (req, res) => {
       ? { 'Cache-Control': 'no-store, no-cache, must-revalidate' }
       : {}),
   };
-  res.writeHead(200, headers);
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  stream.on('open', () => res.writeHead(200, headers));
+  stream.on('error', () => {
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
+  stream.pipe(res);
 });
 
 server.listen(PORT, HOST, () => {

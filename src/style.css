@@ -2834,3 +2834,9 @@ dialog.research-complete {
   position: absolute; right: 14px; bottom: 162px; width: 280px; z-index: 24;
   padding: 8px; display: flex; flex-direction: column; gap: 6px;
 }
+#online-clock { display: inline-block; min-width: 54px; font-variant-numeric: tabular-nums; color: #facc15; }
+#online-clock.urgent { color: #f87171; }
+#main-menu-overlay .online-mini-picks .btn.active,
+#main-menu-overlay .online-mini-picks .btn.active:hover {
+  background: #e0b04a !important; border-color: #ffe29a !important; color: #1b1305 !important; text-shadow: none;
+}

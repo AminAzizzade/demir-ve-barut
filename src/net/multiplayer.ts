@@ -1,6 +1,10 @@
 import { Difficulty, GameState } from '../core/types.js';
 import { VisualActionEvent } from '../core/engine.js';
 import { ScenarioId } from '../ui/menus.js';
+import { applyStatePatch, StatePatch } from './statePatch.js';
+
+/** 'turn': herkes sırayla oynar. 'live': herkes aynı anda, süreli turlarda oynar. */
+export type OnlineMode = 'turn' | 'live';
 
 export interface OnlinePlayerInfo {
   name: string;
@@ -8,6 +12,10 @@ export interface OnlinePlayerInfo {
   connected: boolean;
   isHost: boolean;
   isMe: boolean;
+  /** Canlı modda turunu bitirdi mi */
+  ready: boolean;
+  /** Ülkesini şu an yapay zekâ yönetiyor (bağlantısı koptu veya elendi) */
+  bot: boolean;
 }
 
 export interface OnlineChatMessage {
@@ -23,6 +31,11 @@ export interface OnlineRoomSnapshot {
   scenario: ScenarioId;
   difficulty: Difficulty;
   era: 1 | 2 | 3 | 4;
+  mode: OnlineMode;
+  /** Sıra tabanlı modda tur süresi (saniye). 0: sınırsız */
+  turnLimit: number;
+  /** Turun kalan süresi. Süre işlemiyorsa null */
+  roundMsLeft: number | null;
   status: 'lobby' | 'playing' | 'finished';
   version: number;
   isHost: boolean;
@@ -40,6 +53,7 @@ export interface OpenRoomSummary {
   code: string;
   scenario: ScenarioId;
   difficulty: Difficulty;
+  mode: OnlineMode;
   hostName: string;
   playerCount: number;
   maxPlayers: number;
@@ -77,7 +91,8 @@ export function saveOnlineSession(session: SavedOnlineSession | null): void {
 
 export interface MultiplayerHandlers {
   onRoom: (room: OnlineRoomSnapshot) => void;
-  onState: (room: OnlineRoomSnapshot, state: GameState, visualEvents: VisualActionEvent[]) => void;
+  /** `actorNationId`: hamleyi yapan oyuncunun ülkesi. Tur geçişinde ve ilk yüklemede null */
+  onState: (room: OnlineRoomSnapshot, state: GameState, visualEvents: VisualActionEvent[], actorNationId: string | null) => void;
   onChat: (msg: OnlineChatMessage, room: OnlineRoomSnapshot) => void;
   onConnectionChange: (connected: boolean) => void;
 }
@@ -87,6 +102,10 @@ export class MultiplayerClient {
   public token: string | null = null;
   public room: OnlineRoomSnapshot | null = null;
   public connected = false;
+  /** Canlı turun bu cihazın saatine göre bitişi */
+  public roundEndsAt: number | null = null;
+  private raw: GameState | null = null;
+  private rev = -1;
   private es: EventSource | null = null;
   private handlers: MultiplayerHandlers;
 
@@ -120,13 +139,15 @@ export class MultiplayerClient {
     playerName: string,
     scenario: ScenarioId,
     difficulty: Difficulty,
-    era: 1 | 2 | 3 | 4
+    era: 1 | 2 | 3 | 4,
+    mode: OnlineMode,
+    turnLimit: number
   ): Promise<{ ok: boolean; error?: string }> {
     try {
       const res = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerName, scenario, difficulty, era }),
+        body: JSON.stringify({ playerName, scenario, difficulty, era, mode, turnLimit }),
       });
       const data = await res.json();
       if (!data.ok) return { ok: false, error: data.error ?? 'Oda kurulamadı.' };
@@ -162,7 +183,7 @@ export class MultiplayerClient {
       saveOnlineSession({ code: data.code, token: data.token, playerName: data.room?.myName ?? playerName });
       this.connectStream();
       if (data.state) {
-        this.handlers.onState(data.room, data.state, []);
+        this.receiveFull(data.room, data.state, data.rev);
       } else {
         this.handlers.onRoom(data.room);
       }
@@ -201,7 +222,7 @@ export class MultiplayerClient {
       const data = await res.json();
       if (!data.ok) return { ok: false, error: data.error };
       this.room = data.room;
-      if (data.state) this.handlers.onState(data.room, data.state, []);
+      this.receiveFull(data.room, data.state, data.rev);
       return { ok: true };
     } catch {
       return { ok: false, error: 'Bağlantı hatası.' };
@@ -221,10 +242,6 @@ export class MultiplayerClient {
       });
       const data = await res.json();
       if (!data.ok) return { ok: false, error: data.error };
-      this.room = data.room;
-      if (data.state) {
-        this.handlers.onState(data.room, data.state, data.visualEvents ?? []);
-      }
       return { ok: true, result: data.result };
     } catch {
       return { ok: false, error: 'Sunucu yanıt vermedi.' };
@@ -254,9 +271,27 @@ export class MultiplayerClient {
     this.code = null;
     this.token = null;
     this.room = null;
+    this.raw = null;
+    this.rev = -1;
+    this.roundEndsAt = null;
     this.connected = false;
     if (clearSaved) saveOnlineSession(null);
     this.handlers.onConnectionChange(false);
+  }
+
+  private setRoom(room: OnlineRoomSnapshot): void {
+    this.room = room;
+    this.roundEndsAt = room.roundMsLeft === null ? null : Date.now() + room.roundMsLeft;
+  }
+
+  /** İstek yanıtı, olay akışından sonra gelmişse eskidir ve atlanır. */
+  private receiveFull(room: OnlineRoomSnapshot, state: GameState | null, rev: number, force = false): void {
+    if (!state || (!force && rev <= this.rev)) return;
+    this.setRoom(room);
+    this.raw = state;
+    this.rev = rev;
+    // Motor kendi kopyasını değiştirebilir. Farklar hep sunucudan gelen ham duruma uygulanır.
+    this.handlers.onState(room, structuredClone(state), [], null);
   }
 
   private connectStream(): void {
@@ -279,19 +314,29 @@ export class MultiplayerClient {
     };
     es.addEventListener('sync', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data);
-      this.room = data.room;
-      if (data.state) this.handlers.onState(data.room, data.state, data.visualEvents ?? []);
+      this.setRoom(data.room);
+      if (data.state) this.receiveFull(data.room, data.state, data.rev, true);
       else this.handlers.onRoom(data.room);
     });
     es.addEventListener('room', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data);
-      this.room = data.room;
+      this.setRoom(data.room);
       this.handlers.onRoom(data.room);
     });
     es.addEventListener('state', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data);
-      this.room = data.room;
-      if (data.state) this.handlers.onState(data.room, data.state, data.visualEvents ?? []);
+      const patch = data.patch as StatePatch | undefined;
+      if (!patch || !data.personal) return;
+      if (patch.full) this.raw = {} as GameState;
+      else if (!this.raw || patch.from !== this.rev) {
+        this.connectStream(); // Arada bir fark kaçmış: tam durumu yeniden iste
+        return;
+      }
+      applyStatePatch(this.raw, patch);
+      Object.assign(this.raw, data.personal);
+      this.rev = patch.to;
+      this.setRoom(data.room);
+      this.handlers.onState(data.room, structuredClone(this.raw), data.visualEvents ?? [], data.actorNationId ?? null);
     });
     es.addEventListener('chat', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data);

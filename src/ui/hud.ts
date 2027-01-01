@@ -1,3 +1,4 @@
+import { escapeHtml } from './html.js';
 import {
   coastalBatteries,
   FortKind,
@@ -37,7 +38,7 @@ import {
 import { TECHNOLOGIES } from '../data/technologies.js';
 import { hexKey, hexNeighbors } from '../core/hex/coords.js';
 import { getUnitAt } from '../core/hex/pathfinding.js';
-import { getUnitRank, previewCombat } from '../core/systems/combat.js';
+import { getUnitRank } from '../core/systems/combat.js';
 import { canResearchTech, computeResearchRate, getAvailableTechsForNation } from '../core/systems/tech.js';
 import {
   canBuildArtilleryFacilityAt,
@@ -358,7 +359,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
             .slice(0, 8)
             .map((l) => {
               const cls=/erzak|tarım|açlık|🌾/i.test(l)?'good':/savaş|hasar|imha|⚔|iflas/i.test(l)?'bad':/ittifak|barış|elçi|diploma|🕊/i.test(l)?'info':'gold-text';
-              return `<li class="${cls}">${l}</li>`;
+              return `<li class="${cls}">${escapeHtml(l)}</li>`;
             })
             .join('')}
         </ul>`
@@ -601,7 +602,7 @@ function renderFacilityPanel(panel: HTMLElement, state: GameState, facilityId: s
       </div>
       ${
         unitOnHex
-          ? `<button id="btn-fac-unit" class="btn small full-btn" style="margin-top:8px">⚔ Üzerindeki Birlik: ${unitOnHex.customName || UNIT_TYPES[unitOnHex.typeId].name} (Seç)</button>`
+          ? `<button id="btn-fac-unit" class="btn small full-btn" style="margin-top:8px">⚔ Üzerindeki Birlik: ${escapeHtml(unitOnHex.customName || UNIT_TYPES[unitOnHex.typeId].name)} (Seç)</button>`
           : ''
       }
     </div>
@@ -742,7 +743,7 @@ function renderUnitPanel(
         ${renderUnitPortraitHTML(u.typeId, 'lg')}
         <div>
           <div style="display:flex; align-items:center; gap:5px">
-            <h3>${(u.customName || def.name).replaceAll('<','&lt;')}</h3>
+            <h3>${escapeHtml(u.customName || def.name)}</h3>
             ${isMine ? `<button id="btn-rename-unit" class="icon-btn mini" title="Alaya özel isim ver">✎</button>` : ''}
           </div>
           <div class="panel-sub" style="color:${nation.accentColor}">
@@ -816,6 +817,22 @@ function renderUnitPanel(
         }
       </button>
     `
+        : ''
+    }
+
+    ${
+      isMine &&
+      def.unitClass !== 'naval' &&
+      !u.embarked &&
+      !u.isHomelandMilitia &&
+      !u.upgradingTo &&
+      u.routedTurns === 0 &&
+      u.mpLeft > 0 &&
+      hexNeighbors(u.coord).some((n) => {
+        const t = state.tiles[hexKey(n)];
+        return t && t.terrain === 'water' && !getUnitAt(state, n);
+      })
+        ? `<button id="panel-embark" class="btn small full-btn" style="margin-top:6px" ${state.nations[u.nationId].gold >= embarkCost(u.nationId) && u.mpLeft > Number(!!u.homeMp) ? '' : 'disabled'}>⛵ Denize Çık (${embarkCost(u.nationId)} Altın)</button>`
         : ''
     }
 
@@ -923,6 +940,7 @@ function renderUnitPanel(
   document.getElementById('btn-unassign-gen')?.addEventListener('click', () => {
     cb.onUnassignGeneral(u.id);
   });
+  document.getElementById('panel-embark')?.addEventListener('click', () => cb.onEmbarkUnit(u.id));
   document.getElementById('btn-switch-city')?.addEventListener('click', () => {
     if (cityUnder) cb.onSelectCity(cityUnder.id);
   });
@@ -1139,108 +1157,9 @@ function renderHexMenu(
   menuEl.style.top = `${top}px`;
 
   if (unit) {
-    const def = UNIT_TYPES[unit.typeId];
-    const isMine = unit.nationId === state.playerNationId;
-    const attackTargets = [...ctx.attackableUnitIds]
-      .map((id) => state.units[id])
-      .filter((t): t is NonNullable<typeof t> => Boolean(t));
-
-    menuEl.classList.remove('hidden');
-    menuEl.innerHTML = `
-      <div class="menu-header">
-        <strong>${(unit.customName || def.name).replaceAll('<','&lt;')}</strong>
-        <button id="menu-close" class="close-x">✕</button>
-      </div>
-      ${
-        isMine
-          ? `
-        <div class="menu-hint">${unit.upgradingTo ? '⬆ Modernizasyon sürüyor (1t)' : unit.embarked ? '⛵ Denizde Nakliye (Zayıf) • Kıyıya tıklayıp karaya çık' : unit.mpLeft > 0 ? '🔵 Mavi noktalı karelere tıkla: Hareket' : 'Hareket puanı bitti'}</div>
-        ${
-          attackTargets.length > 0
-            ? attackTargets.slice(0,5-Number(!!city)-Number(!!fac))
-                .map((target) => {
-                  const tDef = UNIT_TYPES[target.typeId];
-                  const prev = previewCombat(state, unit, target);
-                  return `<button data-atk="${target.id}" class="btn small danger full-btn">⚔ Saldır: ${tDef.name} (-${prev.expectedDamage} HP)</button>`;
-                })
-                .join('')
-            : ''
-        }
-        ${
-          attackTargets.length + Number(!!city) + Number(!!fac) <= 2 && unit.routedTurns === 0 && !unit.upgradingTo && def.unitClass !== 'naval'
-            ? `
-          <div class="btn-row" style="margin-top:6px">
-            <button data-mstance="line" class="btn small ${unit.stance === 'line' ? 'active' : ''}">Hat</button>
-            ${
-              def.canSquare
-                ? `<button data-mstance="square" class="btn small ${unit.stance === 'square' ? 'active' : ''}">Kare</button>`
-                : ''
-            }
-            <button data-mstance="march" class="btn small ${unit.stance === 'march' ? 'active' : ''}">Yürüyüş</button>
-          </div>
-        `
-            : ''
-        }
-        ${
-          (() => {
-            const canSea =
-              def.unitClass !== 'naval' &&
-              !unit.embarked &&
-              !unit.isHomelandMilitia &&
-              !unit.upgradingTo &&
-              unit.routedTurns === 0 &&
-              unit.mpLeft > 0 &&
-              hexNeighbors(unit.coord).some((n) => {
-                const t = state.tiles[hexKey(n)];
-                return t && t.terrain === 'water' && !getUnitAt(state, n);
-              });
-            if (!canSea) return '';
-            const afford = state.nations[unit.nationId].gold >= embarkCost(unit.nationId) && unit.mpLeft>Number(!!unit.homeMp);
-            return `<button id="menu-embark" class="btn small full-btn" style="margin-top:6px" ${afford ? '' : 'disabled'}>⛵ Denize Çık (${embarkCost(unit.nationId)} Altın)</button>`;
-          })()
-        }
-        ${
-          city
-            ? `<button id="menu-open-city" class="btn small full-btn" style="margin-top:6px">🏰 Şehri Yönet (${city.name})</button>`
-            : ''
-        }
-        ${
-          (() => {
-            const cmdArmy = armyOf(state, unit.id);
-            return cmdArmy && cmdArmy.commanderUnitId === unit.id && cmdArmy.memberUnitIds.length > 0
-              ? `<button id="menu-rally-army" data-rally="${cmdArmy.id}" class="btn small full-btn" style="margin-top:6px">⚔ Birlikleri Yanına Çek (${cmdArmy.memberUnitIds.length})</button>`
-              : '';
-          })()
-        }
-        ${
-          fac
-            ? `<button id="menu-open-fac" class="btn small full-btn" style="margin-top:6px">🏭 Topçu Tesisini Yönet</button>`
-            : ''
-        }
-      `
-          : `<div class="menu-hint">🔴 Düşman Birliği (HP ${unit.hp}/${unit.maxHp})</div>`
-      }
-    `;
-
-    menuEl.querySelectorAll<HTMLButtonElement>('button[data-atk]').forEach((btn) => {
-      btn.addEventListener('click', () => cb.onAttackDirect(unit.id, btn.dataset.atk!));
-    });
-    menuEl.querySelectorAll<HTMLButtonElement>('button[data-mstance]').forEach((btn) => {
-      btn.addEventListener('click', () => cb.onSetStance(unit.id, btn.dataset.mstance as Stance));
-    });
-    showFort(unit.coord);
-    document.getElementById('menu-embark')?.addEventListener('click', () => cb.onEmbarkUnit(unit.id));
-    document.getElementById('menu-open-city')?.addEventListener('click', () => {
-      if (city) cb.onSelectCity(city.id);
-    });
-    document.getElementById('menu-rally-army')?.addEventListener('click', (e) => {
-      const aid = (e.currentTarget as HTMLButtonElement).dataset.rally;
-      if (aid) cb.onRallyArmy(aid);
-    });
-    document.getElementById('menu-open-fac')?.addEventListener('click', () => {
-      if (fac) cb.onSelectFacility(fac.id);
-    });
-    document.getElementById('menu-close')?.addEventListener('click', cb.onCloseMenu);
+    // Orduya tıklandığında harita üzerinde açılan yazı/menü kutusu kapalı tutulur (komutlar sağ paneldedir)
+    menuEl.classList.add('hidden');
+    return;
   } else if (city) {
     const isMine = city.nationId === state.playerNationId;
     menuEl.classList.remove('hidden');
@@ -1353,9 +1272,9 @@ function renderEventModal(eventEl: HTMLElement, state: GameState, cb: HUDCallbac
       offer.kind === 'call_to_arms'
         ? '⚔ Savaşa Katıl ve Sözünü Tut'
         : offer.kind === 'ultimatum'
-          ? `💰 Haracı Öde (${offer.ultimatumGold ?? 150} Altın)`
+          ? offer.ultimatumDemand === 'vassalize' ? '👑 Himayeyi Kabul Et' : `💰 Haracı Öde (${offer.ultimatumGold ?? 150} Altın)`
           : offer.kind === 'military_access'
-            ? `🚩 Geçiş İzni Ver (+${offer.militaryAccessFee ?? 0} Altın / ${offer.militaryAccessTurns ?? 8}t)`
+            ? offer.fromHuman ? '🚩 Karşılıklı Geçişe İzin Ver' : `🚩 Geçiş İzni Ver (+${offer.militaryAccessFee ?? 0} Altın / ${offer.militaryAccessTurns ?? 8}t)`
             : '✔ Teklifi Kabul Et';
     const acceptSub =
       offer.kind === 'call_to_arms'
@@ -1439,7 +1358,7 @@ function renderEventModal(eventEl: HTMLElement, state: GameState, cb: HUDCallbac
       peaceSummaryHtml = `
         <div style="background:#0d1928;border:1px solid #c9a24d88;border-radius:8px;padding:12px 14px;margin:10px 0 14px;text-align:left;font-size:13.5px;line-height:1.45">
           <div style="font-weight:700;color:#f7d582;margin-bottom:6px">
-            📜 Barış Antlaşması Maddeleri (${aiWinning ? `${NATIONS[winnerId]?.name} lehine` : dIds.length ? 'Sizin lehinize' : 'Karşılıklı'})
+            📜 Barış Antlaşması Maddeleri (${!dIds.length ? 'Karşılıklı' : aiWinning ? `${NATIONS[winnerId]?.name} lehine` : 'Sizin lehinize'})
           </div>
           <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
             ${termItems.join('')}

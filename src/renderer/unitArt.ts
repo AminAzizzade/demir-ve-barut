@@ -4,7 +4,7 @@ import { UNIT_TYPES } from '../data/units.js';
 import { getGeneralDef } from '../data/generals.js';
 import { getUnitRank } from '../core/systems/combat.js';
 import { drawNationalFlag } from './mapSprites.js';
-import { drawArticulatedUnit, UnitPoseState } from './unitModels.js';
+import { REGIMENTS, UnitPoseState } from './regiments.js';
 
 interface UniformPalette {
   coat: string;
@@ -32,11 +32,12 @@ function getUniformPalette(unit: Unit, isFriendly: boolean): UniformPalette {
     pants: '#e2e8f0',
     plume: nation?.accentColor ?? '#facc15',
     flag,
-    baseRing: isFriendly ? '#38bdf8' : flag,
+    baseRing: isFriendly ? '#71b5d7' : flag,
   };
 }
 
 export interface UnitVisualAnim {
+  chargeTurn?: number;
   nowMs: number;
   tilt?: number;
   hitFlash?: number;
@@ -50,6 +51,7 @@ export interface UnitVisualAnim {
   dirY?: number;
   attackProgress?: number; // 0..1 when actively attacking
   attackFacing?: 1 | -1;
+  statusOffsetX?: number;
   visualHp?: number;
   deadFade?: number; // 0..1 when dying
 }
@@ -61,16 +63,16 @@ function unitPhase(unitId: string): number {
 }
 
 function classBadgeIcon(unitClass: string, embarked?: boolean): string {
-  if (unitClass === 'naval' || embarked) return 'âš“';
-  if (unitClass === 'cavalry') return 'â™';
-  if (unitClass === 'artillery') return 'â—';
-  if (unitClass === 'skirmisher') return 'âœ¦';
-  if (unitClass === 'depot') return 'â– ';
-  return 'âš”';
+  if (unitClass === 'naval' || embarked) return '⚓';
+  if (unitClass === 'cavalry') return '♞';
+  if (unitClass === 'artillery') return '●';
+  if (unitClass === 'skirmisher') return '✦';
+  if (unitClass === 'depot') return '■';
+  return '⚔';
 }
 
 /**
- * Harita Ã¼zerinde gerÃ§ekÃ§i 19. yy Napolyon minyatÃ¼r ordusu Ã§izer.
+ * Harita üzerinde gerçekçi 19. yy Napolyon minyatür ordusu çizer.
  */
 export function drawMiniatureArmy(
   ctx: CanvasRenderingContext2D,
@@ -94,13 +96,11 @@ export function drawMiniatureArmy(
   const nowMs = anim?.nowMs ?? 0;
   const phase = unitPhase(unit.id);
   const isNaval = def.unitClass === 'naval' || Boolean(unit.embarked);
-  const hitFlash = anim?.hitFlash ?? 0;
-  const shakeX = (anim?.shakeX ?? 0) * scale;
 
   ctx.save();
-  ctx.translate(cx + shakeX, cy);
+  ctx.translate(cx, cy);
 
-  // 1) SaldÄ±rÄ±labilir hedef halkasÄ± veya seÃ§im halkasÄ± (canlÄ± nabÄ±z animasyonlu)
+  // 1) Saldırılabilir hedef halkası veya seçim halkası (canlı nabız animasyonlu)
   const pulse = nowMs > 0 ? 0.5 + 0.5 * Math.sin(nowMs * 0.0065) : 0.5;
   if (isAttackable) {
     ctx.beginPath();
@@ -121,17 +121,7 @@ export function drawMiniatureArmy(
     ctx.stroke();
   }
 
-  // 1b) Deniz birimleri iÃ§in animasyonlu su dalgasÄ± halkasÄ±
-  if (isNaval && nowMs > 0) {
-    const wave = (nowMs * 0.00055 + phase * 0.16) % 1;
-    ctx.beginPath();
-    ctx.ellipse(0, 11.5 * scale, (15 + wave * 11) * scale, (5.5 + wave * 4.5) * scale, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(224, 242, 254, ${((1 - wave) * 0.45).toFixed(2)})`;
-    ctx.lineWidth = 1.4 * scale;
-    ctx.stroke();
-  }
-
-  // 2) Kare DÃ¼zeni gÃ¶rsel formasyon Ã§erÃ§evesi
+  // 2) Kare Düzeni görsel formasyon çerçevesi
   if (unit.stance === 'square') {
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 1.8 * scale;
@@ -140,93 +130,100 @@ export function drawMiniatureArmy(
     ctx.setLineDash([]);
   }
 
-  // 3) YumuÅŸak 3B radyal zemin gÃ¶lgesi + ulus renkli ÅŸÄ±k kaide halkasÄ±
+  // 3) Yumuşak 3B radyal zemin gölgesi + ulus renkli şık kaide halkası
   // 3) Hizli 2 katmanli zemin golgesi (per-unit createRadialGradient/shadowBlur yok -> 60 FPS!)
-  ctx.beginPath();
-  ctx.ellipse(0, 12 * scale, 19.5 * scale, 8.2 * scale, 0, 0, Math.PI * 2);
-  ctx.fillStyle = isWarEnemy ? 'rgba(185, 28, 28, 0.28)' : 'rgba(8, 12, 22, 0.28)';
-  ctx.fill();
+  if (!isNaval) {
+    ctx.beginPath();
+    ctx.ellipse(0, 12 * scale, 19.5 * scale, 8.2 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = isWarEnemy ? 'rgba(185, 28, 28, 0.28)' : 'rgba(8, 12, 22, 0.28)';
+    ctx.fill();
 
-  ctx.beginPath();
-  ctx.ellipse(0, 11 * scale, 16.5 * scale, 6.8 * scale, 0, 0, Math.PI * 2);
-  ctx.fillStyle = exhausted ? 'rgba(30, 41, 59, 0.45)' : 'rgba(15, 23, 42, 0.36)';
-  ctx.fill();
-  ctx.strokeStyle = exhausted
-    ? '#94a3b8'
-    : isFriendly
-      ? '#38bdf8'
-      : isWarEnemy
-        ? '#ff3b3b'
-        : pal.flag;
-  ctx.lineWidth = (isWarEnemy ? 2.5 : 2.0) * scale;
-  ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 11 * scale, 16.5 * scale, 6.8 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = exhausted ? 'rgba(30, 41, 59, 0.45)' : 'rgba(15, 23, 42, 0.36)';
+    ctx.fill();
+    ctx.strokeStyle = exhausted
+      ? '#94a3b8'
+      : isFriendly
+        ? '#71b5d7'
+        : isWarEnemy
+          ? '#c65340'
+          : pal.flag;
+    ctx.lineWidth = (isWarEnemy ? 1.35 : 1.1) * scale;
+    ctx.stroke();
+  }
 
   if (exhausted) {
     ctx.globalAlpha = 0.7;
   }
 
-  // 4) Birim sÄ±nÄ±fÄ±na gÃ¶re gerÃ§ek asker / atlÄ± / topÃ§u / donanma Ã§izimi + canlÄ± bekleme & yÃ¼rÃ¼yÃ¼ÅŸ animasyonu
+  // 4) Birim sınıfına göre gerçek asker / atlı / topçu / donanma çizimi (boşta sadece oynanmamış dost birimin bayrağı sallanır)
   ctx.save();
-  const idleBob =
-    nowMs > 0
-      ? isNaval
-        ? Math.sin(nowMs * 0.0028 + phase) * 1.9
-        : Math.sin(nowMs * 0.0032 + phase) * 0.55
-      : 0;
-  const idleTilt =
-    nowMs > 0 && isNaval ? Math.sin(nowMs * 0.0021 + phase) * 0.045 : 0;
-  const totalBob = marchBob !== 0 ? marchBob : idleBob;
-  const totalTilt = (anim?.tilt ?? 0) + idleTilt;
+  const moving = anim?.isMarching || marchBob !== 0;
+  const posePhase: UnitPoseState['phase'] =
+    anim?.attackProgress !== undefined && anim.attackProgress >= 0
+      ? 'attack'
+      : moving
+        ? 'march'
+        : 'idle';
+  const isActiveAnim = posePhase !== 'idle';
+  const canWaveFlag = isFriendly && unit.mpLeft > 0 && !unit.hasAttacked && nowMs > 0;
+  const flagNowMs = isActiveAnim || canWaveFlag ? nowMs : 0;
+  const bodyNowMs = isActiveAnim ? nowMs : 0;
+
+  const totalBob = moving && isNaval ? Math.tanh(marchBob) * 0.14 : 0;
+  const totalTilt = isActiveAnim ? (isNaval ? 0.006 * Math.tanh((anim?.tilt ?? 0) * 10) : (anim?.tilt ?? 0)) : 0;
   if (totalBob !== 0) {
     ctx.translate(0, -totalBob * scale);
   }
   if (totalTilt !== 0) {
     ctx.rotate(totalTilt);
   }
-  // Eklemli 2.5B Asker / SÃ¼vari / TopÃ§u / Donanma / Ä°kmal Ã‡izimi (Ã¼lke Ã¼niformalÄ±, canlÄ± yÃ¼rÃ¼yÃ¼ÅŸ & vuruÅŸ!)
-  const posePhase: UnitPoseState['phase'] =
-    anim?.attackProgress !== undefined && anim.attackProgress >= 0
-      ? 'attack'
-      : anim?.isMarching || marchBob !== 0
-        ? 'march'
-        : 'idle';
   const poseT =
     posePhase === 'attack'
       ? anim!.attackProgress!
       : posePhase === 'march'
         ? anim?.marchPhase ?? nowMs * 0.014
-        : nowMs * 0.003;
+        : 0;
 
-  drawArticulatedUnit(ctx, unit, isFriendly, scale * 1.12, {
+  REGIMENTS.drawArticulatedUnit(ctx, unit, isFriendly, scale * 1.12, {
     phase: posePhase,
+    chargeTurn: anim?.chargeTurn,
     t: poseT,
-    nowMs,
+    nowMs: bodyNowMs,
     seed: phase,
     facing,
     travelPx: anim?.travelPx,
-    stride: anim?.stride,
+    stride:
+      moving && anim?.travelPx !== undefined && !isNaval && def.unitClass !== 'cavalry'
+        ? anim.travelPx /
+          (16 *
+            1.12 *
+            Math.max(0.01, scale) *
+            (unit.nationId === 'ottoman' && def.unitClass === 'infantry'
+              ? [1, 0.93, 0.962, 0.995, 1.03][def.tier ?? 1] ?? 0.96
+              : def.unitClass === 'skirmisher' || def.isElite
+                ? 1.02
+                : def.unitClass === 'artillery'
+                  ? 0.92
+                  : 0.96))
+        : anim?.stride,
     weight: anim?.weight,
     dirX: anim?.dirX,
     dirY: anim?.dirY,
   });
 
-  // Hasar anÄ±nda parlak kÄ±rmÄ±zÄ±-beyaz darbe parlamasÄ±
-  if (hitFlash > 0.01) {
-    ctx.beginPath();
-    ctx.arc(0, -6 * scale, 18 * scale, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 110, 90, ${(hitFlash * 0.52).toFixed(2)})`;
-    ctx.fill();
-  }
   ctx.restore();
 
   ctx.globalAlpha = 1;
 
-  // 5) Dalgalanan ulus sancaÄŸÄ± + ikmal noktasÄ± + XP Veteran yÄ±ldÄ±zÄ±
-  drawBannerFlag(ctx, pal, scale, facing, unit, nowMs, phase);
+  // 5) Dalgalanan ulus sancağı (gemiler kendi kıç sancaklarını çizer) + ikmal noktası + XP Veteran yıldızı
+  if (!isNaval) drawBannerFlag(ctx, pal, scale, facing, unit, flagNowMs, phase);
 
+  ctx.translate(anim?.statusOffsetX ?? 0, 0);
   const rank = getUnitRank(unit.xp ?? 0);
   if (rank.index > 0) {
-    const stars = 'â˜…'.repeat(rank.index);
+    const stars = '★'.repeat(rank.index);
     const rx = facing * 13 * scale;
     const ry = -16 * scale;
     ctx.font = `900 ${Math.max(7, 8 * scale)}px sans-serif`;
@@ -239,13 +236,15 @@ export function drawMiniatureArmy(
     ctx.fillText(stars, rx, ry);
   }
   const tier = def.tier ?? 1;
-  if (tier >= 2) {
+  if (tier >= 2 && !(def.unitClass === 'cavalry' && posePhase === 'attack')) {
     const roman = tier === 2 ? 'II' : tier === 3 ? 'III' : 'IV';
-    const tx = facing * 13 * scale;
-    const ty = 8 * scale;
+    const wide =
+      isNaval || def.unitClass === 'infantry' || def.unitClass === 'cavalry' || def.unitClass === 'artillery';
+    const tx = facing * (wide ? 25 : 13) * scale;
+    const ty = (wide ? 17.5 : 8) * scale;
     ctx.fillStyle = tier === 4 ? 'rgba(180, 120, 12, 0.92)' : 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(tx - 7 * scale, ty - 5 * scale, 14 * scale, 9.5 * scale, 3);
+    ctx.roundRect(tx - (wide ? 5 : 7) * scale, ty - 4.5 * scale, (wide ? 10 : 14) * scale, 9 * scale, 3);
     ctx.fill();
     ctx.fillStyle = tier === 4 ? '#fef08a' : '#cbd5e1';
     ctx.font = `800 ${Math.max(7, 7.5 * scale)}px "Segoe UI", sans-serif`;
@@ -262,10 +261,10 @@ export function drawMiniatureArmy(
     ctx.font = `800 ${Math.max(7, 7.5 * scale)}px "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('â¬† YÃœK', 0, -17 * scale);
+    ctx.fillText('⬆ YÜK', 0, -17 * scale);
   }
 
-  // 6) DuruÅŸ / Bozgun etiketi + Sade Yuvarlak AltÄ±n General NiÅŸanÄ± (seÃ§ili/yakÄ±n zoomda ince isim)
+  // 6) Duruş / Bozgun etiketi + Sade Yuvarlak Altın General Nişanı (seçili/yakın zoomda ince isim)
   const gen = unit.generalId ? getGeneralDef(state, unit.generalId) : null;
   if (gen) {
     const gx = facing * 15 * scale;
@@ -282,7 +281,7 @@ export function drawMiniatureArmy(
     ctx.font = `900 ${Math.max(7.5, 9 * scale)}px Georgia, serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('â˜…', gx, gy + 0.4 * scale);
+    ctx.fillText('★', gx, gy + 0.4 * scale);
 
     if (isSelected || scale >= 0.92) {
       const label = gen.shortName;
@@ -299,7 +298,7 @@ export function drawMiniatureArmy(
   }
 
   if (unit.stance !== 'line' || unit.routedTurns > 0) {
-    const badge = unit.routedTurns > 0 ? 'BOZGUN' : unit.stance === 'square' ? 'KARE' : 'YÃœRÃœYÃœÅ';
+    const badge = unit.routedTurns > 0 ? 'BOZGUN' : unit.stance === 'square' ? 'KARE' : 'YÜRÜYÜŞ';
     ctx.font = `800 ${Math.max(8, 8.5 * scale)}px "Segoe UI", sans-serif`;
     const bw = ctx.measureText(badge).width + 8;
     const sy = gen ? -43 * scale : -29 * scale;
@@ -313,16 +312,16 @@ export function drawMiniatureArmy(
     ctx.fillText(badge, 0, sy + 5.5 * scale);
   }
 
-  // 7) Modern KapsÃ¼l HP & Moral barÄ± + SÄ±nÄ±f Rozeti (European War 6 stili)
+  // 7) Modern Kapsül HP & Moral barı + Sınıf Rozeti (European War 6 stili)
   const barW = 32 * scale;
-  const barH = Math.max(3.4, 4.0 * scale);
+  const barH = Math.max(3.4, 2.3 * scale);
   const bx = -barW / 2 + 3.5 * scale;
   const by = 15.5 * scale;
   const displayHp = anim?.visualHp !== undefined ? anim.visualHp : unit.hp;
   const hpRatio = Math.max(0, Math.min(1, displayHp / Math.max(1, unit.maxHp)));
   const moraleRatio = Math.max(0, Math.min(1, unit.morale / Math.max(1, unit.maxMorale)));
 
-  // Koyu yuvarlatÄ±lmÄ±ÅŸ Ã§erÃ§eve
+  // Koyu yuvarlatılmış çerçeve
   ctx.fillStyle = 'rgba(10, 15, 26, 0.9)';
   ctx.beginPath();
   ctx.roundRect(bx - 1.5, by - 1.5, barW + 3, barH * 1.9 + 3.5, 3);
@@ -334,8 +333,8 @@ export function drawMiniatureArmy(
   // HP gradyan dolgusu
   const hpGrad = ctx.createLinearGradient(bx, by, bx, by + barH);
   if (hpRatio > 0.55) {
-    hpGrad.addColorStop(0, '#4ade80');
-    hpGrad.addColorStop(1, '#16a34a');
+    hpGrad.addColorStop(0, '#88e2ab');
+    hpGrad.addColorStop(1, '#27966e');
   } else if (hpRatio > 0.3) {
     hpGrad.addColorStop(0, '#fbbf24');
     hpGrad.addColorStop(1, '#d97706');
@@ -348,18 +347,18 @@ export function drawMiniatureArmy(
   ctx.roundRect(bx, by, barW * hpRatio, barH, 1.5);
   ctx.fill();
 
-  // Ä°nce bÃ¶lme Ã§izgileri (%25/%50/%75)
+  // İnce bölme çizgileri (%25/%50/%75)
   ctx.fillStyle = 'rgba(10, 15, 26, 0.45)';
   for (let k = 1; k <= 3; k++) {
     ctx.fillRect(bx + (barW * k) / 4, by, 0.7, barH);
   }
 
-  // Moral barÄ±
-  ctx.fillStyle = '#38bdf8';
+  // Moral barı
+  ctx.fillStyle = '#71b5d7';
   ctx.fillRect(bx, by + barH + 1.1, barW * moraleRatio, barH * 0.65);
 
-  // Sol uÃ§ta ulus renkli mini sÄ±nÄ±f rozeti
-  const badgeR = Math.max(4.4, 5.2 * scale);
+  // Sol uçta ulus renkli mini sınıf rozeti
+  const badgeR = Math.max(4.4, 3.85 * scale);
   const badgeX = bx - badgeR * 0.75;
   const badgeY = by + barH * 0.85;
   ctx.beginPath();
@@ -370,7 +369,7 @@ export function drawMiniatureArmy(
   ctx.lineWidth = 1.2 * scale;
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  ctx.font = `800 ${Math.max(6.2, 6.8 * scale)}px "Segoe UI", sans-serif`;
+  ctx.font = `800 ${Math.max(6.2, 5.3 * scale)}px "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(classBadgeIcon(def.unitClass, unit.embarked), badgeX, badgeY + 0.3);
@@ -389,10 +388,18 @@ function drawBannerFlag(
 ): void {
   const fw = Math.max(9.5, 12.5 * scale);
   const fh = Math.max(6.2, 8.2 * scale);
-  const fx = -facing * 14 * scale - (facing > 0 ? fw : 0);
-  const fy = -22 * scale;
+  const naval = unit.embarked || UNIT_TYPES[unit.typeId]?.unitClass === 'naval';
+  const fx =
+    -facing * (naval ? (unit.embarked ? 13 : 19) : UNIT_TYPES[unit.typeId]?.unitClass === 'infantry' ? 18 : 14) * scale -
+    (facing > 0 ? fw : 0);
+  const fy = (naval ? -26 : -22) * scale;
+  const pole = facing > 0 ? fx + fw : fx;
+  ctx.fillStyle = '#4a301b';
+  ctx.fillRect(pole - 0.52 * scale, fy - 2 * scale, 1.04 * scale, 29 * scale);
+  ctx.fillStyle = '#ebbd64';
+  ctx.fillRect(pole - 0.36 * scale, fy - 2 * scale, 0.32 * scale, 29 * scale);
 
-  // RÃ¼zgÃ¢rda hafifÃ§e dalgalanan gerÃ§ekÃ§i 1806 ulus bayraÄŸÄ±
+  // Rüzgârda hafifçe dalgalanan gerçekçi 1806 ulus bayrağı
   ctx.save();
   if (nowMs > 0) {
     const flutter = Math.sin(nowMs * 0.0052 + phase) * 0.065;
@@ -403,14 +410,14 @@ function drawBannerFlag(
   drawNationalFlag(ctx, unit.nationId, pal.flag, fx, fy, fw, fh, true);
   ctx.restore();
 
-  // Ä°kmal durumu noktasÄ± (bayrak direÄŸinin hemen altÄ±nda)
+  // İkmal durumu noktası (bayrak direğinin hemen altında)
   const supColor =
-    unit.supplyStatus === 'green' ? '#4ade80' : unit.supplyStatus === 'yellow' ? '#facc15' : '#ef4444';
+    unit.supplyStatus === 'green' ? '#88e2ab' : unit.supplyStatus === 'yellow' ? '#facc15' : '#ef4444';
   ctx.beginPath();
-  ctx.arc(fx, fy - 3.2 * scale, 2.8 * scale, 0, Math.PI * 2);
+  ctx.arc(pole, fy - 2 * scale, 1.55 * scale, 0, Math.PI * 2);
   ctx.fillStyle = supColor;
   ctx.fill();
   ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.0 * scale;
+  ctx.lineWidth = 0.55 * scale;
   ctx.stroke();
 }

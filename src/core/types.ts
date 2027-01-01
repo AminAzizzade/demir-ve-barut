@@ -626,6 +626,13 @@ export interface PeaceDemand {
   vassalId?: string;
 }
 
+/** Online oyunda sırasını bekleyen bir insan oyuncunun yanıtlayacağı kararlar */
+export interface PlayerInbox {
+  pendingOffer?: PendingDiplomaticOffer | null;
+  pendingCrisis?: DiplomaticCrisis | null;
+  activeEvent?: ActiveGameEvent | null;
+}
+
 export interface PendingDiplomaticOffer {
   id: string;
   fromNationId: string;
@@ -640,6 +647,9 @@ export interface PendingDiplomaticOffer {
   isGuaranteeCall?: boolean;
   militaryAccessFee?: number;
   militaryAccessTurns?: number;
+  /** Online oyunda başka bir oyuncunun gönderdiği teklif */
+  fromHuman?: boolean;
+  ultimatumDemand?: 'tribute' | 'vassalize';
 }
 
 export interface GameEventChoice {
@@ -832,6 +842,12 @@ export interface GameState {
   activeEvent: ActiveGameEvent | null;
   pendingOffer?: PendingDiplomaticOffer | null;
   triggeredEventIds: string[];
+  /** Yalnızca online oyunda: insanların yönettiği ülkeler. Tek kişilik oyunda tanımsızdır. */
+  humanNationIds?: string[];
+  /** Yalnızca online oyunda: sırası gelmemiş insanların bekleyen kararları */
+  inboxes?: Record<string, PlayerInbox>;
+  /** Yalnızca online oyunda: oyuncuların birbirine gönderdiği ve sırada bekleyen teklifler (alıcıya göre) */
+  offerQueue?: Record<string, PendingDiplomaticOffer[]>;
   /** V14 Bilim Yarışı: Her teknolojiyi ve çağı Avrupa'da ilk keşfeden devlet */
   firstTechDiscoverers?: Record<string, string>;
   firstEraDiscoverers?: Partial<Record<EraNumber, string>>;

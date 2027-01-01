@@ -1,7 +1,8 @@
 import {UNIT_TYPES} from '../data/units.js';
 import { Difficulty, GameState } from '../core/types.js';
 import { NATIONS, PLAYABLE_NATION_IDS, PlayableNationId } from '../data/nations.js';
-import { OnlineRoomSnapshot, OpenRoomSummary, SavedOnlineSession } from '../net/multiplayer.js';
+import { escapeHtml } from './html.js';
+import { OnlineMode, OnlineRoomSnapshot, OpenRoomSummary, SavedOnlineSession } from '../net/multiplayer.js';
 
 export type MainMenuScreen = 'none' | 'home' | 'setup' | 'online';
 export type ScenarioId = 'grand_europe' | 'rhine_1806' | 'quick' | 'short';
@@ -23,6 +24,8 @@ export interface MenuViewState {
   guideOpen: boolean;
   showHexGrid: boolean;
   saveMeta: SaveMeta | null;
+  onlineMode: OnlineMode;
+  onlineTurnLimit: number;
   onlineRoom: OnlineRoomSnapshot | null;
   onlineOpenRooms: OpenRoomSummary[];
   onlineSavedSession: SavedOnlineSession | null;
@@ -30,6 +33,8 @@ export interface MenuViewState {
   onlineJoinCode: string;
   onlineStatusMsg: string;
 }
+
+const TURN_LIMIT_OPTIONS: [number, string][] = [[90, '90 saniye'], [180, '3 dakika'], [300, '5 dakika'], [0, 'Sınırsız']];
 
 export interface MenuCallbacks {
   onGoSetup: () => void;
@@ -47,6 +52,8 @@ export interface MenuCallbacks {
   onPickEra:(era:1|2|3|4)=>void;
   onPickScenario: (sc: ScenarioId) => void;
   onPickNation: (nation: PlayableNationId) => void;
+  onPickOnlineMode: (mode: OnlineMode) => void;
+  onPickTurnLimit: (seconds: number) => void;
   onPickDifficulty: (diff: Difficulty) => void;
   onStartCampaign: () => void;
   onContinueSave: () => void;
@@ -119,8 +126,8 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
                 (r) => `
                 <div class="online-room-row">
                   <div>
-                    <strong>${r.code}</strong> · ${r.hostName}
-                    <small class="muted">${r.scenario === 'grand_europe' ? 'Büyük Avrupa 1806' : r.scenario === 'short' ? 'Kısa Sefer' : r.scenario === 'quick' ? 'Hızlı Muharebe' : 'Ren Sınırı'} • ${r.playerCount}/${r.maxPlayers} oyuncu</small>
+                    <strong>${r.code}</strong> · ${escapeHtml(r.hostName)}
+                    <small class="muted">${r.scenario === 'grand_europe' ? 'Büyük Avrupa 1806' : r.scenario === 'short' ? 'Kısa Sefer' : r.scenario === 'quick' ? 'Hızlı Muharebe' : 'Ren Sınırı'} • ${r.mode === 'live' ? '⏱ Canlı' : '♟ Sıra tabanlı'} • ${r.playerCount}/${r.maxPlayers} oyuncu</small>
                   </div>
                   <button class="btn small cmd-btn" data-join-code="${r.code}">Katıl</button>
                 </div>`
@@ -133,17 +140,17 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
             <div class="setup-top">
               <div>
                 <h2>🌐 Online Çok Oyunculu</h2>
-                <div class="muted">Sıra tabanlı oda sistemi — boş kalan ülkeleri yapay zekâ yönetir, kopunca kaldığın yerden devam edersin.</div>
+                <div class="muted">Canlı veya sıra tabanlı oyna. Boş kalan ülkeleri yapay zekâ yönetir, kopunca kaldığın yerden devam edersin.</div>
               </div>
               <button id="online-back" class="btn secondary small">← Ana Menü</button>
             </div>
 
-            ${mv.onlineStatusMsg ? `<div class="online-notice">${mv.onlineStatusMsg}</div>` : ''}
+            ${mv.onlineStatusMsg ? `<div class="online-notice">${escapeHtml(mv.onlineStatusMsg)}</div>` : ''}
 
             ${
               mv.onlineSavedSession
                 ? `<div class="online-reconnect-bar">
-                    <span>🔄 Önceki oda kaydı bulundu: <strong>${mv.onlineSavedSession.code}</strong> (${mv.onlineSavedSession.playerName})</span>
+                    <span>🔄 Önceki oda kaydı bulundu: <strong>${escapeHtml(mv.onlineSavedSession.code)}</strong> (${escapeHtml(mv.onlineSavedSession.playerName)})</span>
                     <button id="online-reconnect" class="btn small end-turn-btn">Kaldığım Odaya Bağlan</button>
                   </div>`
                 : ''
@@ -154,8 +161,14 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
                 <div class="subhead">1. Yeni Oda Kur</div>
                 <label class="online-field">
                   <span>Komutan Adın</span>
-                  <input id="online-name" type="text" maxlength="24" value="${mv.onlinePlayerName}" placeholder="Örn: Ahmet Paşa" />
+                  <input id="online-name" type="text" maxlength="24" value="${escapeHtml(mv.onlinePlayerName)}" placeholder="Örn: Ahmet Paşa" />
                 </label>
+                <div class="online-mini-picks">
+                  <button data-pick-mode="live" class="btn small ${mv.onlineMode === 'live' ? 'active' : ''}">⏱ Canlı</button>
+                  <button data-pick-mode="turn" class="btn small ${mv.onlineMode === 'turn' ? 'active' : ''}">♟ Sıra Tabanlı</button>
+                </div>
+                <small class="muted">${mv.onlineMode === 'live' ? 'Herkes aynı anda oynar. Tur 60 saniye sürer.' : 'Oyuncular sırayla oynar. Her turun süresi:'}</small>
+                ${mv.onlineMode === 'turn' ? `<div class="online-mini-picks">${TURN_LIMIT_OPTIONS.map(([sec, label]) => `<button data-pick-limit="${sec}" class="btn small ${mv.onlineTurnLimit === sec ? 'active' : ''}">${label}</button>`).join('')}</div>` : ''}
                 <div class="online-mini-picks">
                   <button data-pick-sc="grand_europe" class="btn small ${mv.selectedScenario === 'grand_europe' ? 'active' : ''}">Büyük Avrupa</button>
                   <button data-pick-sc="short" class="btn small ${mv.selectedScenario === 'short' ? 'active' : ''}">Kısa Sefer</button>
@@ -176,7 +189,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
                 <div class="subhead">2. Oda Koduyla Katıl</div>
                 <label class="online-field">
                   <span>6 Haneli Oda Kodu</span>
-                  <input id="online-code" type="text" maxlength="8" value="${mv.onlineJoinCode}" placeholder="Örn: A7K9M2" style="text-transform:uppercase;letter-spacing:2px;font-weight:700" />
+                  <input id="online-code" type="text" maxlength="8" value="${escapeHtml(mv.onlineJoinCode)}" placeholder="Örn: A7K9M2" style="text-transform:uppercase;letter-spacing:2px;font-weight:700" />
                 </label>
                 <button id="online-join" class="btn cmd-btn" style="width:100%;margin-top:6px">🚪 Odaya Katıl</button>
                 <div class="subhead" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center">
@@ -198,6 +211,12 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
           const code = (document.getElementById('online-code') as HTMLInputElement)?.value.trim() ?? '';
           cb.onOnlineJoinRoom(code, readName());
         });
+        mainEl.querySelectorAll<HTMLButtonElement>('[data-pick-mode]').forEach((b) =>
+          b.addEventListener('click', () => cb.onPickOnlineMode(b.dataset.pickMode as OnlineMode))
+        );
+        mainEl.querySelectorAll<HTMLButtonElement>('[data-pick-limit]').forEach((b) =>
+          b.addEventListener('click', () => cb.onPickTurnLimit(Number(b.dataset.pickLimit)))
+        );
         mainEl.querySelectorAll<HTMLButtonElement>('[data-join-code]').forEach((b) =>
           b.addEventListener('click', () => cb.onOnlineJoinRoom(b.dataset.joinCode!, readName()))
         );
@@ -222,7 +241,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
               <span class="nation-swatch" style="background:${def.color}"></span>
               <div>
                 <strong>${def.name}</strong>
-                <small>${isMine ? '✔ Seçimin' : ownerName ? `👤 ${ownerName}` : 'Boş (AI)'}</small>
+                <small>${isMine ? '✔ Seçimin' : ownerName ? `👤 ${escapeHtml(ownerName)}` : 'Boş (AI)'}</small>
               </div>
             </button>`;
           })
@@ -232,7 +251,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
           .map((p) => {
             const nName = p.nationId ? NATIONS[p.nationId]?.name ?? p.nationId : 'Seçmedi';
             return `<div class="online-player-row">
-              <span>${p.connected ? '🟢' : '⚪'} <strong>${p.name}</strong> ${p.isHost ? '👑' : ''} ${p.isMe ? '(Sen)' : ''}</span>
+              <span>${p.connected ? '🟢' : '⚪'} <strong>${escapeHtml(p.name)}</strong> ${p.isHost ? '👑' : ''} ${p.isMe ? '(Sen)' : ''}</span>
               <span class="muted">${nName}</span>
             </div>`;
           })
@@ -240,7 +259,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
 
         const chatHtml = room.chat
           .slice(-20)
-          .map((m) => `<div class="online-chat-line"><strong>${m.sender}:</strong> ${m.text}</div>`)
+          .map((m) => `<div class="online-chat-line"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`)
           .join('');
 
         mainEl.innerHTML = `
@@ -248,7 +267,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
             <div class="setup-top">
               <div>
                 <h2>🏰 Oda Lobisi · <span style="color:#facc15;letter-spacing:2px">${room.code}</span></h2>
-                <div class="muted">${room.players.length} oyuncu bağlı • Seçilmeyen ülkeleri yapay zekâ yönetir</div>
+                <div class="muted">${room.players.length} oyuncu • ${room.mode === 'live' ? '⏱ Canlı: herkes aynı anda oynar, tur 60 saniye' : `♟ Sıra tabanlı: ${TURN_LIMIT_OPTIONS.find(([sec]) => sec === room.turnLimit)?.[1] ?? ''}`} • Seçilmeyen ülkeleri yapay zekâ yönetir</div>
               </div>
               <div style="display:flex;gap:8px">
                 <button id="online-copy-invite" class="btn small cmd-btn">🔗 Davet Linkini Kopyala</button>
@@ -256,7 +275,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
               </div>
             </div>
 
-            ${mv.onlineStatusMsg ? `<div class="online-notice">${mv.onlineStatusMsg}</div>` : ''}
+            ${mv.onlineStatusMsg ? `<div class="online-notice">${escapeHtml(mv.onlineStatusMsg)}</div>` : ''}
 
             <div class="online-lobby-grid">
               <section class="online-box">

@@ -6,10 +6,12 @@ export function maybeTriggerPlayerEvent(state: GameState): void {
   const playerId = state.playerNationId;
 
   for (const tpl of EVENT_TEMPLATES) {
-    if (state.triggeredEventIds.includes(tpl.id)) continue;
+    // Online oyunda her oyuncu olayları kendi adına yaşar.
+    const key = state.humanNationIds ? `${playerId}:${tpl.id}` : tpl.id;
+    if (state.triggeredEventIds.includes(key)) continue;
     if (tpl.canTrigger(state, playerId)) {
       state.activeEvent = toActiveEvent(tpl);
-      state.triggeredEventIds.push(tpl.id);
+      state.triggeredEventIds.push(key);
       return;
     }
   }

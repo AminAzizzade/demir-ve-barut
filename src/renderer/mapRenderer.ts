@@ -7,13 +7,14 @@ import { HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/
 import { getUnitAt } from '../core/hex/pathfinding.js';
 import { Camera } from './camera.js';
 import { drawMiniatureArmy } from './unitArt.js';
-import { drawNationalFlag, getMapSprite } from './mapSprites.js';
+import { drawNationalFlag } from './mapSprites.js';
+import { cityRegion, drawCityModel } from './cityModels.js';
 import { areAtWar, getRelation } from '../core/systems/diplomacy.js';
 import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.js';
 import { EUROPE_GEO } from '../data/europeMap.js';
 import { EUROPE_BOUNDS, lonLatToAtlasXY } from '../data/scenarios/europeGeo.js';
 
-import { CombatParticle, LocalMuzzleFlash, sat, ShipWakePoint } from './actionPlayer.js';
+import { CombatParticle, LocalMuzzleFlash, ShipWakePoint } from './actionPlayer.js';
 
 export interface FloatingEffect {
   coord: HexCoord;
@@ -48,6 +49,10 @@ export interface UnitMotionOverride {
   weight?: number;
   dirX?: number;
   dirY?: number;
+  chargeTurn?: number;
+  attackProgress?: number;
+  attackFacing?: 1 | -1;
+  statusOffsetX?: number;
 }
 
 export interface UnitAttackEffect {
@@ -1006,45 +1011,7 @@ export function renderGame(
     ctx.translate(shakeOffset, shakeOffset * 0.45);
   }
 
-  // 6c) Her gemi için ayrı V-biçimli su izi (1,8 saniyede sönen köpük)
-  if (sel.shipWakes && sel.shipWakes.size > 0 && nowAnimMs > 0) {
-    const spd = Math.max(1, sel.animSpeed ?? 1);
-    ctx.save();
-    ctx.lineCap = 'round';
-    for (const trail of sel.shipWakes.values()) {
-      for (let i = 1; i < trail.length; i++) {
-        const p = trail[i];
-        const prev = trail[i - 1];
-        const r = sat(((nowAnimMs - p.t) * spd) / 1800);
-        if (r >= 1 || nowAnimMs < prev.t || p.t - prev.t > 240 || Math.hypot(p.x - prev.x, p.y - prev.y) > 26) {
-          continue;
-        }
-        const sp0 = camera.worldToScreen(prev.x, prev.y, width, height);
-        const sp1 = camera.worldToScreen(p.x, p.y, width, height);
-        const z = camera.zoom;
-        ctx.globalAlpha = 0.22 * (1 - r);
-        ctx.strokeStyle = '#7dd6cc';
-        ctx.lineWidth = (7 + 14 * r) * z;
-        ctx.beginPath();
-        ctx.moveTo(sp0.x, sp0.y);
-        ctx.lineTo(sp1.x, sp1.y);
-        ctx.stroke();
-
-        for (const side of [-1, 1] as const) {
-          const d = side * (6 + 24 * r) * z;
-          const s = d + Math.sin(i * 0.72 + nowAnimMs * 0.005) * 1.4 * z;
-          ctx.globalAlpha = Math.pow(1 - r, 1.45) * (0.58 + 0.25 * Math.cos(i * 1.7));
-          ctx.strokeStyle = '#defdff';
-          ctx.lineWidth = (1.5 + r * 1.8) * z;
-          ctx.beginPath();
-          ctx.moveTo(sp0.x - prev.dy * d, sp0.y + prev.dx * d * 0.68);
-          ctx.lineTo(sp1.x - p.dy * s, sp1.y + p.dx * s * 0.68);
-          ctx.stroke();
-        }
-      }
-    }
-    ctx.restore();
-  }
+  // 6c) Gemi su izi artık doğrudan drawArticulatedShip içinde rota yönüne göre çizilir (çift köpük çizilmez)
 
   const hitByUnit = new Map<string, { flash: number; shakeX: number }>();
   if (sel.hitEffects && sel.hitEffects.length > 0) {
@@ -1129,80 +1096,26 @@ export function renderGame(
         shakeX: hitInfo?.shakeX ?? 0,
         isMarching: motion?.isMarching,
         marchPhase: motion?.marchPhase,
-        travelPx: motion?.travelPx,
+        travelPx: motion?.travelPx !== undefined ? motion.travelPx * camera.zoom : undefined,
         stride: motion?.stride,
         weight: motion?.weight,
         dirX: motion?.dirX,
         dirY: motion?.dirY,
-        attackProgress: atkInfo?.progress,
-        attackFacing: atkInfo?.facing,
+        chargeTurn: motion?.chargeTurn,
+        attackProgress: motion?.attackProgress ?? atkInfo?.progress,
+        attackFacing: motion?.attackFacing ?? atkInfo?.facing,
+        statusOffsetX: motion?.statusOffsetX,
         visualHp: sel.visualHpOverrides?.get(unit.id),
       }
     );
   }
 
-  // 7b) Yerel namlu parlaması, süvari kılıç yayı ve darbe halkası (uçan mermi/gülle/lazer YOK!)
+  // 7b) Hedef darbe halkası ve karşı saldırı etiketi (namlu alevi/duman ve kılıç parıltısı model içinde çizilir; uçan mermi/gülle YOK!)
   if (sel.strikeOverlay) {
     const a = sel.strikeOverlay;
     const z = camera.zoom;
     const tp = camera.worldToScreen(a.targetX, a.targetY, width, height);
     const ap = camera.worldToScreen(a.attackerX, a.attackerY, width, height);
-
-    if (a.sword && a.k > 0.33 && a.k < 0.7) {
-      const ang = Math.atan2(a.dy, a.dx);
-      const r = (a.k - 0.33) / 0.37;
-      ctx.save();
-      ctx.translate(tp.x, tp.y - 16 * z);
-      ctx.rotate(ang);
-      ctx.globalAlpha = Math.sin(Math.PI * r);
-      for (let i = 0; i < 18; i++) {
-        const angStep = Math.PI * (r - 0.5) - i * 0.046;
-        ctx.beginPath();
-        ctx.arc(-16 * z, 0, 30 * z, angStep - 0.08, angStep + 0.03);
-        ctx.strokeStyle = i < 3 ? '#ffffff' : '#ffe58c';
-        ctx.lineWidth = (18 - i) * 0.32 * z;
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    for (const ball of a.shots) {
-      const f = (a.k - ball.start) / Math.max(0.001, ball.end - ball.start);
-      if (f < 0 || f > 1) continue;
-      const limit = ball.small ? 0.85 : 0.59;
-      if (f >= limit) continue;
-      const sp = camera.worldToScreen(ball.x, ball.y, width, height);
-      const ep = camera.worldToScreen(ball.ex, ball.ey, width, height);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1 - sat(f / limit);
-      ctx.translate(sp.x, sp.y);
-      ctx.rotate(Math.atan2(ep.y - sp.y, ep.x - sp.x));
-      const rad = (ball.small ? 16 : 26) * z;
-      const flame = ctx.createRadialGradient(3 * z, 0, 0, 3 * z, 0, rad);
-      flame.addColorStop(0, '#fffedc');
-      flame.addColorStop(0.36, 'rgba(255, 180, 66, 0.68)');
-      flame.addColorStop(1, 'rgba(255, 88, 0, 0)');
-      ctx.fillStyle = flame;
-      ctx.beginPath();
-      ctx.arc(3 * z, 0, rad, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      for (const [px, py] of [
-        [-2, -2],
-        [9, -4],
-        [7, -1],
-        [rad / z, 0],
-        [8, 2],
-        [12, 4],
-        [-2, 2],
-      ]) {
-        ctx.lineTo(px * z, py * z);
-      }
-      ctx.fillStyle = '#ffe687';
-      ctx.fill();
-      ctx.restore();
-    }
 
     if (a.j > 0 && a.j < 0.26 && !a.sword) {
       ctx.save();
@@ -1806,10 +1719,12 @@ function drawCity(
   const nation = NATIONS[city.nationId];
   const cx = hasUnitOnCity ? pos.x - r * 0.28 : pos.x;
   const cy = hasUnitOnCity ? pos.y - r * 0.18 : pos.y;
-  const w = r * 0.72;
   const h = r * 0.54;
 
   ctx.save();
+
+  const cityLevel = Math.max(1, Math.min(7, Math.round(city.level || 1)));
+  drawCityModel(cityRegion(city), ctx, pos.x, pos.y, r, cityLevel, hasUnitOnCity);
 
   if (isSelected) {
     drawHexPath(ctx, pos.x, pos.y, r * 0.92);
@@ -1822,56 +1737,6 @@ function drawCity(
     drawHexPath(ctx, cx, cy + h * 0.05, r * 0.56);
     ctx.strokeStyle = '#c9a24d';
     ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  // 2.5B İzometrik Şehir Sprite'ı (Osmanlı / Avrupa + Başkent / Kasaba ayrımı)
-  const left = cx - w / 2;
-  const top = cy - h / 2;
-  const isOttomanStyle = city.coreNationId === 'ottoman' || city.nationId === 'ottoman';
-  const isGrand = city.isCapital || (city.level ?? 1) >= 3;
-  const citySpriteKey = isOttomanStyle
-    ? isGrand
-      ? 'city_ottoman_capital'
-      : 'city_ottoman_town'
-    : isGrand
-      ? 'city_euro_capital'
-      : 'city_euro_town';
-  const cityImg = getMapSprite(citySpriteKey);
-
-  // Şehir gölgesi
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + h * 0.42, r * (isGrand ? 0.68 : 0.58), r * 0.24, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (cityImg) {
-    const drawSz = r * (isGrand ? 1.56 : 1.32);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(cityImg, cx - drawSz * 0.5, cy - drawSz * 0.54, drawSz, drawSz);
-  } else {
-    // Yüklenirken yedek taş kale silueti
-    const toothW = w / 5;
-    const toothH = h * 0.28;
-    ctx.beginPath();
-    ctx.moveTo(left, top + h);
-    ctx.lineTo(left, top);
-    ctx.lineTo(left + toothW, top);
-    ctx.lineTo(left + toothW, top + toothH);
-    ctx.lineTo(left + toothW * 2, top + toothH);
-    ctx.lineTo(left + toothW * 2, top);
-    ctx.lineTo(left + toothW * 3, top);
-    ctx.lineTo(left + toothW * 3, top + toothH);
-    ctx.lineTo(left + toothW * 4, top + toothH);
-    ctx.lineTo(left + toothW * 4, top);
-    ctx.lineTo(left + w, top);
-    ctx.lineTo(left + w, top + h);
-    ctx.closePath();
-    ctx.fillStyle = '#efe7d6';
-    ctx.fill();
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = Math.max(1.5, 2 * camera.zoom);
     ctx.stroke();
   }
 
@@ -1918,10 +1783,10 @@ function drawCity(
     }
   }
 
-  // Temiz siyah konturlu büyük harf şehir ismi + Roma rakamı seviye (I..IV)
+  // Temiz siyah konturlu büyük harf şehir ismi + Roma rakamı seviye (I..VII)
   if (camera.zoom >= 0.42 || city.isCapital || isSelected) {
-    const tier = Math.max(1, Math.min(4, city.level || 1));
-    const roman = tier === 1 ? 'I' : tier === 2 ? 'II' : tier === 3 ? 'III' : 'IV';
+    const tier = Math.max(1, Math.min(7, Math.round(city.level || 1)));
+    const roman = (['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const)[tier - 1];
     const occLabel = city.occupationTurns > 0 ? ` (${city.occupationTurns}t)` : '';
     const fortIcon = city.buildings.includes('star_fort') ? '🛡 ' : '';
     const riotIcon = city.satisfaction < 30 ? ' 🔥' : '';

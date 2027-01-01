@@ -21,6 +21,7 @@ import {
   adjustReputation,
   sharesLandBorder,
 } from './diplomacy.js';
+import { clearCrisis, deliverCrisis, isHuman } from './players.js';
 import { computeNationFoodReport } from './food.js';
 
 interface AmbitionTemplate {
@@ -846,9 +847,7 @@ export function initiateDiplomaticCrisis(
   if (initNation.v5Stats) initNation.v5Stats.crisesStarted += 1;
 
   // Hedef oyuncuysa hemen karar ekranını aç!
-  if (targetId === state.playerNationId && !state.pendingCrisis) {
-    state.pendingCrisis = crisis;
-  }
+  if (isHuman(state, targetId)) deliverCrisis(state, targetId, crisis);
 
   return {
     ok: true,
@@ -877,7 +876,7 @@ export function resolveCrisisResponse(
 
   const removeCrisis = (): void => {
     list.splice(idx, 1);
-    if (state.pendingCrisis?.id === crisis.id) state.pendingCrisis = null;
+    clearCrisis(state, crisis.id);
   };
 
   const initName = NATIONS[crisis.initiatorId].name;
@@ -937,7 +936,7 @@ export function resolveCrisisResponse(
     crisis.stage = 'pressure';
     crisis.turnsRemaining = Math.max(1, crisis.turnsRemaining);
     rel.score = Math.max(-100, rel.score - 12);
-    if (state.pendingCrisis?.id === crisis.id) state.pendingCrisis = null;
+    clearCrisis(state, crisis.id);
     // Güç dengesi hedef lehineyse kriz soğuyabilir
     if (getNationPower(state, crisis.targetId) >= getNationPower(state, crisis.initiatorId) * 1.15) {
       rel.truceTurns = Math.max(rel.truceTurns, 4);
@@ -1024,7 +1023,7 @@ export function processTurnCrises(
     const c = list[i];
     const rel = getRelation(state, c.initiatorId, c.targetId);
     if (!rel || rel.atWar || rel.allied || rel.truceTurns > 0 || (c.targetCityId && state.cities[c.targetCityId]?.nationId!==c.targetId)) {
-      if (state.pendingCrisis?.id === c.id) state.pendingCrisis = null;
+      clearCrisis(state, c.id);
       list.splice(i, 1);
     }
   }

@@ -13,12 +13,14 @@ import {computeUnitMaxMorale} from './systems/production.js';
 import { militaryTurn } from './systems/militaryTech.js';
 import { createGrandEuropeScenario } from '../data/scenarios/grandEurope.js';
 import {initializeProvinces} from './systems/provinces.js';
-import { armyOf, cleanArmies, createArmy, addMember } from './systems/armyCommand.js';
+import { armyOf, domain, cleanArmies, createArmy, addMember } from './systems/armyCommand.js';
 import { marchTarget, planMarch } from './systems/armyMovement.js';
 import { findLongPath, legalStep } from './hex/pathfinding.js';
 import { transferCityWithRegion } from './systems/provinces.js';
 import {
   BuildingId,
+  CommandedArmy,
+  PendingDiplomaticOffer,
   CitySpecializationId,
   CombatResult,
   CrisisKind,
@@ -32,6 +34,7 @@ import {
   TaxLevel,
 } from './types.js';
 import { UNIT_TYPES } from '../data/units.js';
+import { betweenHumans, isHuman, sendToHuman, showNextOffer, switchPlayer } from './systems/players.js';
 import { BUILDINGS, TAX_POLICIES } from '../data/buildings.js';
 import { NATIONS } from '../data/nations.js';
 import { GENERALS, getGeneralArrivalYear, getOfficerGraduationInterval, graduateAutomaticOfficer, trainOfficer, OfficerBranch, getGeneralDef, getGeneralRuntime } from '../data/generals.js';
@@ -108,7 +111,12 @@ import {
   selectNationalDoctrine,
   startTechResearch,
 } from './systems/tech.js';
+import { ECONOMY_V4 } from '../data/balanceV4.js';
 import {
+  evaluateCallToArms,
+  evaluateDiplomaticProposal,
+  evaluatePeaceAcceptance,
+  hasActedDiplomaticallyThisTurn,
   activateHomelandDefense,
   addCoalitionContribution,
   addWarScore,
@@ -155,6 +163,15 @@ export type VisualActionEvent =
     }
   | { kind: 'banner'; coord: HexCoord; text: string; color: string }
   | { kind: 'era_up'; nationId: string; era: EraNumber };
+
+/** Teklif başka bir oyuncuya gönderildi, sonucu o oyuncunun yanıtı belirleyecek */
+export type ProposalResult = boolean | 'sent';
+
+const ARMY_OPTIONS = {
+  movementMode: ['together','balanced','independent'],
+  formation: ['balanced','offensive','defensive','siege','march'],
+  controlMode: ['follow','manual','hold','auto_battle'],
+} as const;
 
 export class GameEngine {
   public state: GameState;
@@ -284,6 +301,43 @@ export class GameEngine {
   public assignToArmy(key:string,id:string){
     const a=this.state.armies?.[key];
     return !!a && addMember(this.state,a,id);
+  }
+  private ownArmy(key:string){
+    const a=this.state.armies?.[key];
+    return a && a.nationId===this.state.activeNationId ? a : undefined;
+  }
+  public renameArmy(key:string,name:string):boolean{
+    const a=this.ownArmy(key),clean=name.trim().slice(0,50);
+    if(!a||!clean)return false;
+    a.name=clean;return true;
+  }
+  public disbandArmy(key:string):boolean{
+    if(!this.ownArmy(key))return false;
+    delete this.state.armies![key];return true;
+  }
+  public removeFromArmy(key:string,id:string):boolean{
+    const a=this.ownArmy(key);
+    if(!a?.memberUnitIds.includes(id))return false;
+    a.memberUnitIds=a.memberUnitIds.filter(x=>x!==id);
+    if(this.state.units[id])this.state.units[id].independentOrders=false;
+    return true;
+  }
+  public setArmyCommander(key:string,id:string):boolean{
+    const a=this.ownArmy(key),u=this.state.units[id];
+    if(!a||a.commanderUnitId||!u?.generalId||u.nationId!==a.nationId||armyOf(this.state,id)||domain(u)!==a.domain)return false;
+    a.commanderUnitId=id;return true;
+  }
+  public setArmyOption<K extends keyof typeof ARMY_OPTIONS>(key:string,option:K,value:CommandedArmy[K]):boolean{
+    const a=this.ownArmy(key);
+    if(!a||!Object.hasOwn(ARMY_OPTIONS,option)||!(ARMY_OPTIONS[option] as readonly string[]).includes(value))return false;
+    a[option]=value;
+    if(option==='controlMode'&&(value==='hold'||value==='manual'))a.targetCoord=null;
+    return true;
+  }
+  public toggleIndependentOrders(id:string):boolean{
+    const u=this.state.units[id];
+    if(!u||u.nationId!==this.state.activeNationId||!armyOf(this.state,id))return false;
+    u.independentOrders=!u.independentOrders;return true;
   }
   public marchFollowers(key:string){
     const a=this.state.armies?.[key];
@@ -897,6 +951,7 @@ export class GameEngine {
   }
 
   public signFoodPact(targetNationId: string, amountPerTurn: number, durationTurns = 8): boolean {
+    if (betweenHumans(this.state, this.state.activeNationId, targetNationId)) return false; // Onay akışı yok
     const res = signFoodTradePact(
       this.state,
       this.state.activeNationId,
@@ -1143,7 +1198,114 @@ export class GameEngine {
     return true;
   }
 
-  public signPeace(targetNationId: string, demandIds: string[]): boolean {
+  /**
+   * Hedef başka bir insan oyuncuysa anlaşmayı imzalamak yerine ona teklif gönderir.
+   * Hedef insan değilse veya mevcut bir anlaşma bozuluyorsa null döner ve işlem eskisi gibi yürür.
+   */
+  private proposeToHuman(
+    targetId: string,
+    kind: PendingDiplomaticOffer['kind'],
+    extra: Partial<PendingDiplomaticOffer> = {}
+  ): ProposalResult | null {
+    const s = this.state;
+    const me = s.activeNationId;
+    if (!betweenHumans(s, me, targetId)) return null;
+    const rel = getRelation(s, me, targetId);
+    if (!rel) return false;
+    const name = NATIONS[me].name;
+    const text: Record<PendingDiplomaticOffer['kind'], [string, string]> = {
+      trade: [`🤝 ${name} Ticaret Teklifi`, `${name}, karşılıklı Ticaret Anlaşması öneriyor.`],
+      non_aggression: [`🛡 ${name} Saldırmazlık Teklifi`, `${name}, 10 turluk Saldırmazlık Paktı öneriyor.`],
+      military_access: [`🚩 ${name} Geçiş Talebi`, `${name}, karşılıklı Askerî Geçiş Hakkı istiyor.`],
+      alliance: [`⭐ ${name} İttifak Teklifi`, `${name}, Savunma İttifakı kurmayı öneriyor.`],
+      peace: [
+        `🕊 ${name} Barış Teklifi`,
+        extra.demandIds?.length
+          ? `${name} barış için aşağıdaki şartları istiyor. Kabul ederseniz bu tavizleri siz verirsiniz.`
+          : `${name} şartsız barış öneriyor. İşgal edilen bölgeler karşılıklı iade edilir.`,
+      ],
+      ultimatum: [
+        `⚡ ${name} Ültimatomu`,
+        extra.ultimatumDemand === 'vassalize'
+          ? `${name}, himayesine girmenizi istiyor. Reddederseniz savaş ilan eder.`
+          : `${name} haraç istiyor. Reddederseniz savaş ilan eder.`,
+      ],
+      call_to_arms: [
+        `📯 ${name} Savaşa Çağırıyor`,
+        `${name}, ${NATIONS[extra.targetEnemyId ?? '']?.name ?? 'düşmanına'} karşı savaşa katılmanızı istiyor.`,
+      ],
+    };
+    const ok = sendToHuman(s, targetId, {
+      id: `offer_${kind}_${me}_${s.turn}`,
+      fromNationId: me,
+      kind,
+      title: text[kind][0],
+      message: text[kind][1],
+      fromHuman: true,
+      ...extra,
+    });
+    return ok ? 'sent' : false;
+  }
+
+  private proposePact(
+    targetId: string,
+    kind: 'trade' | 'non_aggression' | 'alliance' | 'military_access'
+  ): ProposalResult | null {
+    const s = this.state;
+    const me = s.activeNationId;
+    const rel = getRelation(s, me, targetId);
+    if (!rel || !betweenHumans(s, me, targetId)) return null;
+    const active = { trade: rel.tradePact, alliance: rel.allied, military_access: rel.militaryAccess, non_aggression: false }[kind];
+    if (active) return null; // Mevcut anlaşmayı tek taraf bozabilir
+    if (kind === 'non_aggression' && (rel.nonAggressionTurns ?? 0) > 0) return false;
+    if (hasActedDiplomaticallyThisTurn(s, me, targetId)) return false;
+    if (!evaluateDiplomaticProposal(s, me, targetId, kind).accepted) return false;
+    return this.proposeToHuman(targetId, kind);
+  }
+
+  /** Başka bir oyuncudan gelen teklifin yanıtı */
+  private answerHumanOffer(offer: PendingDiplomaticOffer, accept: boolean): boolean {
+    const s = this.state;
+    const me = s.playerNationId;
+    const from = offer.fromNationId;
+    const rel = getRelation(s, from, me);
+    if (!rel) return false;
+    let res: { ok: boolean; log?: string };
+    if (offer.kind === 'ultimatum') {
+      res = sendUltimatumBetween(s, from, me, offer.ultimatumDemand ?? 'tribute', accept);
+    } else if (!accept) {
+      rel.lastActionTurn = s.turn;
+      this.addLog(`✖ ${NATIONS[me].name}, ${NATIONS[from].name} teklifini reddetti.`);
+      return true;
+    } else {
+      // "Tur başına bir adım" kuralı teklifi gönderirken işler, yanıtı engellemez
+      const before = rel.lastActionTurn;
+      rel.lastActionTurn = -1;
+      if (offer.kind === 'peace') res = signPeaceTreaty(s, from, me, offer.demandIds ?? [], true);
+      else if (offer.kind === 'trade' && !rel.tradePact) res = toggleTradePactBetween(s, from, me);
+      else if (offer.kind === 'alliance' && !rel.allied) res = toggleAllianceBetween(s, from, me);
+      else if (offer.kind === 'military_access' && !rel.militaryAccess) res = toggleMilitaryAccessBetween(s, from, me);
+      else if (offer.kind === 'non_aggression') res = signNonAggressionPact(s, from, me);
+      else res = { ok: false };
+      if (!res.ok) rel.lastActionTurn = before;
+    }
+    const log = res.ok ? res.log : `✉ ${NATIONS[from].name} teklifinin koşulları artık geçerli değil.`;
+    if (log) this.addLog(log);
+    for (const nid of s.turnOrder) {
+      refreshSupplyPaths(s, nid);
+      s.nations[nid].lastSummary = previewNationEconomy(s, nid);
+    }
+    return res.ok;
+  }
+
+  public signPeace(targetNationId: string, demandIds: string[]): ProposalResult {
+    if (betweenHumans(this.state, this.state.activeNationId, targetNationId)) {
+      if (!evaluatePeaceAcceptance(this.state, this.state.activeNationId, targetNationId, demandIds).accepted) return false;
+      return this.proposeToHuman(targetNationId, 'peace', {
+        peaceWinnerId: this.state.activeNationId,
+        demandIds: [...demandIds],
+      }) ?? false;
+    }
     const res = signPeaceTreaty(this.state, this.state.activeNationId, targetNationId, demandIds);
     if (!res.ok) return false;
     if (res.log) this.addLog(res.log);
@@ -1167,7 +1329,9 @@ export class GameEngine {
     return true;
   }
 
-  public toggleTradePact(targetNationId: string): boolean {
+  public toggleTradePact(targetNationId: string): ProposalResult {
+    const sent = this.proposePact(targetNationId, 'trade');
+    if (sent !== null) return sent;
     const res = toggleTradePactBetween(this.state, this.state.activeNationId, targetNationId);
     if (!res.ok) return false;
     if (res.log) this.addLog(res.log);
@@ -1192,28 +1356,47 @@ export class GameEngine {
     return true;
   }
 
-  public signNonAggression(targetNationId: string): boolean {
+  public signNonAggression(targetNationId: string): ProposalResult {
+    const sent = this.proposePact(targetNationId, 'non_aggression');
+    if (sent !== null) return sent;
     const res = signNonAggressionPact(this.state, this.state.activeNationId, targetNationId);
     if (!res.ok) return false;
     if (res.log) this.addLog(res.log);
     return true;
   }
 
-  public toggleAlliance(targetNationId: string): boolean {
+  public toggleAlliance(targetNationId: string): ProposalResult {
+    const sent = this.proposePact(targetNationId, 'alliance');
+    if (sent !== null) return sent;
     const res = toggleAllianceBetween(this.state, this.state.activeNationId, targetNationId);
     if (!res.ok) return false;
     if (res.log) this.addLog(res.log);
     return true;
   }
 
-  public toggleMilitaryAccess(targetNationId: string): boolean {
+  public toggleMilitaryAccess(targetNationId: string): ProposalResult {
+    const sent = this.proposePact(targetNationId, 'military_access');
+    if (sent !== null) return sent;
     const res = toggleMilitaryAccessBetween(this.state, this.state.activeNationId, targetNationId);
     if (!res.ok) return false;
     if (res.log) this.addLog(res.log);
     return true;
   }
 
-  public sendUltimatum(targetNationId: string, demand: 'tribute' | 'vassalize'): { ok: boolean; yielded: boolean } {
+  public sendUltimatum(targetNationId: string, demand: 'tribute' | 'vassalize'): { ok: boolean; yielded: boolean; sent?: boolean } {
+    if (betweenHumans(this.state, this.state.activeNationId, targetNationId)) {
+      const rel = getRelation(this.state, this.state.activeNationId, targetNationId);
+      const cities = Object.values(this.state.cities).filter((c) => c.nationId === targetNationId).length;
+      const allowed =
+        rel && !rel.atWar && !rel.allied && rel.truceTurns === 0 && (rel.nonAggressionTurns ?? 0) === 0 &&
+        !hasActedDiplomaticallyThisTurn(this.state, this.state.activeNationId, targetNationId) &&
+        (demand === 'tribute' || cities <= 8);
+      const sent = Boolean(allowed) && this.proposeToHuman(targetNationId, 'ultimatum', {
+        ultimatumDemand: demand,
+        ultimatumGold: ECONOMY_V4.ultimatumTributeGold,
+      }) === 'sent';
+      return { ok: sent, yielded: false, sent };
+    }
     const res = sendUltimatumBetween(this.state, this.state.activeNationId, targetNationId, demand);
     if (!res.ok) return { ok: false, yielded: false };
     if (res.log) this.addLog(res.log);
@@ -1224,7 +1407,19 @@ export class GameEngine {
     return { ok: true, yielded: res.yielded };
   }
 
-  public callAlly(allyNationId: string, enemyNationId: string): { ok: boolean; joined: boolean } {
+  public callAlly(allyNationId: string, enemyNationId: string): { ok: boolean; joined: boolean; sent?: boolean } {
+    const me = this.state.activeNationId;
+    if (betweenHumans(this.state, me, allyNationId)) {
+      const callable =
+        getRelation(this.state, me, allyNationId)?.allied &&
+        areAtWar(this.state, me, enemyNationId) &&
+        !areAtWar(this.state, allyNationId, enemyNationId);
+      const sent = Boolean(callable) && this.proposeToHuman(allyNationId, 'call_to_arms', {
+        targetEnemyId: enemyNationId,
+        isDefensiveCall: evaluateCallToArms(this.state, me, allyNationId, enemyNationId).isDefensive,
+      }) === 'sent';
+      return { ok: sent, joined: false, sent };
+    }
     const res = callAllyToWar(this.state, this.state.activeNationId, allyNationId, enemyNationId);
     if (!res.ok) return { ok: false, joined: false };
     if (res.log) this.addLog(res.log);
@@ -1263,6 +1458,7 @@ export class GameEngine {
   public resolveEvent(choiceId: string): boolean {
     const msg = resolveEventChoice(this.state, choiceId);
     if (!msg) return false;
+    showNextOffer(this.state);
     this.addLog(msg);
     this.state.nations[this.state.playerNationId].lastSummary = previewNationEconomy(
       this.state,
@@ -1271,10 +1467,27 @@ export class GameEngine {
     return true;
   }
 
+  /** Barış teklifini yanıtlamadan kapatır. Oyuncu diplomasi ekranından karşı şart sunar. */
+  public dismissPeaceOffer(): boolean {
+    if (this.state.pendingOffer?.kind !== 'peace') return false;
+    this.state.pendingOffer = null;
+    showNextOffer(this.state);
+    return true;
+  }
+
   public respondToOffer(accept: boolean): boolean {
     const offer = this.state.pendingOffer;
     if (!offer) return false;
     this.state.pendingOffer = null;
+    // Savaşa çağrının sonuçları yapay zekâ çağrısıyla aynıdır
+    const ok = offer.fromHuman && offer.kind !== 'call_to_arms'
+      ? this.answerHumanOffer(offer, accept)
+      : this.answerOffer(offer, accept);
+    showNextOffer(this.state);
+    return ok;
+  }
+
+  private answerOffer(offer: PendingDiplomaticOffer, accept: boolean): boolean {
 
     const pId = this.state.playerNationId;
     const fromId = offer.fromNationId;
@@ -1409,10 +1622,50 @@ export class GameEngine {
     return true;
   }
 
-  public endTurn(singleStep = false): void {
+  /** Bağlı birlikler tur sonunda komutanlarına doğru yürür ("Takip" ve "Otomatik muharebe"). */
+  private marchArmiesAtTurnEnd(): void {
+    for (const a of Object.values(this.state.armies ?? {})) {
+      if (
+        a.nationId === this.state.activeNationId &&
+        !a.targetCoord && (a.controlMode === 'follow' || a.controlMode === 'auto_battle')
+      ) {
+        this.marchFollowers(a.id);
+      }
+    }
+  }
+
+  /** Süresi içinde yanıtlanmayan teklif reddedilmiş, olayda ilk seçenek seçilmiş sayılır. Kriz kendi süresini işletir. */
+  public settleUnanswered(): void {
+    const s = this.state;
+    if (s.activeEvent) this.resolveEvent(s.activeEvent.choices[0].id);
+    s.activeEvent = null;
+    showNextOffer(s);
+    while (s.pendingOffer) this.respondToOffer(false);
+    s.pendingCrisis = null;
+  }
+
+  /**
+   * Canlı online turu kapatır. İnsanların hamleleri bu noktaya kadar aynı anda uygulanmıştır. Burada tur sonu
+   * yürüyüşleri yapılır, yapay zekâ ülkeleri oynar ve herkesin yeni turu başlar.
+   */
+  public resolveLiveRound(): void {
+    const s = this.state;
+    for (const id of [...(s.humanNationIds ?? [])]) {
+      switchPlayer(s, id);
+      s.activeNationId = id;
+      this.settleUnanswered();
+      cleanArmies(s);
+      this.marchArmiesAtTurnEnd();
+    }
+    s.activeNationId = s.turnOrder[0];
+    for (let i = 0; i < s.turnOrder.length && !s.winnerNationId; i++) this.endTurn(true, true);
+  }
+
+  public endTurn(singleStep = false, liveRound = false): void {
     if (this.state.winnerNationId) return;
     // Yalnızca oyuncu tur bitirirken açık olay/teklif engeller; AI döngüsü kendi turunu kesintisiz bitirir!
     if (
+      !liveRound &&
       this.state.activeNationId === this.state.playerNationId &&
       (this.state.activeEvent || this.state.pendingOffer || this.state.pendingCrisis)
     ) {
@@ -1421,16 +1674,7 @@ export class GameEngine {
 
     cleanArmies(this.state);
     // Oyuncu tur bitirirken "Takip" veya "Otomatik muharebe" modundaki bağlı birlikler komutanlarına doğru otomatik yürür
-    if (!this.state.nations[this.state.activeNationId]?.isAI) {
-      for (const a of Object.values(this.state.armies ?? {})) {
-        if (
-          a.nationId === this.state.activeNationId &&
-          !a.targetCoord && (a.controlMode === 'follow' || a.controlMode === 'auto_battle')
-        ) {
-          this.marchFollowers(a.id);
-        }
-      }
-    }
+    if (!liveRound && !this.state.nations[this.state.activeNationId]?.isAI) this.marchArmiesAtTurnEnd();
     const currentIdx = this.state.turnOrder.indexOf(this.state.activeNationId);
     const nextIdx = (currentIdx + 1) % this.state.turnOrder.length;
 
@@ -1465,6 +1709,8 @@ export class GameEngine {
 
     const nextNationId = this.state.turnOrder[nextIdx];
     this.state.activeNationId = nextNationId;
+    // Online: teklif, kriz, olay ve otomatik yürüyüşler sırası gelen insana ait olsun
+    if (this.state.humanNationIds && isHuman(this.state, nextNationId)) switchPlayer(this.state, nextNationId);
     this.startTurnFor(nextNationId);
     cleanArmies(this.state);
 

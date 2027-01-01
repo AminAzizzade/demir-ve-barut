@@ -12,6 +12,7 @@ import {canStartGreatProject} from '../core/systems/projects.js';
 import {computeNationFoodReport,getFoodMarketPrices} from '../core/systems/food.js';
 import {armyOf,cleanArmies,cohesion,domain} from '../core/systems/armyCommand.js';
 import {hexDistance,hexKey} from '../core/hex/coords.js';
+import {onlineCall} from '../net/onlineActions.js';
 import {planMarch} from '../core/systems/armyMovement.js';
 
 export function locationName(s:GameEngine['state'],coord:Unit['coord']){
@@ -31,10 +32,19 @@ const dialog=document.createElement('dialog');
 dialog.id='council';
 document.body.append(dialog);
 export const councilOpen=()=>dialog.open;
+let lastView:{draw:()=>void;unitId?:string;tab:string}|null=null;
+/** Online oyunda sunucudan yeni durum gelince açık Divan'ı güncel motorla yeniden çizer. */
+export function refreshCouncil(game:GameEngine){
+  if(!dialog.open||!lastView||dialog.className==='march')return;
+  const s=game.state,answered=dialog.className==='crisis-card'&&!s.pendingCrisis;
+  if(answered||s.activeNationId!==s.playerNationId||s.winnerNationId)dialog.close();
+  else openCouncil(game,lastView.draw,lastView.unitId,lastView.tab);
+}
 export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Erzak',action?:'reserve'|'dismiss'){
   const s=game.state, id=s.playerNationId,n=s.nations[id];
   if(s.activeNationId!==id||s.winnerNationId)return;
   cleanArmies(s);
+  lastView={draw,unitId,tab};
   const crisis=s.pendingCrisis;
   dialog.className=crisis?'crisis-card':'';
   dialog.replaceChildren();
@@ -48,7 +58,7 @@ export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Er
   };
   const redraw=()=>{draw();openCouncil(game,draw,unitId,tab);};
   const finish=()=>{dialog.close();draw();};
-  const act=(ok:boolean)=>{if(ok)redraw();else el('p','Bu işlem için koşullar sağlanmadı.');};
+  const act=(ok:boolean)=>{if(ok)redraw();else if(!onlineCall.handled)el('p','Bu işlem için koşullar sağlanmadı.');};
   if(crisis){
     el('h2',crisis.title);el('p',crisis.description);
     const choices:Record<CrisisResponseChoice,string>={
@@ -283,12 +293,12 @@ export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Er
   const commander=a.commanderUnitId&&s.units[a.commanderUnitId];
   const d=card(detail,a.name+' · Üyeler '+a.memberUnitIds.length+'/5');
   const rename=el('input','',d);rename.value=a.name;rename.maxLength=50;
-  button('Adı kaydet',()=>{a.name=rename.value.trim()||a.name;redraw();},false,d);
-  button('Orduyu dağıt',()=>{delete s.armies![a.id];redraw();},false,d).className='btn-danger';
+  button('Adı kaydet',()=>{game.renameArmy(a.id,rename.value);redraw();},false,d);
+  button('Orduyu dağıt',()=>{game.disbandArmy(a.id);redraw();},false,d).className='btn-danger';
   if(!commander){
     el('p','Komutan kaybedildi. Takip durduruldu.',detail);
     for(const v of own.filter(v=>v.generalId&&!armyOf(s,v.id)&&domain(v)===a.domain))
-      button('Komutan yap · '+label(v),()=>{a.commanderUnitId=v.id;redraw();},false,detail);
+      button('Komutan yap · '+label(v),()=>{game.setArmyCommander(a.id,v.id);redraw();},false,detail);
     return;
   }
   const leader=stats(commander);
@@ -297,8 +307,7 @@ export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Er
     el('small',title,leader);
     for(const value of Object.keys(options) as CommandedArmy[K][])
       button(options[value],()=>{
-        army[k]=value;
-        if(k==='controlMode'&&(value==='hold'||value==='manual'))army.targetCoord=null;
+        game.setArmyOption(army.id,k,value);
         redraw();
       },false,leader).setAttribute('aria-pressed',String(value===army[k]));
   }
@@ -308,8 +317,8 @@ export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Er
   el('h3','Üyeler　'+'■ '.repeat(a.memberUnitIds.length)+'□ '.repeat(5-a.memberUnitIds.length),detail);
   for(const key of a.memberUnitIds){
     const v=s.units[key],item=stats(v);
-    button('Bağımsız görev',()=>{v.independentOrders=!v.independentOrders;redraw();},false,item).setAttribute('aria-pressed',String(!!v.independentOrders));
-    button('Çıkar',()=>{a.memberUnitIds=a.memberUnitIds.filter(x=>x!==key);v.independentOrders=false;redraw();},false,item);
+    button('Bağımsız görev',()=>{game.toggleIndependentOrders(v.id);redraw();},false,item).setAttribute('aria-pressed',String(!!v.independentOrders));
+    button('Çıkar',()=>{game.removeFromArmy(a.id,key);redraw();},false,item);
   }
   const candidates=card(detail,'4 kare içindeki birlikler');
   for(const v of own.filter(v=>v!==commander&&!a.memberUnitIds.includes(v.id)&&hexDistance(commander.coord,v.coord)<=4)){

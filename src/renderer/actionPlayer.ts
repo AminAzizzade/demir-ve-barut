@@ -19,6 +19,12 @@ export const MARCH_MS_PER_HEX: Record<string, number> = {
   naval: 680,
 };
 
+/** 19. yy piyade/avcı yürüyüş süresi (~116 adım/dk, adım uzunluğu 8 model birimi) */
+export function marchDurationMs(distance: number, scale: number, figureRatio = 0.96): number {
+  const step = 8 * 1.12 * Math.max(0.01, scale) * figureRatio;
+  return Math.max(500, (Math.abs(distance) / step) * (60000 / 116));
+}
+
 export interface StrikeTiming {
   ms: number;
   release: number;
@@ -31,7 +37,7 @@ export interface StrikeTiming {
 
 export function getStrikeTiming(unitClass: string): StrikeTiming {
   if (unitClass === 'cavalry') {
-    return { ms: 1130, release: 0.27, contact: 0.49, flashes: [], small: false, isSword: true, isShip: false };
+    return { ms: 2390, release: 0.36, contact: 0.443, flashes: [], small: false, isSword: true, isShip: false };
   }
   if (unitClass === 'artillery') {
     return {
@@ -104,6 +110,7 @@ export interface RouteSample {
  * Başlangıç ve son yavaş, ara altıgenlerde kesintisiz ve akıcı yönelim.
  */
 export function routePoint(path: Array<{ x: number; y: number }>, z: number): RouteSample {
+  if (!path.length) throw new RangeError('Rota boş olamaz');
   const sample = (f: number) => {
     const clamped = Math.max(0, Math.min(path.length - 1, f));
     const i = Math.min(Math.floor(clamped), Math.max(0, path.length - 2));
@@ -171,6 +178,8 @@ export interface ActionPlayer<TView> {
   tick: (now: number) => void;
   run: (actions: ActionItem<TView>[]) => Promise<boolean>;
   readonly busy: boolean;
+  /** Oynatılan dizinin kalanını anında bitirir. Her eylemin sonucu yine bir kez uygulanır. */
+  skip: () => void;
 }
 
 /**
@@ -197,14 +206,15 @@ export function createActionPlayer<TView>(opts: {
     reject: (err: unknown) => void;
   } | null = null;
   let running = false;
+  let skipping = false;
 
   function tick(now: number): void {
     const a = active;
     if (!a) return;
     try {
-      const rate = typeof document !== 'undefined' && document.hidden ? 0 : getSpeed();
+      const rate = skipping || (typeof document !== 'undefined' && document.hidden) ? 0 : getSpeed();
       a.elapsed += Math.max(0, now - a.last) * rate;
-      a.last = now;
+      a.last = Math.max(a.last, now);
       const t = rate > 0 && a.ms > 0 ? Math.min(1, a.elapsed / a.ms) : 1;
       if (t >= a.contact && !a.applied) {
         a.applied = true;
@@ -224,6 +234,8 @@ export function createActionPlayer<TView>(opts: {
   async function run(actions: ActionItem<TView>[]): Promise<boolean> {
     if (running) return false;
     running = true;
+    const onHidden = () => { if (document.hidden) tick(performance.now()); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onHidden);
     try {
       opts.lock(true);
       for (const action of actions) {
@@ -245,6 +257,8 @@ export function createActionPlayer<TView>(opts: {
       return true;
     } finally {
       active = null;
+      skipping = false;
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onHidden);
       running = false;
       try {
         opts.clear();
@@ -257,8 +271,36 @@ export function createActionPlayer<TView>(opts: {
   return {
     tick,
     run,
+    skip() {
+      if (!running) return;
+      skipping = true;
+      tick(performance.now());
+    },
     get busy() {
       return running;
     },
+  };
+}
+
+// p = attackProgress. Mesafe ve ölçek drawMiniatureArmy ile aynı koordinatlarda.
+// İleri ve yan ofsetler geçicidir. Oyun hücresini değiştirmez.
+export function cavalryChargeFrame(p: number, distance: number, scale: number, lancer = false, heavy = false) {
+  const s = Math.max(0.01, scale), t = sat(p);
+  const ease = (from: number, to: number) => smooth(sat((t - from) / (to - from)));
+  const reach = (lancer ? 41 : heavy ? 32 : 30) * s;
+  const range = Math.max(0, distance - reach);
+  const prep = Math.min(range * 0.045, 2.6 * s) * ease(0, 0.068) * (1 - ease(0.068, 0.19));
+  const go = ease(0.06, 0.473), back = ease(0.562, 0.94);
+  const turn = ease(0.493, 0.637) - ease(0.875, 1);
+  const path = range * (go + back);
+  const weight = Math.max(ease(0.063, 0.19) * (1 - ease(0.377, 0.477)), ease(0.567, 0.666) * (1 - ease(0.836, 0.95)));
+  const bend = Math.sin(turn * Math.PI);
+  return {
+    forward: range * go * (1 - back) - prep,
+    lateral: s * (6 * turn + 2 * bend),
+    travelPx: path,
+    stride: path / (s * (heavy ? 26 : 28)),
+    weight,
+    turn,
   };
 }

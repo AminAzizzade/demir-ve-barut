@@ -114,11 +114,11 @@ test('V11 ret ilişkiyi ve güveni azaltır, savunmada kesin, saldırıda koşul
   assert.equal(result.joined,false);assert.match(result.log,/ittifakı bozdu/);
   assert.equal(rel.allied,false);
 });
-test('V11 Fransa yedi kara birliği, benzersiz konumlar, doktrin ve %25 iaşe indirimi',()=>{
+test('V11 Fransa on iki kara birliği, benzersiz konumlar, doktrin ve %25 iaşe indirimi',()=>{
   const s=createGrandEuropeScenario('france'),u=Object.values(s.units).filter(u=>u.nationId==='france');
   const land=u.filter(v=>UNIT_TYPES[v.typeId].unitClass!=='naval');
-  assert.equal(land.length,7);
-  assert.equal(new Set(land.map(v=>JSON.stringify(v.coord))).size,7);
+  assert.equal(land.length,12);
+  assert.equal(new Set(land.map(v=>JSON.stringify(v.coord))).size,12);
   for(const k of ['brest','paris','strasbourg'])assert.ok(land.some(v=>v.coord.q===s.cities[k].coord.q&&v.coord.r===s.cities[k].coord.r));
   assert.equal(NATIONS.france.infantryAttackBonus,.10);
   assert.equal(NATIONS.france.cavalryAttackBonus,.06);

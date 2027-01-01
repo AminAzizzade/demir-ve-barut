@@ -3,6 +3,9 @@
  */
 
 export type MapSpriteKey =
+  | 'osmanli7'
+  | 'west7'
+  | 'north7'
   | 'city_euro_town'
   | 'city_euro_capital'
   | 'city_ottoman_town'
@@ -15,6 +18,9 @@ export type MapSpriteKey =
   | 'unit_ship_of_line';
 
 const SPRITE_URLS: Record<MapSpriteKey, string> = {
+  osmanli7: '/assets/map_sprites/osmanli7.png?v=1',
+  west7: '/assets/map_sprites/west7.png?v=1',
+  north7: '/assets/map_sprites/north7.png?v=1',
   city_euro_town: '/assets/map_sprites/city_euro_town.png?v=1',
   city_euro_capital: '/assets/map_sprites/city_euro_capital.png?v=1',
   city_ottoman_town: '/assets/map_sprites/city_ottoman_town.png?v=1',
@@ -28,6 +34,9 @@ const SPRITE_URLS: Record<MapSpriteKey, string> = {
 };
 
 const SPRITE_SVG_FALLBACK: Record<MapSpriteKey, string> = {
+  osmanli7: '/assets/map_sprites/osmanli7.png?v=1',
+  west7: '/assets/map_sprites/west7.png?v=1',
+  north7: '/assets/map_sprites/north7.png?v=1',
   city_euro_town: '/assets/map_sprites/city_euro_town.svg?v=1',
   city_euro_capital: '/assets/map_sprites/city_euro_capital.svg?v=1',
   city_ottoman_town: '/assets/map_sprites/city_ottoman_town.svg?v=1',

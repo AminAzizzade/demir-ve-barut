@@ -1,6 +1,8 @@
 import {createQuickBattleScenario,createShortCampaignScenario} from './data/scenarios/v5Modes.js';
 import {marchTarget} from './core/systems/armyMovement.js';
-import {locationName,openCouncil,previewMarch,councilOpen} from './ui/council.js';
+import {locationName,openCouncil,previewMarch,councilOpen,refreshCouncil} from './ui/council.js';
+import { markOnlineCallHandled, onlineCall, ONLINE_ACTIONS } from './net/onlineActions.js';
+import { escapeHtml } from './ui/html.js';
 import { GameEngine, StepOwnerChange, VisualActionEvent } from './core/engine.js';
 import { createRhineScenario } from './data/scenarios/rhineFrontier.js';
 import { createGrandEuropeScenario } from './data/scenarios/grandEurope.js';
@@ -21,12 +23,14 @@ import {
 import {
   ActionItem,
   AnimSpeed,
+  cavalryChargeFrame,
   CombatParticle,
   createActionPlayer,
   getStrikeTiming,
   HEX_CENTER_SPACING,
   LocalMuzzleFlash,
   MARCH_MS_PER_HEX,
+  marchDurationMs,
   mix,
   ParticleKind,
   readAnimSpeed,
@@ -47,7 +51,7 @@ import { canUnitAttack, canUnitAttackCity, previewCombat } from './core/systems/
 import { getFacilityAt } from './core/systems/production.js';
 import { ERA_NAMES, TECHNOLOGIES } from './data/technologies.js';
 import { selectCompletedTech } from './ui/techView.js';
-import {
+import { OnlineMode,
   loadSavedOnlineSession,
   MultiplayerClient,
   OnlineRoomSnapshot,
@@ -92,50 +96,44 @@ const camera = new Camera();
 centerCameraOnPlayerCapital();
 
 // ===== ONLINE MULTIPLAYER STATE & AUTHORITATIVE PROXY =====
-const ONLINE_PROXY_ACTIONS = new Set([
-  'moveUnit', 'attackUnit', 'attackCity', 'setUnitStance', 'embarkUnit',
-  'useGeneralSkill', 'useArtilleryBarrage', 'buildRedoubt', 'repairRedoubt', 'improveRedoubt',
-  'setUnitMarchOrder', 'clearUnitMarchOrder', 'createArmy', 'disbandArmy',
-  'assignToArmy', 'removeFromArmy', 'setArmyMarchOrder', 'clearArmyMarchOrder',
-  'assignGeneral', 'unassignGeneral', 'recruitUnit', 'moveUnitToReserve',
-  'recallReserveUnit', 'disbandUnit', 'startUnitUpgrade',
-  'startConstruction', 'demolishBuilding', 'setCityTax', 'setAllTax',
-  'upgradeCity', 'setSpecialization', 'repairFort', 'upgradeShipyard',
-  'queueNavalUnit', 'buildArtilleryFacility', 'upgradeArtilleryFacility',
-  'repairArtilleryFacility', 'queueArtillery', 'buyFood', 'sellFood',
-  'sendFoodAid', 'signFoodPact', 'setAutoDevelopCities',
-  'startResearch', 'startProject', 'selectDoctrine', 'triggerHomelandDefense',
-  'declareWar', 'toggleTradePact', 'signNonAggression', 'toggleMilitaryAccess',
-  'toggleAlliance', 'toggleGuarantee', 'sendEnvoy', 'sendSubsidy', 'toggleEmbargo',
-  'initiateCrisis', 'resolveCrisis', 'sendUltimatum', 'callAllyToWar',
-  'conveneCoalitionPeace', 'signPeace', 'respondToPendingOffer', 'chooseEventOption',
-  'endTurn',
-]);
+const ONLINE_PROXY_ACTIONS: ReadonlySet<string> = new Set(ONLINE_ACTIONS);
 
 let onlineOpenRooms: OpenRoomSummary[] = [];
 let onlinePlayerName = loadSavedOnlineSession()?.playerName || 'Komutan';
 let onlineJoinCode = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase() || '';
 let onlineStatusMsg = '';
+let onlineMode: OnlineMode = 'turn';
+let onlineTurnLimit = 180;
 let onlineChatOpen = false;
 let onlineActionBusy = false;
 let onlineCameraCentered = false;
 let lastOnlineVersion = 0;
+const ONLINE_ROUND_ANIMATION_MS = 2800;
 
 function wrapEngineForOnline(realEngine: GameEngine): GameEngine {
   return new Proxy(realEngine, {
     get(target, prop, receiver) {
       if (typeof prop === 'string' && ONLINE_PROXY_ACTIONS.has(prop) && mp.isPlaying()) {
         return (...args: unknown[]) => {
+          if (!mp.isMyTurn() && mp.room?.mode === 'live') {
+            showToast('✔ Turunu bitirdin, diğer komutanlar bekleniyor.');
+            markOnlineCallHandled();
+            return prop === 'attackUnit' || prop === 'attackCity' ? null : false;
+          }
           if (!mp.isMyTurn()) {
             const curName = NATIONS[target.state.activeNationId]?.name ?? target.state.activeNationId;
             showToast(`⏳ Şu an sıra ${curName} devletinde.`);
+            markOnlineCallHandled();
             return prop === 'attackUnit' || prop === 'attackCity' ? null : false;
           }
+          markOnlineCallHandled();
           if (onlineActionBusy) return prop === 'attackUnit' || prop === 'attackCity' ? null : false;
           onlineActionBusy = true;
           void mp.sendAction(prop, args).then((res) => {
             onlineActionBusy = false;
             if (!res.ok && res.error) showToast(`⚠ ${res.error}`);
+            else if (res.result === 'sent' || (res.result as { sent?: boolean } | null)?.sent) showToast('✉ Teklif gönderildi. Karşı oyuncu kendi turunda yanıtlayacak.');
+            else if (res.result === false || res.result === null) showToast('Bu işlem için koşullar sağlanmadı.');
             draw();
           });
           return prop === 'attackUnit' || prop === 'attackCity' ? null : false;
@@ -147,14 +145,31 @@ function wrapEngineForOnline(realEngine: GameEngine): GameEngine {
   });
 }
 
-function applyOnlineState(room: OnlineRoomSnapshot, serverState: GameState, visualEvents: VisualActionEvent[]): void {
+function applyOnlineState(
+  room: OnlineRoomSnapshot,
+  serverState: GameState,
+  visualEvents: VisualActionEvent[],
+  actorNationId: string | null
+): void {
   const wasInLobby = menuScreen === 'online' || !onlineCameraCentered;
+  const live = room.mode === 'live';
+  const turnPassed =
+    engine.state.turn !== serverState.turn || (!live && engine.state.activeNationId !== serverState.activeNationId);
+  // Canlı modda başkasının hamlesi benim ekranımı kilitlememeli: birlikler yeni yerinde çizilir, bana saldırı bildirilir
+  const othersMove = live && actorNationId !== null && actorNationId !== room.myNationId;
+  const attackOnMe = othersMove && visualEvents.find(
+    (e) => e.kind === 'combat' && engine.state.units[e.defenderId]?.nationId === room.myNationId
+  );
   const realEngine = new GameEngine(serverState, true);
   engine = wrapEngineForOnline(realEngine);
+  if (!othersMove) refreshCouncil(engine); // Başkasının hamlesi, Divan'da yazılanı silmesin
+  if (attackOnMe) showToast(`⚔ ${NATIONS[actorNationId!]?.name ?? ''} birliğine saldırdı!`);
   if (room.version > lastOnlineVersion) {
     lastOnlineVersion = room.version;
-    if (visualEvents.length > 0) {
+    if (visualEvents.length > 0 && !othersMove) {
       enqueueVisualEvents(visualEvents, 90);
+      // Bütün ülkelerin hamleleri tek pakette gelir. Sıradaki oyuncu dakikalarca animasyon beklemesin.
+      if (turnPassed) window.setTimeout(() => actionPlayer.skip(), ONLINE_ROUND_ANIMATION_MS);
     }
   }
   if (room.status === 'playing' || room.status === 'finished') {
@@ -167,6 +182,7 @@ function applyOnlineState(room: OnlineRoomSnapshot, serverState: GameState, visu
       showToast(`🌐 Online sefer başladı! Ülken: ${NATIONS[room.myNationId ?? '']?.name ?? ''}`);
     }
   }
+  recomputeSelection();
   draw();
 }
 
@@ -175,9 +191,9 @@ const mp = new MultiplayerClient({
     onlineStatusMsg = '';
     draw();
   },
-  onState: (room, state, visualEvents) => {
+  onState: (room, state, visualEvents, actorNationId) => {
     onlineStatusMsg = '';
-    applyOnlineState(room, state, visualEvents);
+    applyOnlineState(room, state, visualEvents, actorNationId);
   },
   onChat: (msg, _room) => {
     if (menuScreen === 'none' && !onlineChatOpen && msg.sender !== mp.room?.myName) {
@@ -193,6 +209,18 @@ const mp = new MultiplayerClient({
   },
 });
 
+function onlineClockText(): string {
+  if (!mp.roundEndsAt) return mp.room?.mode === 'live' ? '⏸' : '';
+  const sec = Math.max(0, Math.ceil((mp.roundEndsAt - Date.now()) / 1000));
+  return `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+window.setInterval(() => {
+  const el = document.getElementById('online-clock');
+  if (!el) return;
+  el.textContent = onlineClockText();
+  el.classList.toggle('urgent', Boolean(mp.roundEndsAt && mp.roundEndsAt - Date.now() < 10_000));
+}, 250);
+
 function renderOnlineOverlay(): void {
   const banner = document.getElementById('online-banner');
   const chatDock = document.getElementById('online-chat-dock');
@@ -207,9 +235,15 @@ function renderOnlineOverlay(): void {
   const room = mp.room;
   const activeName = room.activeNationId ? NATIONS[room.activeNationId]?.name ?? room.activeNationId : '—';
   const myName = room.myNationId ? NATIONS[room.myNationId]?.name ?? room.myNationId : '—';
-  const turnText = room.isMyTurn
-    ? `🟢 SIRA SENDE (${myName})`
-    : `⏳ Sıra: ${activeName}${room.activePlayerName ? ` (${room.activePlayerName})` : ' (AI)'}`;
+  const fighting = room.players.filter((p) => p.connected);
+  const clock = `<span id="online-clock">${onlineClockText()}</span>`;
+  const away = room.players.some((p) => p.nationId === room.activeNationId && !p.connected);
+  const turnText = room.mode === 'live'
+    ? `${room.isMyTurn ? '🟢 OYNA' : '✔ HAZIR'} · Tur ${engine.state.turn}${engine.state.maxTurns ? `/${engine.state.maxTurns}` : ''}
+       <span id="online-clock">${onlineClockText()}</span> Hazır ${fighting.filter((p) => p.ready).length}/${fighting.length}`
+    : room.isMyTurn
+    ? `🟢 SIRA SENDE (${myName}) ${clock}`
+    : `⏳ Sıra: ${activeName}${room.activePlayerName ? ` (${escapeHtml(room.activePlayerName)}${away ? ', bağlantısı koptu' : ''})` : ' (AI)'} ${clock}`;
 
   banner.className = `online-banner ${room.isMyTurn ? 'my-turn' : 'wait-turn'}`;
   banner.innerHTML = `
@@ -233,9 +267,12 @@ function renderOnlineOverlay(): void {
     chatDock.classList.add('hidden');
   } else {
     chatDock.classList.remove('hidden');
+    // Canlı modda ekran sık yenilenir: yazılmakta olan mesaj kaybolmasın
+    const typing = document.getElementById('ingame-chat-input') as HTMLInputElement | null;
+    const draft = { text: typing?.value ?? '', focused: typing !== null && document.activeElement === typing };
     const msgs = room.chat
       .slice(-25)
-      .map((m) => `<div class="online-chat-line"><strong>${m.sender}:</strong> ${m.text}</div>`)
+      .map((m) => `<div class="online-chat-line"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`)
       .join('');
     chatDock.innerHTML = `
       <div class="menu-header"><span>💬 Oda Sohbeti (${room.code})</span><button id="btn-chat-close" class="close-x">✕</button></div>
@@ -258,6 +295,9 @@ function renderOnlineOverlay(): void {
         inp.value = '';
       }
     });
+    const chatInput = document.getElementById('ingame-chat-input') as HTMLInputElement;
+    chatInput.value = draft.text;
+    if (draft.focused) chatInput.focus();
     const box = document.getElementById('ingame-chat-box');
     if (box) box.scrollTop = box.scrollHeight;
   }
@@ -329,9 +369,12 @@ type ActionView =
       defenderCoord: HexCoord;
       a: { x: number; y: number };
       b: { x: number; y: number };
+      distance: number;
       dx: number;
       dy: number;
       unitClass: string;
+      isLancer: boolean;
+      isHeavy: boolean;
       targetIsSea: boolean;
       targetIsCity: boolean;
       damage: number;
@@ -381,16 +424,6 @@ function emitParticle(kind: ParticleKind, x: number, y: number, count: number, d
       life: (kind === 'smoke' ? 1.15 : kind === 'spark' ? 0.4 : 0.65) * (0.68 + Math.random() * 0.48),
     });
   }
-}
-
-function recordShipWake(unitId: string, x: number, y: number, dx: number, dy: number, now: number): void {
-  let list = shipWakes.get(unitId);
-  if (!list) {
-    list = [];
-    shipWakes.set(unitId, list);
-  }
-  list.push({ x, y, dx, dy, t: now });
-  if (list.length > 90) list.splice(0, list.length - 90);
 }
 
 const actionPlayer = createActionPlayer<ActionView>({
@@ -453,10 +486,7 @@ const actionPlayer = createActionPlayer<ActionView>({
       }
       if (animSpeed > 0 && f - view.lastTrailF > 0.04) {
         view.lastTrailF = f;
-        if (view.isNaval) {
-          recordShipWake(view.unitId, p.x - 16 * p.dx, p.y + 5 - 8 * p.dy, p.dx, p.dy, now);
-          emitParticle('spray', p.x + p.dx * 20, p.y + 4 + p.dy * 6, 2, p.dx * 8, -12);
-        } else if (view.unitClass !== 'infantry' && view.unitClass !== 'skirmisher') {
+        if (!view.isNaval && view.unitClass !== 'infantry' && view.unitClass !== 'skirmisher') {
           emitParticle('dust', p.x - 12 * p.dx, p.y + 6 - 8 * p.dy, 1, -p.dx * 14, -10);
         }
       }
@@ -466,10 +496,11 @@ const actionPlayer = createActionPlayer<ActionView>({
         worldX: p.x,
         worldY: p.y,
         facing,
-        bob: isCav ? Math.abs(Math.sin(stride * Math.PI * 2)) * 3.8 * weight : 0,
-        tilt: view.isNaval ? p.dy * 0.055 * weight : 0,
+        bob: 0,
+        tilt: 0,
         isMarching: k < 1,
-        stride,
+        marchPhase: travelPx / 16,
+        stride: isCav ? travelPx / (1.05 * 28) : stride,
         travelPx,
         weight,
         dirX: p.dx,
@@ -480,29 +511,11 @@ const actionPlayer = createActionPlayer<ActionView>({
 
     if (view.kind === 'strike') {
       const j = sat((k - view.contact) / Math.max(0.001, 1 - view.contact));
-      const lungeDist = 43 * SPACING_SCALE;
-      const windupDist = 8 * SPACING_SCALE;
-      const lunge = view.sword
-        ? k < 0.18
-          ? -windupDist * smooth(k / 0.18)
-          : k < view.contact
-            ? mix(-windupDist, lungeDist, smooth((k - 0.18) / (view.contact - 0.18)))
-            : lungeDist * (1 - smooth(j))
-        : 0;
+      const facing: 1 | -1 = view.dx >= 0 ? 1 : -1;
 
-      let kick = 0;
       for (const ball of view.shots) {
-        if (k >= ball.start) {
-          const q = ((k - ball.start) * view.ms) / 1000;
-          kick +=
-            (view.ship ? 3 : ball.small ? 5 : 11) *
-            SPACING_SCALE *
-            Math.min(1, q / 0.045) *
-            Math.exp(-q * 7);
-          if (!ball.launched) {
-            ball.launched = true;
-            emitParticle('smoke', ball.x, ball.y, ball.small ? 9 : 14, view.dx * 34, view.dy * 18 - 30);
-          }
+        if (k >= ball.start && !ball.launched) {
+          ball.launched = true;
         }
         if (k >= ball.end && !ball.hit) {
           ball.hit = true;
@@ -526,20 +539,45 @@ const actionPlayer = createActionPlayer<ActionView>({
         Math.exp(-j * 4) *
         (view.targetIsCity ? 2 : view.musket ? 8 : 13) *
         SPACING_SCALE;
-      const ax = view.a.x + view.dx * (lunge - kick);
-      const ay = view.a.y + view.dy * (lunge - kick);
       const tx = view.b.x + view.dx * push;
       const ty = view.b.y + view.dy * push;
-      const facing: 1 | -1 = view.dx >= 0 ? 1 : -1;
 
-      activeUnitMotions.clear();
-      if (view.attackerId) {
-        activeUnitMotions.set(view.attackerId, {
+      let ax = view.a.x;
+      let ay = view.a.y;
+      let atkMotion: UnitMotionOverride = {
+        worldX: ax,
+        worldY: ay,
+        facing,
+        bob: 0,
+        attackProgress: k,
+        attackFacing: facing,
+      };
+
+      if (view.sword) {
+        const z = Math.max(0.01, camera.zoom);
+        const charge = cavalryChargeFrame(k, view.distance * z, z * 1.05, view.isLancer, view.isHeavy);
+        const fwdW = charge.forward / z;
+        const latW = charge.lateral / z;
+        ax = view.a.x + view.dx * fwdW - view.dy * latW;
+        ay = view.a.y + view.dy * fwdW + view.dx * latW;
+        atkMotion = {
           worldX: ax,
           worldY: ay,
           facing,
-          bob: view.sword ? Math.sin(k * Math.PI) * 3 : 0,
-        });
+          bob: 0,
+          travelPx: charge.travelPx / z,
+          stride: charge.stride,
+          weight: charge.weight,
+          chargeTurn: charge.turn,
+          attackProgress: k,
+          attackFacing: facing,
+          statusOffsetX: facing * Math.min(0, (view.distance - fwdW) * z - 46 * z * 1.05),
+        };
+      }
+
+      activeUnitMotions.clear();
+      if (view.attackerId) {
+        activeUnitMotions.set(view.attackerId, atkMotion);
       }
       if (view.defenderId) {
         activeUnitMotions.set(view.defenderId, {
@@ -588,6 +626,7 @@ let lastMouseX = 0;
 let lastMouseY = 0;
 
 function showToast(msg: string): void {
+  if (onlineCall.handled) return; // Sonucu sunucu yanıtı gösterecek
   const el = document.getElementById('toast-box');
   if (!el) return;
   el.textContent = msg;
@@ -683,9 +722,28 @@ function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void 
       for (const sc of ev.stepChanges) stepChanges.set(hexKey(sc.coord), sc);
       const msPerHex = (MARCH_MS_PER_HEX[isNaval ? 'naval' : unitClass] ?? 860) * (isAIUnit ? 0.73 : 1);
       const segCount = waypoints.length - 1;
+      let marchMs = Math.round(msPerHex * segCount);
+      if (!isNaval && (unitClass === 'infantry' || unitClass === 'skirmisher')) {
+        let totalWorldDist = 0;
+        for (let i = 1; i < waypoints.length; i++) {
+          totalWorldDist += Math.hypot(waypoints[i].x - waypoints[i - 1].x, waypoints[i].y - waypoints[i - 1].y);
+        }
+        const z = Math.max(0.01, camera.zoom);
+        const def = unit ? UNIT_TYPES[unit.typeId] : undefined;
+        const figRatio =
+          unit?.nationId === 'ottoman' && unitClass === 'infantry'
+            ? ([1, 0.93, 0.962, 0.995, 1.03][def?.tier ?? 1] ?? 0.96)
+            : unitClass === 'skirmisher' || def?.isElite
+              ? 1.02
+              : 0.96;
+        marchMs = Math.max(
+          420,
+          Math.round(marchDurationMs(totalWorldDist * z, z * 1.05, figRatio) * 0.27 * (isAIUnit ? 0.73 : 1))
+        );
+      }
 
       actions.push({
-        ms: Math.round(msPerHex * segCount),
+        ms: marchMs,
         contact: 1,
         view: {
           kind: 'march',
@@ -755,6 +813,22 @@ function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void 
       }
 
       // 1) Ana saldırı (motor hasarı zaten uyguladı -> görsel HP'yi temas anına kadar sakla)
+      const cavFlags = (u: typeof atkUnit) => {
+        if (!u) return { isLancer: false, isHeavy: false };
+        const d = UNIT_TYPES[u.typeId];
+        const tid = u.typeId;
+        const isHeavy =
+          Boolean(d?.isHeavy) ||
+          tid.includes('heavy') ||
+          tid.includes('armored') ||
+          tid.includes('cuirassier') ||
+          tid.includes('imperial_cav') ||
+          tid === 'fr_guard_cavalry';
+        const isLancer = tid === 'lancer' || tid === 'ru_cossack_cavalry';
+        return { isLancer, isHeavy };
+      };
+      const atkCav = cavFlags(atkUnit);
+      const defCav = cavFlags(defUnit);
       const spec = getStrikeTiming(atkCls);
       const strikeMs = Math.round(spec.ms * (isAIAtk ? 0.82 : 1));
       const facing: 1 | -1 = dx >= 0 ? 1 : -1;
@@ -770,14 +844,6 @@ function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void 
         end: fl.end,
         small: spec.small,
       }));
-      if (atkUnit) {
-        attackEffects.push({
-          unitId: atkUnit.id,
-          facing,
-          createdAt: performance.now(),
-          durationMs: strikeMs,
-        });
-      }
       actions.push({
         ms: strikeMs,
         contact: spec.contact,
@@ -789,9 +855,12 @@ function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void 
           defenderCoord: { ...ev.defenderCoord },
           a: pf,
           b: pt,
+          distance: dist,
           dx,
           dy,
           unitClass: atkCls,
+          isLancer: atkCav.isLancer,
+          isHeavy: atkCav.isHeavy,
           targetIsSea: defIsSea,
           targetIsCity: defIsCity,
           damage: ev.damage,
@@ -851,9 +920,12 @@ function enqueueVisualEvents(events: VisualActionEvent[], _staggerMs = 0): void 
             defenderCoord: { ...ev.attackerCoord },
             a: pt,
             b: pf,
+            distance: dist,
             dx: -dx,
             dy: -dy,
             unitClass: defCls,
+            isLancer: defCav.isLancer,
+            isHeavy: defCav.isHeavy,
             targetIsSea: atkIsSea,
             targetIsCity: Boolean(atkTile?.cityId),
             damage: ev.counterDamage,
@@ -965,11 +1037,20 @@ function renderCanvasFrame(now: number, updateMinimap = false): void {
   }
 }
 
+function hasUnplayedPlayerUnit(): boolean {
+  const pid = engine.state.playerNationId;
+  for (const u of Object.values(engine.state.units)) {
+    if (u.nationId === pid && u.mpLeft > 0 && !u.hasAttacked) return true;
+  }
+  return false;
+}
+
+let lastIdleFlagFrame = 0;
+
 function startAnimationLoop(): void {
   if (animFrameId !== null) return;
   const tick = (): void => {
     const now = performance.now();
-    renderCanvasFrame(now, false);
     const hasBusyAnim =
       actionPlayer.busy ||
       effects.length > 0 ||
@@ -979,15 +1060,49 @@ function startAnimationLoop(): void {
       hitEffects.length > 0 ||
       attackEffects.length > 0 ||
       captureRipples.length > 0;
+
     if (hasBusyAnim) {
+      renderCanvasFrame(now, false);
+      const stillBusy =
+        actionPlayer.busy ||
+        effects.length > 0 ||
+        smokePuffs.length > 0 ||
+        combatParticles.length > 0 ||
+        shipWakes.size > 0 ||
+        hitEffects.length > 0 ||
+        attackEffects.length > 0 ||
+        captureRipples.length > 0;
+      if (!stillBusy) {
+        renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+      }
+      animFrameId = requestAnimationFrame(tick);
+      return;
+    }
+
+    const canIdleWave =
+      menuScreen === 'none' &&
+      !pauseOpen &&
+      !document.hidden &&
+      animSpeed > 0 &&
+      hasUnplayedPlayerUnit();
+    if (canIdleWave) {
+      if (now - lastIdleFlagFrame >= 66) {
+        lastIdleFlagFrame = now;
+        renderCanvasFrame(now, false);
+      }
       animFrameId = requestAnimationFrame(tick);
     } else {
       animFrameId = null;
-      renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
     }
   };
   animFrameId = requestAnimationFrame(tick);
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && menuScreen === 'none' && !pauseOpen && animSpeed > 0 && hasUnplayedPlayerUnit()) {
+    startAnimationLoop();
+  }
+});
 
 function resizeCanvas(): void {
   const rect = canvas.parentElement!.getBoundingClientRect();
@@ -1127,6 +1242,12 @@ window.addEventListener('click', e=>{
 async function advancePlayerTurn() {
   const s=engine.state;
   if (advancing || actionLocked || s.activeEvent || s.pendingOffer || s.pendingCrisis || s.winnerNationId) return;
+  if (mp.isPlaying()) {
+    barrageUnitId=null; menuOpen=false; selectedEmptyHex=null;
+    engine.endTurn();
+    draw();
+    return;
+  }
   advancing=true;
   const player = s.nations[s.playerNationId];
   const researchId = player.activeResearch?.techId;
@@ -1180,6 +1301,9 @@ function isModalBlocking(): boolean {
 
 function draw(): void {
   renderCanvasFrame(performance.now(), true);
+  if (menuScreen === 'none' && !pauseOpen && animSpeed > 0 && hasUnplayedPlayerUnit()) {
+    startAnimationLoop();
+  }
 
   if (advancing) return;
   if(engine.state.pendingCrisis && !engine.state.pendingOffer && !engine.state.activeEvent && !councilOpen() && menuScreen==='none')openCouncil(engine,draw);
@@ -1630,7 +1754,7 @@ function draw(): void {
         if(offer?.kind!=='peace') return;
         diplomacyModalOpen=true; diplomacyTab='embassy'; diplomacyTargetId=offer.fromNationId;
         selectedPeaceDemands=new Set(offer.peaceWinnerId===offer.fromNationId?[]:offer.demandIds??[]);
-        engine.state.pendingOffer=null;
+        engine.dismissPeaceOffer();
         draw();
       },
       onRespondOffer: (accept) => {
@@ -1662,6 +1786,8 @@ function draw(): void {
     {
       screen: menuScreen,
       selectedScenario,selectedEra,
+      onlineMode,
+      onlineTurnLimit,
       selectedNation,
       selectedDifficulty,
       pauseOpen,
@@ -1697,7 +1823,7 @@ function draw(): void {
         onlinePlayerName = playerName;
         onlineStatusMsg = 'Oda oluşturuluyor...';
         draw();
-        void mp.createRoom(playerName, selectedScenario, selectedDifficulty, selectedEra).then((res) => {
+        void mp.createRoom(playerName, selectedScenario, selectedDifficulty, selectedEra, onlineMode, onlineTurnLimit).then((res) => {
           if (!res.ok) onlineStatusMsg = `⚠ ${res.error}`;
           draw();
         });
@@ -1759,6 +1885,14 @@ function draw(): void {
         const url = `${window.location.origin}/?room=${code}`;
         void navigator.clipboard?.writeText(url);
         showToast(`🔗 Davet linki kopyalandı: ${url}`);
+      },
+      onPickTurnLimit: (seconds) => {
+        onlineTurnLimit = seconds;
+        draw();
+      },
+      onPickOnlineMode: (mode) => {
+        onlineMode = mode;
+        draw();
       },
       onPickEra:e=>{selectedEra=e;draw();},
       onPickScenario: (sc) => {
@@ -1963,7 +2097,7 @@ window.addEventListener('mousemove', (e) => {
       camera.y -= dy / camera.zoom;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
-      draw();
+      renderCanvasFrame(performance.now(), false);
     }
     return;
   }
@@ -1986,6 +2120,9 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   if (!isDragging) return;
   isDragging = false;
+  if (dragMoved) {
+    renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, canvas.width, canvas.height);
+  }
   if (advancing || actionLocked || dragMoved || isModalBlocking()) return;
 
   const rect = canvas.getBoundingClientRect();
@@ -2050,7 +2187,7 @@ window.addEventListener('mouseup', (e) => {
       onboardingUnitMoved = true;
       engine.moveUnit(selectedUnitId, clickedHex);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
-      menuOpen = true;
+      menuOpen = false;
       recomputeSelection();
       draw();
       return;
@@ -2062,7 +2199,7 @@ window.addEventListener('mouseup', (e) => {
     selectedCityId = null;
     selectedFacilityId = null;
     selectedEmptyHex = null;
-    menuOpen = true;
+    menuOpen = false;
   } else if (clickedFac) {
     selectedFacilityId = clickedFac.id;
     selectedUnitId = null;

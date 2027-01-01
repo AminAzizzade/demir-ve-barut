@@ -1,3 +1,4 @@
+import { HUMAN_DECIDES } from '../core/systems/players.js';
 import {allianceLimit} from '../core/systems/nationalPowers.js';
 import { art, icon, signed } from './divan.js';
 import { D2_MOTIF, d2Icon, ensureDivanSprite } from './divanSprite.js';
@@ -368,12 +369,12 @@ function renderEmbassyMasterDetail(
           <div style="margin:6px 0">
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px">
               <strong>${targetDef.name} Barış Kararı:</strong>
-              <span class="eval-pill ${peaceEval.accepted ? 'ok' : 'no'}">${peaceEval.accepted ? `✔ Kabul (+${peaceEval.score})` : `✖ Red (${peaceEval.score})`}</span>
+              <span class="eval-pill ${peaceEval.accepted ? 'ok' : 'no'}">${peaceEval.reason === HUMAN_DECIDES ? '✉ Karşı oyuncuya sorulur' : peaceEval.accepted ? `✔ Kabul (+${peaceEval.score})` : `✖ Red (${peaceEval.score})`}</span>
             </div>
             <div class="factor-strip">${peaceFactorsHtml}</div>
           </div>
           <button id="btn-sign-peace" class="wax-seal-btn" ${!peaceEval.accepted ? 'disabled' : ''}>
-            🕯 ${!peaceEval.accepted ? 'Rakip Bu Şartları Reddediyor' : selectedCost === 0 ? 'Beyaz Barışı Mühürle' : `Antlaşmayı Mühürle (${selectedCost} Kr)`}
+            🕯 ${!peaceEval.accepted ? 'Rakip Bu Şartları Reddediyor' : peaceEval.reason === HUMAN_DECIDES ? 'Barış Teklifini Gönder' : selectedCost === 0 ? 'Beyaz Barışı Mühürle' : `Antlaşmayı Mühürle (${selectedCost} Kr)`}
           </button>
           ${counterOfferHtml}
         </div>
@@ -426,7 +427,7 @@ function renderEmbassyMasterDetail(
         : '';
 
     const evalPill = (ok: boolean, score: number, reason: string): string =>
-      `<span class="eval-pill ${ok ? 'ok' : 'no'}" title="${reason}">${ok ? `✔ Kabul (+${score})` : `✖ Red (${score})`}</span>`;
+      `<span class="eval-pill ${ok ? 'ok' : 'no'}" title="${reason}">${reason === HUMAN_DECIDES ? '✉ Karşı oyuncuya sorulur' : ok ? `✔ Kabul (+${score})` : `✖ Red (${score})`}</span>`;
 
     const factorChips = (factors: DiplomaticFactor[]): string =>
       `<div class="factor-strip">${factors

@@ -15,6 +15,7 @@ import { ECONOMY_V4 } from '../../data/balanceV4.js';
 import { FOOD_V5, HOMELAND_DEFENSE_V5 } from '../../data/balanceV5.js';
 import { UNIT_TYPES } from '../../data/units.js';
 import { hexDistance, hexKey, hexNeighbors } from '../hex/coords.js';
+import { betweenHumans, HUMAN_DECIDES, isHuman } from './players.js';
 import { evaluateGrandStrategyForAlliance, getSharedSpheres } from './grandStrategy.js';
 
 export const MAX_TRADE_PACTS = 4;
@@ -830,7 +831,7 @@ export function getAvailablePeaceDemands(
       state.nations[targetId].overlordId !== proposerId
   );
   if (
-    targetId !== state.playerNationId &&
+    !isHuman(state, targetId) &&
     targetCities <= 9 &&
     !isVassalOf(state, targetId, proposerId) &&
     !targetHasActiveOverlord
@@ -995,6 +996,10 @@ export function evaluatePeaceAcceptance(
       reason: `Barış Kredisi yetersiz (${totalCost} / ${warScore})`,
       factors: [{ label: 'Kredi Bütçesi Aşıldı', value: warScore - totalCost }],
     };
+  }
+
+  if (betweenHumans(state, proposerId, targetId)) {
+    return { accepted: true, score: 0, reason: HUMAN_DECIDES, factors: [] };
   }
 
   const target = state.nations[targetId];
@@ -1829,6 +1834,10 @@ export function evaluateDiplomaticProposal(
     };
   }
 
+  if (betweenHumans(state, fromId, toId)) {
+    return { accepted: true, score: 0, threshold: 0, reason: HUMAN_DECIDES, factors: [] };
+  }
+
   // 1) İkili İlişki
   factors.push({ label: 'İkili İlişki', value: Math.round(rel.score) });
 
@@ -2122,6 +2131,7 @@ export function evaluateUltimatum(
     return { willYield: false, ratio, reason: 'Büyük imparatorluk ültimatomla himayeye girmez (>8 şehir)' };
   }
   const willYield = ratio >= needed;
+  if (betweenHumans(state, fromId, toId)) return { willYield, ratio, reason: HUMAN_DECIDES };
   return {
     willYield,
     ratio,
@@ -2135,20 +2145,22 @@ export function sendUltimatumBetween(
   state: GameState,
   fromId: string,
   toId: string,
-  demand: 'tribute' | 'vassalize'
+  demand: 'tribute' | 'vassalize',
+  /** Online oyunda karşı oyuncunun verdiği yanıt. Verilmezse kararı motor hesaplar */
+  answer?: boolean
 ): { ok: boolean; yielded: boolean; log?: string } {
   const rel = getRelation(state, fromId, toId);
   if (!rel || rel.atWar || rel.truceTurns > 0 || (rel.nonAggressionTurns ?? 0) > 0 || rel.allied) {
     return { ok: false, yielded: false };
   }
-  if (hasActedDiplomaticallyThisTurn(state, fromId, toId)) return { ok: false, yielded: false };
+  if (answer === undefined && hasActedDiplomaticallyThisTurn(state, fromId, toId)) return { ok: false, yielded: false };
 
-  const evalRes = evaluateUltimatum(state, fromId, toId, demand);
+  const willYield = answer ?? evaluateUltimatum(state, fromId, toId, demand).willYield;
   rel.lastActionTurn = state.turn;
   rel.score = Math.max(-100, rel.score - 25);
   adjustTrust(rel, -12);
 
-  if (evalRes.willYield) {
+  if (willYield) {
     if (demand === 'tribute') {
       const gold = Math.min(state.nations[toId].gold, ECONOMY_V4.ultimatumTributeGold);
       state.nations[toId].gold -= gold;

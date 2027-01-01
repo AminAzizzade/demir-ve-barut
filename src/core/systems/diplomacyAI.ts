@@ -38,6 +38,7 @@ import {
 } from './diplomacy.js';
 import { computeNationGrandStrategy } from './grandStrategy.js';
 import { refreshNationAIPlan } from './aiPlans.js';
+import { canReceiveOffer, deliverOffer, humanIds, isHuman } from './players.js';
 import {
   canInitiateCrisis,
   evaluateAmbitionWarModifier,
@@ -704,8 +705,7 @@ function pickContiguousCityDemands<T extends { id: string; cost: number; cityId?
   return { picked, remainingCredit: left };
 }
 
-export function playerPeaceOffer(state:GameState,ai:string):GameState['pendingOffer'] {
-  const player=state.playerNationId;
+export function playerPeaceOffer(state:GameState,ai:string,player=state.playerNationId):GameState['pendingOffer'] {
   const rel=getRelation(state,ai,player);
   if(!rel?.atWar)return null;
   const score=getWarScoreFor(state,ai,player);
@@ -850,7 +850,7 @@ export function runDiplomacyAI(
 
   // 1) AI ↔ AI BARIŞ ANTLAŞMASI
   for (const otherId of state.turnOrder) {
-    if (otherId === nationId || otherId === state.playerNationId) continue;
+    if (otherId === nationId || isHuman(state, otherId)) continue;
     const rel = getRelation(state, nationId, otherId);
     if (!rel || !rel.atWar) continue;
     // Vasallar hamisi savaştayken ayrı barış yapamaz; hami barışı yönetir!
@@ -978,15 +978,15 @@ export function runDiplomacyAI(
 
   // Only the belligerent chooses a partner, at most one per turn.
   const request=selectAllyCall(state,nationId);
-  if (request && request.ally!==state.playerNationId) {
+  if (request && !isHuman(state,request.ally)) {
     const result=callAllyToWar(state,nationId,request.ally,request.enemy);
     if (result.log) cb.addLog(result.log);
     if (result.ok) return;
   }
 
   // 2) AI → OYUNCU DİPLOMATİK TEKLİFLERİ (Barış, Karşılıklı Savaşa Çağırma, İttifak, Ticaret)
-  if (!state.pendingOffer && !state.activeEvent && state.turn >= 2) {
-    const pId = state.playerNationId;
+  if (state.turn >= 2) for (const pId of humanIds(state)) {
+    if (!canReceiveOffer(state, pId)) continue;
     const relP = getRelation(state, nationId, pId);
     if (relP) {
       // 2a) AI → OYUNCU SAVAŞA ÇAĞIRMA (Müttefik veya Oyuncunun Garanti Ettiği Devlet Saldırıya Uğradı!)
@@ -1003,7 +1003,7 @@ export function runDiplomacyAI(
           if (relP.allied && (request?.ally!==pId || request.enemy!==enemyId)) continue;
           if (!relP.allied && !isDef) continue;
           if (isDef) {
-            state.pendingOffer = {
+            deliverOffer(state, pId, {
               id: `offer_cta_${nationId}_${enemyId}_${state.turn}`,
               fromNationId: nationId,
               kind: 'call_to_arms',
@@ -1014,10 +1014,10 @@ export function runDiplomacyAI(
                 ? `🛡 GARANTİ SAVAŞ ÇAĞRISI: ${NATIONS[nationId].name}`
                 : `📯 SAVUNMA ÇAĞRISI: ${NATIONS[nationId].name}`,
               message: `${NATIONS[enemyId].name}, ${playerGuaranteesMe && !relP.allied ? 'bağımsızlığını garanti ettiğiniz' : 'müttefikiniz'} ${NATIONS[nationId].name} topraklarına saldırdı! Yanımızda savaşa katılacak mısınız? (Reddetmek ${playerGuaranteesMe && !relP.allied ? 'garantiyi bozar ve -15 İtibar' : 'ittifakı bozar, -20 İtibar, -30 İlişki ve -25 Güven'} kaybettirir.)`,
-            };
+            });
             return;
           } else if (relP.allied) {
-            state.pendingOffer = {
+            deliverOffer(state, pId, {
               id: `offer_cta_off_${nationId}_${enemyId}_${state.turn}`,
               fromNationId: nationId,
               kind: 'call_to_arms',
@@ -1025,7 +1025,7 @@ export function runDiplomacyAI(
               isDefensiveCall: false,
               title: `⚔ SALDIRI ÇAĞRISI: ${NATIONS[nationId].name}`,
               message: `Müttefikiniz ${NATIONS[nationId].name}, ${NATIONS[enemyId].name} üzerine başlattığı seferde desteğinizi istiyor. (Bu bir saldırı savaşıdır — reddederseniz ilişki 30, güven 25 düşer. İttifak kopabilir.)`,
-            };
+            });
             return;
           }
         }
@@ -1047,30 +1047,30 @@ export function runDiplomacyAI(
           myScoreP < 70 &&
           countActiveWars(state, nationId) <= 1;
         if (!pressingSiege && relP.warTurns >= 4 && (desire >= 52 || stalemate) && rng() < 0.55) {
-          const proposal = playerPeaceOffer(state,nationId);
-          if(proposal){state.pendingOffer=proposal;return;}
+          const proposal = playerPeaceOffer(state,nationId,pId);
+          if(proposal){deliverOffer(state,pId,proposal);return;}
         }
       } else if (relP.truceTurns === 0 && state.turn >= 3) {
         const allyEval = evaluateDiplomaticProposal(state, pId, nationId, 'alliance');
         if (!relP.allied && allyEval.accepted && allyEval.score >= 12 && rng() < 0.22) {
-          state.pendingOffer = {
+          deliverOffer(state, pId, {
             id: `offer_ally_${nationId}_${state.turn}`,
             fromNationId: nationId,
             kind: 'alliance',
             title: `⭐ ${NATIONS[nationId].name} İttifak Teklifi`,
             message: `${NATIONS[nationId].name}, ortak çıkarlar ve güvenlik gerekçesiyle Savunma İttifakı öneriyor (${allyEval.reason}).`,
-          };
+          });
           return;
         }
         const tradeEval = evaluateDiplomaticProposal(state, pId, nationId, 'trade');
         if (!relP.tradePact && tradeEval.accepted && tradeEval.score >= 15 && rng() < 0.16) {
-          state.pendingOffer = {
+          deliverOffer(state, pId, {
             id: `offer_trade_${nationId}_${state.turn}`,
             fromNationId: nationId,
             kind: 'trade',
             title: `🤝 ${NATIONS[nationId].name} Ticaret Teklifi`,
             message: `${NATIONS[nationId].name}, karşılıklı Ticaret Anlaşması öneriyor.`,
-          };
+          });
           return;
         }
       }
@@ -1189,9 +1189,9 @@ export function runDiplomacyAI(
       const bufRel = getRelation(state, nationId, bufId);
       if (!bufRel || bufRel.atWar || bufRel.militaryAccess || bufRel.allied) continue;
       if (sharesLandBorder(state, nationId, bufId) && sharesLandBorder(state, bufId, enemyId)) {
-        if (bufId === state.playerNationId) {
-          if (!state.pendingOffer && !state.activeEvent && nation.gold >= 90 && bufRel.score >= -15) {
-            state.pendingOffer = {
+        if (isHuman(state, bufId)) {
+          if (canReceiveOffer(state, bufId) && nation.gold >= 90 && bufRel.score >= -15) {
+            deliverOffer(state, bufId, {
               id: `offer_access_${nationId}_${state.turn}`,
               fromNationId: nationId,
               kind: 'military_access',
@@ -1199,7 +1199,7 @@ export function runDiplomacyAI(
               militaryAccessTurns: 8,
               title: `🚩 Askerî Geçiş Talebi: ${NATIONS[nationId].name}`,
               message: `${NATIONS[nationId].name}, ${NATIONS[enemyId].name} cephesine ulaşmak için topraklarınızdan 8 turluk Askerî Geçiş Hakkı istiyor ve karşılığında +50 Altın geçiş ücreti teklif ediyor.`,
-            };
+            });
             return;
           }
           continue;
@@ -1223,7 +1223,7 @@ export function runDiplomacyAI(
   }
 
   // 6) PLAN ODAKLI DİPLOMASİ: Çok Turlu AIPlan doğrultusunda tutarlı adımlar!
-  if (plan.type === 'seek_alliance' && plan.targetId !== state.playerNationId) {
+  if (plan.type === 'seek_alliance' && !isHuman(state, plan.targetId)) {
     const tRel = getRelation(state, nationId, plan.targetId);
     if (tRel && !tRel.atWar && !tRel.allied) {
       if (evaluateDiplomaticProposal(state, nationId, plan.targetId, 'alliance').accepted) {
@@ -1290,7 +1290,7 @@ export function runDiplomacyAI(
   // 6c) AI ↔ AI TİCARET VE İTTİFAK (Şeffaf Realpolitik değerlendirmesiyle, anlık puan sıçraması yok)
   if (state.turn >= 2 && rng() < 0.3) {
     for (const otherId of state.turnOrder) {
-      if (otherId === nationId || otherId === state.playerNationId) continue;
+      if (otherId === nationId || isHuman(state, otherId)) continue;
       const rel = getRelation(state, nationId, otherId);
       if (!rel || rel.atWar) continue;
       if (!rel.tradePact && evaluateDiplomaticProposal(state, nationId, otherId, 'trade').accepted) {
@@ -1389,15 +1389,15 @@ export function runDiplomacyAI(
       for (const flankId of flankCandidates) {
         const fRel = getRelation(state, nationId, flankId);
         if (!fRel) continue;
-        if (flankId === state.playerNationId) {
-          if (!state.pendingOffer && !state.activeEvent && fRel.score >= -20 && rng() < 0.45) {
-            state.pendingOffer = {
+        if (isHuman(state, flankId)) {
+          if (canReceiveOffer(state, flankId) && fRel.score >= -20 && rng() < 0.45) {
+            deliverOffer(state, flankId, {
               id: `offer_nap_${nationId}_${state.turn}`,
               fromNationId: nationId,
               kind: 'non_aggression',
               title: `🛡 Saldırmazlık Paktı Teklifi: ${NATIONS[nationId].name}`,
               message: `${NATIONS[nationId].name}, ${NATIONS[frontTargetId].name} cephesi öncesinde sınır güvenliğini sağlamak için sizinle 10 turluk Saldırmazlık Paktı imzalamak istiyor.`,
-            };
+            });
             return;
           }
           continue;
@@ -1469,24 +1469,23 @@ export function runDiplomacyAI(
         const ultEval = evaluateUltimatum(state, nationId, targetId, 'tribute');
         if (
           stagedNearBorder >= minRequiredForUltimatum &&
-          targetId === state.playerNationId &&
-          !state.pendingOffer &&
-          !state.activeEvent &&
+          isHuman(state, targetId) &&
+          canReceiveOffer(state, targetId) &&
           ultEval.ratio >= 1.35
         ) {
-          state.pendingOffer = {
+          deliverOffer(state, targetId, {
             id: `offer_ult_${nationId}_${state.turn}`,
             fromNationId: nationId,
             kind: 'ultimatum',
             ultimatumGold: 150,
             title: `⚡ ${NATIONS[nationId].name} ÜLTİMATOMU!`,
             message: `${NATIONS[nationId].name} sınırlarınıza ${stagedNearBorder} ordu yığdı ve 150 Altın haraç talep ediyor! Kabul ederseniz 6 tur ateşkes sağlanır; reddederseniz DERHÂL SAVAŞ başlar!`,
-          };
+          });
           return;
         }
         if (
           stagedNearBorder >= minRequiredForUltimatum &&
-          targetId !== state.playerNationId &&
+          !isHuman(state, targetId) &&
           ultEval.willYield &&
           rng() < 0.4
         ) {
