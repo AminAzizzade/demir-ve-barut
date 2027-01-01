@@ -20,12 +20,14 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 
 ## A. Yayına almak
 
-### [ ] 1. Başlangıç kontrolü
+### [x] 1. Başlangıç kontrolü
 
 - `git status` temiz olmalı (`Claude outputs/` klasörü önemsiz, kaydetme). Dal `online-modlar` olmalı.
 - `npm install`, `npm run build`, `npm test`.
 
 **Bitti sayılır:** 271 test geçti, `npm run dev` ile oyun açıldı, tek kişilik oyunda bir tur oynandı.
+
+**Kanıt:** 2 Ocak 2027. `npm install`, `npm run build` ve `npm test` çalıştı, 271 testin 271'i geçti. `npm run dev` ile Büyük Avrupa'da Osmanlı seçildi, bir birlik yürütüldü, tur bitirildi, 2. tura geçildi, konsolda hata yok (1400×850). `package-lock.json` eskiydi (kullanılmayan vite ve vitest içeriyordu), `npm install` düzeltti ve kaydedildi.
 
 ### [ ] 2. Yedi oyunculu tam maç denemesi
 
