@@ -84,8 +84,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Multiplayer REST + SSE API
-  if (urlPath.startsWith('/api/rooms')) {
+  if (urlPath.startsWith('/api/rooms') || urlPath === '/api/quick') {
     try {
+      if (urlPath === '/api/quick') {
+        if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Yalnızca POST.' });
+        const result = roomManager.quickPlay(await readJsonBody(req));
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+
       // GET /api/rooms -> open lobbies
       if (method === 'GET' && urlPath === '/api/rooms') {
         sendJson(res, 200, { ok: true, rooms: roomManager.listOpenRooms() });
@@ -114,6 +121,13 @@ const server = http.createServer(async (req, res) => {
       if (method === 'POST' && code && sub === 'join') {
         const body = await readJsonBody(req);
         const result = roomManager.joinRoom(code, body);
+        sendJson(res, result.ok ? 200 : 400, result);
+        return;
+      }
+
+      if (method === 'POST' && code && sub === 'leave') {
+        const body = await readJsonBody(req);
+        const result = roomManager.leaveQuick(code, body.token);
         sendJson(res, result.ok ? 200 : 400, result);
         return;
       }

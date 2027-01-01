@@ -43,6 +43,12 @@ const LIVE_MAX_TURNS = 40;
 const TURN_LIMITS = [0, 90, 180, 300];
 const DEFAULT_TURN_LIMIT = 180;
 const AWAY_MS = 60_000;
+const MAX_ROOMS = 60;
+// Hemen Oyna maçları
+const QUICK_MAX_PLAYERS = 7;
+const QUICK_MIN_TURNS_LEFT = 10;
+// Kopan oyuncunun ülkesi bu süre boyunca ona ayrılır, sonra yeni gelene verilebilir
+const RESERVE_MS = 5 * 60_000;
 
 // Her oyuncuya göre değişen alanlar. Kalanı herkes için aynıdır ve yalnızca farkı gönderilir.
 const PERSONAL_KEYS = new Set(['playerNationId', 'activeNationId', 'pendingOffer', 'pendingCrisis', 'activeEvent']);
@@ -143,6 +149,7 @@ export class RoomManager {
           status: r.status ?? 'lobby',
           mode: r.mode ?? 'turn',
           turnLimit: r.turnLimit ?? 0,
+          quick: Boolean(r.quick),
           turnLeftMs: null,
           armedAt: null,
           players,
@@ -177,6 +184,7 @@ export class RoomManager {
           era: r.era,
           mode: r.mode,
           turnLimit: r.turnLimit,
+          quick: r.quick,
           status: r.status,
           players: [...r.players.values()].map(({ token, name, nationId, joinedAt }) => ({
             token,
@@ -201,7 +209,7 @@ export class RoomManager {
     const now = Date.now();
     for (const [code, room] of this.rooms.entries()) {
       const anyConnected = [...room.players.values()].some((p) => p.connected);
-      const maxIdle = room.status === 'playing' ? 1000 * 60 * 60 * 12 : 1000 * 60 * 45;
+      const maxIdle = room.quick ? 1000 * 60 * 10 : room.status === 'playing' ? 1000 * 60 * 60 * 12 : 1000 * 60 * 45;
       if (!anyConnected && now - room.updatedAt > maxIdle) {
         clearTimeout(room.timer);
         this.rooms.delete(code);
@@ -242,6 +250,7 @@ export class RoomManager {
       era: room.era,
       mode: room.mode,
       turnLimit: room.turnLimit,
+      quick: Boolean(room.quick),
       roundMsLeft: room.roundEndsAt ? Math.max(0, room.roundEndsAt - Date.now()) : null,
       status: room.status,
       version: room.version,
@@ -270,6 +279,7 @@ export class RoomManager {
       return { ok: false, error: 'Geçersiz senaryo, zorluk veya oyun türü.' };
     }
     this.cleanupStaleRooms();
+    if (this.rooms.size >= MAX_ROOMS) return { ok: false, error: 'Sunucu şu an dolu. Birazdan tekrar dene.' };
     let code = genCode();
     while (this.rooms.has(code)) code = genCode();
     const token = genToken();
@@ -350,8 +360,9 @@ export class RoomManager {
       };
     }
 
-    if (room.status !== 'lobby') {
-      return { ok: false, error: 'Bu sefer zaten başladı (yalnızca kayıtlı oyuncular geri bağlanabilir).' };
+    if (room.status === 'finished') return { ok: false, error: 'Bu sefer sona erdi.' };
+    if (room.status === 'playing') {
+      return this.claimNation(room, playerName) ?? { ok: false, error: 'Bu seferde boş ülke kalmadı.' };
     }
 
     const playable = getScenarioPlayableNations(room.scenario);
@@ -414,6 +425,122 @@ export class RoomManager {
     this.broadcast(room, 'room');
     this.saveSnapshot();
     return { ok: true, room: this.serializeRoomFor(room, token) };
+  }
+
+  /** Başlamış seferde yapay zekânın yönettiği ve kimseye ayrılmamış ülkeler */
+  freeNations(room) {
+    const s = room.engine.state;
+    const now = Date.now();
+    const reserved = new Set(
+      [...room.players.values()]
+        .filter((p) => s.humanNationIds.includes(p.nationId) || now - (p.leftAt ?? room.updatedAt) < RESERVE_MS)
+        .map((p) => p.nationId)
+    );
+    const cities = (id) => Object.values(s.cities).filter((c) => c.nationId === id).length;
+    return getScenarioPlayableNations(room.scenario)
+      .filter((id) => !reserved.has(id) && !s.humanNationIds.includes(id) && cities(id) > 0)
+      .sort((a, b) => cities(b) - cities(a));
+  }
+
+  /** Yeni gelen oyuncu, en güçlü boş ülkeyi yapay zekâdan devralır. Boş ülke yoksa null döner. */
+  claimNation(room, playerName) {
+    const nationId = this.freeNations(room)[0];
+    if (!nationId) return null;
+    for (const [oldToken, p] of room.players) if (p.nationId === nationId) room.players.delete(oldToken);
+    const token = genToken();
+    const name = sanitizeName(playerName);
+    room.players.set(token, { token, name, nationId, connected: false, joinedAt: Date.now() });
+    restoreHuman(room.engine.state, nationId);
+    this.say(room, `⚔ ${name} sefere katıldı ve ${NATIONS[nationId]?.name ?? nationId} yönetimini devraldı.`, nationId);
+    room.version++;
+    room.updatedAt = Date.now();
+    this.broadcast(room, 'state', [], nationId);
+    this.saveSnapshot();
+    return {
+      ok: true,
+      code: room.code,
+      token,
+      room: this.serializeRoomFor(room, token),
+      state: this.buildClientState(room, token),
+      rev: room.rev,
+    };
+  }
+
+  /**
+   * Hemen Oyna: devam eden maçı varsa oraya döner, yoksa en kalabalık açık maça girer.
+   * Uygun maç da yoksa yeni bir canlı Büyük Avrupa maçı açar. Kalan ülkeleri yapay zekâ oynar.
+   */
+  quickPlay({ playerName, code, token } = {}) {
+    const mine = this.rooms.get(String(code ?? '').toUpperCase());
+    const me = mine?.players.get(token);
+    if (me && mine.quick && mine.status === 'playing') {
+      const alive = Object.values(mine.engine.state.cities).some((c) => c.nationId === me.nationId);
+      if (alive) return this.joinRoom(mine.code, { playerName, token });
+    }
+
+    this.cleanupStaleRooms();
+    const now = Date.now();
+    const online = (r) => [...r.players.values()].filter((p) => p.connected).length;
+    const open = [...this.rooms.values()]
+      .filter((r) => {
+        if (!r.quick || r.status !== 'playing') return false;
+        const s = r.engine.state;
+        return (
+          s.humanNationIds.length < QUICK_MAX_PLAYERS &&
+          s.maxTurns - s.turn >= QUICK_MIN_TURNS_LEFT &&
+          // Yeni açılan maçın sahibi olay akışına henüz bağlanmamış olabilir
+          (online(r) > 0 || now - r.createdAt < 15_000)
+        );
+      })
+      .sort((a, b) => online(b) - online(a) || a.createdAt - b.createdAt);
+    for (const room of open) {
+      const joined = this.claimNation(room, playerName);
+      if (joined) return joined;
+    }
+
+    const created = this.createRoom({ playerName, mode: 'live' });
+    if (!created.ok) return created;
+    const room = this.rooms.get(created.code);
+    room.quick = true;
+    room.players.get(created.token).nationId = PLAYABLE_NATION_IDS[Math.floor(Math.random() * PLAYABLE_NATION_IDS.length)];
+    const started = this.startGame(created.code, created.token);
+    if (!started.ok) {
+      this.rooms.delete(created.code);
+      return started;
+    }
+    return { ...started, code: created.code, token: created.token };
+  }
+
+  /** Oyuncu Hemen Oyna maçını bırakır. Ülkesi hemen yapay zekâya geçer ve yeni gelenlere açılır. */
+  leaveQuick(codeRaw, token) {
+    const room = this.rooms.get(String(codeRaw ?? '').trim().toUpperCase());
+    const player = room?.players.get(token);
+    if (!room?.quick || !player) return { ok: false, error: 'Maç bulunamadı.' };
+    room.players.delete(token);
+    room.clients.delete(token);
+    const s = room.engine.state;
+    if (room.status === 'playing' && s.humanNationIds.includes(player.nationId)) {
+      if (removeHuman(s, player.nationId) === 0) room.status = 'finished';
+      this.say(room, `🤖 ${player.name} maçtan ayrıldı. Ülkesini yapay zekâ yönetiyor.`, player.nationId);
+    }
+    if (![...room.players.values()].some((p) => p.connected)) {
+      if (room.status === 'finished') {
+        clearTimeout(room.timer);
+        this.rooms.delete(room.code);
+      } else this.pauseIfEmpty(room);
+      this.saveSnapshot();
+      return { ok: true };
+    }
+    room.version++;
+    room.updatedAt = Date.now();
+    if (room.status === 'finished') this.beginLiveRound(room);
+    else if ([...room.players.values()].some((p) => p.ready) && this.everyoneReady(room)) {
+      this.finishLiveRound(room);
+      return { ok: true };
+    }
+    this.broadcast(room, 'state', [], player.nationId);
+    this.saveSnapshot();
+    return { ok: true };
   }
 
   startGame(codeRaw, token) {
@@ -489,7 +616,10 @@ export class RoomManager {
     if (room.mode !== 'live' || room.status !== 'playing') return;
     for (const p of room.players.values()) p.ready = false;
     room.roundEndsAt = Date.now() + this.liveRoundMs;
-    room.timer = setTimeout(() => this.finishLiveRound(room), this.liveRoundMs);
+    room.timer = setTimeout(() => {
+      if ([...room.players.values()].some((p) => p.connected)) this.finishLiveRound(room);
+      else this.pauseIfEmpty(room);
+    }, this.liveRoundMs);
     room.timer.unref?.();
   }
 
@@ -571,6 +701,17 @@ export class RoomManager {
     let events = [];
     try {
       engine.drainVisualEvents();
+      // Bir turu bağlantısız geçiren oyuncunun ülkesi boş durmaz, dönene kadar yapay zekâ oynar
+      for (const p of room.players.values()) {
+        if (p.connected) p.missed = 0;
+        else if (s.humanNationIds.includes(p.nationId) && s.humanNationIds.length > 1) {
+          p.missed = (p.missed ?? 0) + 1;
+          if (p.missed >= 2) {
+            removeHuman(s, p.nationId);
+            this.say(room, `🤖 ${p.name} bağlantısını kaybetti. Dönene kadar ülkesini yapay zekâ yönetiyor.`, p.nationId);
+          }
+        }
+      }
       engine.resolveLiveRound();
       events = engine.drainVisualEvents();
       for (const id of [...s.humanNationIds]) {
@@ -780,10 +921,12 @@ export class RoomManager {
     room.updatedAt = Date.now();
     if (room.mode === 'live' && room.status === 'playing' && !room.timer) this.beginLiveRound(room);
     const s = room.engine?.state;
-    if (s && room.mode === 'turn' && room.status === 'playing') {
+    player.missed = 0;
+    if (s && room.status === 'playing') {
       const mine = player.nationId;
       if (!s.humanNationIds.includes(mine) && Object.values(s.cities).some((c) => c.nationId === mine)) {
         restoreHuman(s, mine);
+        player.ready = false;
         this.say(room, `👋 ${player.name} geri döndü ve ülkesinin yönetimini aldı.`, mine);
       }
       this.armTurn(room);
@@ -822,6 +965,7 @@ export class RoomManager {
         if (set.size === 0) {
           room.clients.delete(token);
           player.connected = false;
+          player.leftAt = Date.now();
           this.pauseIfEmpty(room);
           this.armTurn(room);
           const waitingOnHim = room.mode === 'live' && room.status === 'playing' && room.timer &&

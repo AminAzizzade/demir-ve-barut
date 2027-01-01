@@ -26,6 +26,7 @@ export interface MenuViewState {
   saveMeta: SaveMeta | null;
   onlineMode: OnlineMode;
   onlineTurnLimit: number;
+  quickBusy: boolean;
   onlineRoom: OnlineRoomSnapshot | null;
   onlineOpenRooms: OpenRoomSummary[];
   onlineSavedSession: SavedOnlineSession | null;
@@ -54,6 +55,9 @@ export interface MenuCallbacks {
   onPickNation: (nation: PlayableNationId) => void;
   onPickOnlineMode: (mode: OnlineMode) => void;
   onPickTurnLimit: (seconds: number) => void;
+  onPlayerName: (name: string) => void;
+  /** `fresh`: eldeki maçı bırakıp yenisini arar */
+  onQuickPlay: (fresh: boolean) => void;
   onPickDifficulty: (diff: Difficulty) => void;
   onStartCampaign: () => void;
   onContinueSave: () => void;
@@ -94,7 +98,16 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
             Dört çağ boyunca devletini yönet, ordularını hazırla ve Avrupa’nın sınırlarını değiştir.
           </p>
           <div class="menu-actions">
-            <button id="mm-new" class="btn end-turn-btn menu-big-btn">⚔ Yeni Sefer Başlat</button>
+            <div class="quick-play">
+              <input id="mm-name" type="text" maxlength="24" value="${escapeHtml(mv.onlinePlayerName)}" placeholder="Komutan adın" aria-label="Komutan adın" />
+              <button id="mm-quick" class="btn end-turn-btn menu-big-btn" ${mv.quickBusy ? 'disabled' : ''}>
+                ${mv.quickBusy ? '⏳ Maç aranıyor…' : mv.onlineSavedSession?.quick ? '⚡ Maçına Dön' : '⚡ Hemen Oyna'}
+                <small class="btn-sub">Büyük Avrupa • Herkes aynı anda • 40 tur</small>
+              </button>
+              ${mv.onlineSavedSession?.quick && !mv.quickBusy ? '<button id="mm-quick-new" class="btn small secondary">Maçı bırak, yenisini bul</button>' : ''}
+            </div>
+            ${mv.onlineStatusMsg ? `<div class="online-notice">${escapeHtml(mv.onlineStatusMsg)}</div>` : ''}
+            <button id="mm-new" class="btn cmd-btn menu-big-btn">⚔ Tek Kişilik Sefer</button>
             <button id="mm-online" class="btn cmd-btn menu-big-btn">
               🌐 Online Çok Oyunculu
               <small class="btn-sub">Oda kur • Arkadaşla oyna • Kalan ülkeler AI</small>
@@ -113,6 +126,13 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
         </div>
       `;
 
+      const nameEl = document.getElementById('mm-name') as HTMLInputElement;
+      nameEl.addEventListener('input', () => cb.onPlayerName(nameEl.value));
+      nameEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') cb.onQuickPlay(false);
+      });
+      document.getElementById('mm-quick')?.addEventListener('click', () => cb.onQuickPlay(false));
+      document.getElementById('mm-quick-new')?.addEventListener('click', () => cb.onQuickPlay(true));
       document.getElementById('mm-new')?.addEventListener('click', cb.onGoSetup);
       document.getElementById('mm-online')?.addEventListener('click', cb.onGoOnline);
       document.getElementById('mm-continue')?.addEventListener('click', cb.onContinueSave);
@@ -513,8 +533,10 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
         <p class="event-desc">
           ${
             won
-              ? 'Tüm düşman başkentleri ele geçirildi. Ordularınız ve diplomasiniz Avrupa tarihinde yeni bir çağ açtı.'
-              : 'Başkentiniz düştü. Yeni bir strateji ve daha sağlam ikmal hatlarıyla tekrar deneyebilirsiniz.'
+              ? mv.onlineRoom ? 'Seferi en güçlü devlet olarak tamamladınız.' : 'Tüm düşman başkentleri ele geçirildi. Ordularınız ve diplomasiniz Avrupa tarihinde yeni bir çağ açtı.'
+              : mv.onlineRoom && ownedCities > 0
+                ? 'Tur sınırı doldu ve en yüksek puanı rakibiniz aldı.'
+                : 'Başkentiniz düştü. Yeni bir strateji ve daha sağlam ikmal hatlarıyla tekrar deneyebilirsiniz.'
           }
         </p>
         <div class="stat-grid-3" style="margin:14px 0">
@@ -523,12 +545,13 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
           <div class="mini-stat"><span>Teknoloji</span><strong>${player.unlockedTechs.length} (Çağ ${player.era})</strong></div>
         </div>
         <div class="btn-row" style="justify-content:center; margin-top:14px">
-          <button id="go-restart" class="btn end-turn-btn">↺ Tekrar Oyna</button>
+          ${mv.onlineRoom ? '<button id="go-quick" class="btn end-turn-btn">⚡ Yeni Maç Bul</button>' : '<button id="go-restart" class="btn end-turn-btn">↺ Tekrar Oyna</button>'}
           <button id="go-home" class="btn secondary">🏛 Ana Menüye Dön</button>
         </div>
       </div>
     `;
     document.getElementById('go-restart')?.addEventListener('click', cb.onRestartCampaign);
+    document.getElementById('go-quick')?.addEventListener('click', () => cb.onQuickPlay(true));
     document.getElementById('go-home')?.addEventListener('click', cb.onReturnToMainMenu);
   }
 }

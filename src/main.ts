@@ -108,6 +108,8 @@ let onlineChatOpen = false;
 let onlineActionBusy = false;
 let onlineCameraCentered = false;
 let lastOnlineVersion = 0;
+let lastOnlineCode = '';
+let quickBusy = false;
 const ONLINE_ROUND_ANIMATION_MS = 2800;
 
 function wrapEngineForOnline(realEngine: GameEngine): GameEngine {
@@ -151,6 +153,11 @@ function applyOnlineState(
   visualEvents: VisualActionEvent[],
   actorNationId: string | null
 ): void {
+  if (room.code !== lastOnlineCode) {
+    lastOnlineCode = room.code;
+    lastOnlineVersion = 0;
+    onlineCameraCentered = false;
+  }
   const wasInLobby = menuScreen === 'online' || !onlineCameraCentered;
   const live = room.mode === 'live';
   const turnPassed =
@@ -179,7 +186,7 @@ function applyOnlineState(
       camera.zoom = room.scenario === 'grand_europe' ? 0.88 : 1;
       centerCameraOnPlayerCapital();
       onlineCameraCentered = true;
-      showToast(`🌐 Online sefer başladı! Ülken: ${NATIONS[room.myNationId ?? '']?.name ?? ''}`);
+      showToast(`${room.quick ? '⚡ Maça girdin' : '🌐 Online sefer başladı'}! Ülken: ${NATIONS[room.myNationId ?? '']?.name ?? ''}`);
     }
   }
   recomputeSelection();
@@ -199,6 +206,12 @@ const mp = new MultiplayerClient({
     if (menuScreen === 'none' && !onlineChatOpen && msg.sender !== mp.room?.myName) {
       showToast(`💬 ${msg.sender}: ${msg.text}`);
     }
+    draw();
+  },
+  onRoomLost: () => {
+    clearTransientUI();
+    menuScreen = 'home';
+    onlineStatusMsg = '⚠ Bu maç artık açık değil. Yeni bir maça girebilirsin.';
     draw();
   },
   onConnectionChange: (conn) => {
@@ -239,7 +252,7 @@ function renderOnlineOverlay(): void {
   const clock = `<span id="online-clock">${onlineClockText()}</span>`;
   const away = room.players.some((p) => p.nationId === room.activeNationId && !p.connected);
   const turnText = room.mode === 'live'
-    ? `${room.isMyTurn ? '🟢 OYNA' : '✔ HAZIR'} · Tur ${engine.state.turn}${engine.state.maxTurns ? `/${engine.state.maxTurns}` : ''}
+    ? `${room.isMyTurn ? '🟢 OYNA' : room.players.some((p) => p.isMe && p.bot) ? '☠ DEVLETİN YIKILDI' : '✔ HAZIR'} · Tur ${engine.state.turn}${engine.state.maxTurns ? `/${engine.state.maxTurns}` : ''}
        <span id="online-clock">${onlineClockText()}</span> Hazır ${fighting.filter((p) => p.ready).length}/${fighting.length}`
     : room.isMyTurn
     ? `🟢 SIRA SENDE (${myName}) ${clock}`
@@ -1788,6 +1801,7 @@ function draw(): void {
       selectedScenario,selectedEra,
       onlineMode,
       onlineTurnLimit,
+      quickBusy,
       selectedNation,
       selectedDifficulty,
       pauseOpen,
@@ -1886,6 +1900,26 @@ function draw(): void {
         void navigator.clipboard?.writeText(url);
         showToast(`🔗 Davet linki kopyalandı: ${url}`);
       },
+      onPlayerName: (name) => {
+        onlinePlayerName = name;
+      },
+      onQuickPlay: (fresh) => {
+        if (quickBusy) return;
+        quickBusy = true;
+        onlineStatusMsg = '';
+        draw();
+        const start = async () => {
+          if (fresh) await mp.leaveQuick();
+          const res = await mp.quickPlay(onlinePlayerName.trim() || 'Komutan');
+          quickBusy = false;
+          if (!res.ok) {
+            menuScreen = 'home';
+            onlineStatusMsg = `⚠ ${res.error}`;
+          }
+          draw();
+        };
+        void start();
+      },
       onPickTurnLimit: (seconds) => {
         onlineTurnLimit = seconds;
         draw();
@@ -1943,6 +1977,10 @@ function draw(): void {
         draw();
       },
       onRestartCampaign: () => {
+        if (mp.isActive()) {
+          showToast('Online maç yeniden başlatılamaz.');
+          return;
+        }
         engine = new GameEngine(createSelectedScenario());
         clearTransientUI();
         pauseOpen = false;

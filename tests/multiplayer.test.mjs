@@ -456,3 +456,97 @@ test('Tur süresi dolunca sıra geçer, sınırsız seçilirse süre işlemez', 
   assert.equal(g.room.timer, null);
   assert.equal(g.mgr.createRoom({ playerName: 'X', turnLimit: 7 }).ok, false);
 });
+
+// ===== HEMEN OYNA =====
+function quickLobby(options) {
+  const mgr = new RoomManager(null, options);
+  const enter = (playerName, extra = {}) => {
+    const r = mgr.quickPlay({ playerName, ...extra });
+    if (r.ok) mgr.rooms.get(r.code).players.get(r.token).connected = true;
+    return r;
+  };
+  return { mgr, enter };
+}
+const stopAll = (mgr) => { for (const r of mgr.rooms.values()) clearTimeout(r.timer); };
+
+test('Hemen Oyna: ilk oyuncu maç açar, sonrakiler aynı maçta farklı ülkeleri devralır, 8. oyuncuya yeni maç açılır', () => {
+  const { mgr, enter } = quickLobby();
+  const players = Array.from({ length: 8 }, (_, i) => enter(`Oyuncu ${i + 1}`));
+  assert.ok(players.every((p) => p.ok));
+  const first = players.slice(0, 7);
+  assert.equal(new Set(first.map((p) => p.code)).size, 1);
+  assert.notEqual(players[7].code, first[0].code);
+  const room = mgr.rooms.get(first[0].code);
+  const nations = first.map((p) => room.players.get(p.token).nationId);
+  assert.equal(new Set(nations).size, 7);
+  assert.deepEqual([...room.engine.state.humanNationIds].sort(), [...nations].sort());
+  for (const p of first) {
+    const id = room.players.get(p.token).nationId;
+    assert.equal(room.engine.state.nations[id].isAI, false);
+    assert.equal(p.state.playerNationId, id);
+    assert.equal(mgr.handleAction(p.code, p.token, 'setAllCitiesTax', ['war']).ok, true);
+  }
+  stopAll(mgr);
+});
+
+test('Hemen Oyna: arkadaş odalarına ve bitmek üzere olan maçlara girilmez', () => {
+  const { mgr, enter } = quickLobby();
+  const priv = mgr.createRoom({ playerName: 'Ev sahibi', mode: 'live' });
+  mgr.startGame(priv.code, priv.token);
+  mgr.rooms.get(priv.code).players.get(priv.token).connected = true;
+  const a = enter('A');
+  assert.notEqual(a.code, priv.code);
+  mgr.rooms.get(a.code).engine.state.turn = 31;
+  assert.notEqual(enter('B').code, a.code);
+  stopAll(mgr);
+});
+
+test('Hemen Oyna: yarım kalan maça dönülür, bırakılan ülke yapay zekâya geçer ve yeniden verilir', () => {
+  const { mgr, enter } = quickLobby();
+  const a = enter('A'), b = enter('B');
+  const room = mgr.rooms.get(a.code), B = room.players.get(b.token).nationId;
+  const back = enter('B', { code: b.code, token: b.token });
+  assert.deepEqual([back.code, back.token], [b.code, b.token]);
+  assert.equal(room.players.size, 2);
+
+  assert.equal(mgr.leaveQuick(b.code, b.token).ok, true);
+  assert.equal(room.engine.state.nations[B].isAI, true);
+  assert.equal(mgr.handleAction(b.code, b.token, 'endTurn', []).ok, false);
+  const c = enter('C');
+  assert.equal(c.code, a.code);
+  assert.equal(c.reconnected, undefined);
+
+  mgr.leaveQuick(c.code, c.token);
+  mgr.leaveQuick(a.code, a.token);
+  assert.equal(mgr.rooms.has(a.code), false, 'Boşalan maç silinir');
+  stopAll(mgr);
+});
+
+test('Hemen Oyna: kopan oyuncunun ülkesi 2 tur sonra yapay zekâya geçer, 5 dakika ona ayrılır', () => {
+  const { mgr, enter } = quickLobby();
+  const a = enter('A'), b = enter('B');
+  const room = mgr.rooms.get(a.code), s = room.engine.state, gone = room.players.get(b.token), B = gone.nationId;
+  gone.connected = false;
+  gone.leftAt = Date.now();
+  for (let i = 0; i < 2; i++) {
+    answerAll({ mgr, room, act: (t, m, ...args) => mgr.handleAction(a.code, t, m, args), nationOf: (t) => room.players.get(t).nationId }, a.token);
+    assert.equal(mgr.handleAction(a.code, a.token, 'endTurn', []).ok, true);
+  }
+  assert.equal(s.nations[B].isAI, true);
+  assert.equal(mgr.freeNations(room).includes(B), false);
+  gone.leftAt -= 6 * 60_000;
+  assert.equal(mgr.freeNations(room).includes(B), Object.values(s.cities).some((c) => c.nationId === B));
+  stopAll(mgr);
+});
+
+test('Başlamış arkadaş maçına kodla girilir, biten maça girilmez', () => {
+  for (const mode of ['live', 'turn']) {
+    const g = startRoom(['Ahmet'], 'grand_europe', mode);
+    const late = g.mgr.joinRoom(g.room.code, { playerName: 'Geç kalan' });
+    assert.equal(late.ok, true);
+    assert.equal(g.state.humanNationIds.length, 2);
+    clearTimeout(g.room.timer);
+    g.room.status = 'finished';
+    assert.equal(g.mgr.joinRoom(g.room.code, { playerName: 'X' }).ok, false);
+  }
+});

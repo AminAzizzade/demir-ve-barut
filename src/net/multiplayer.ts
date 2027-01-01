@@ -34,6 +34,8 @@ export interface OnlineRoomSnapshot {
   mode: OnlineMode;
   /** Sıra tabanlı modda tur süresi (saniye). 0: sınırsız */
   turnLimit: number;
+  /** Hemen Oyna maçı: dileyen herkes katılabilir */
+  quick: boolean;
   /** Turun kalan süresi. Süre işlemiyorsa null */
   roundMsLeft: number | null;
   status: 'lobby' | 'playing' | 'finished';
@@ -64,6 +66,8 @@ export interface SavedOnlineSession {
   code: string;
   token: string;
   playerName: string;
+  /** Hemen Oyna maçı */
+  quick?: boolean;
 }
 
 const MP_SESSION_KEY = 'demir_ve_barut_mp_session_v1';
@@ -95,7 +99,11 @@ export interface MultiplayerHandlers {
   onState: (room: OnlineRoomSnapshot, state: GameState, visualEvents: VisualActionEvent[], actorNationId: string | null) => void;
   onChat: (msg: OnlineChatMessage, room: OnlineRoomSnapshot) => void;
   onConnectionChange: (connected: boolean) => void;
+  /** Maç sunucuda artık yok (sona erdi veya sunucu yeniden başladı) */
+  onRoomLost: () => void;
 }
+
+const NETWORK_ERROR = 'Sunucuya bağlanılamadı.';
 
 export class MultiplayerClient {
   public code: string | null = null;
@@ -180,7 +188,12 @@ export class MultiplayerClient {
       this.code = data.code;
       this.token = data.token;
       this.room = data.room;
-      saveOnlineSession({ code: data.code, token: data.token, playerName: data.room?.myName ?? playerName });
+      saveOnlineSession({
+        code: data.code,
+        token: data.token,
+        playerName: data.room?.myName ?? playerName,
+        quick: Boolean(data.room?.quick),
+      });
       this.connectStream();
       if (data.state) {
         this.receiveFull(data.room, data.state, data.rev);
@@ -189,7 +202,56 @@ export class MultiplayerClient {
       }
       return { ok: true, reconnected: Boolean(data.reconnected), state: data.state ?? null };
     } catch {
-      return { ok: false, error: 'Sunucuya bağlanılamadı.' };
+      return { ok: false, error: NETWORK_ERROR };
+    }
+  }
+
+  /** Açık bir maça girer, yoksa yeni maç açar. Yarım kalan Hemen Oyna maçı varsa ona döner. */
+  public async quickPlay(playerName: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const saved = loadSavedOnlineSession();
+      const res = await fetch('/api/quick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerName, code: saved?.code, token: saved?.token }),
+      });
+      const data = await res.json();
+      if (!data.ok) return { ok: false, error: data.error ?? 'Maç bulunamadı.' };
+      this.disconnect();
+      this.code = data.code;
+      this.token = data.token;
+      this.room = data.room;
+      saveOnlineSession({ code: data.code, token: data.token, playerName, quick: true });
+      this.connectStream();
+      this.receiveFull(data.room, data.state, data.rev);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: NETWORK_ERROR };
+    }
+  }
+
+  /** Hemen Oyna maçını bırakır, ülke yapay zekâya geçer. */
+  public async leaveQuick(): Promise<void> {
+    const saved = loadSavedOnlineSession();
+    this.disconnect(true);
+    if (!saved?.quick) return;
+    await fetch(`/api/rooms/${encodeURIComponent(saved.code)}/leave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: saved.token }),
+    }).catch(() => undefined);
+  }
+
+  /** Sunucu akışı kalıcı olarak kapattı: ya sunucu yeniden başlıyor ya da maç artık yok. */
+  private async recover(es: EventSource): Promise<void> {
+    await new Promise((r) => window.setTimeout(r, 2500));
+    if (this.es !== es || !this.code || !this.token) return;
+    const res = await this.joinRoom(this.code, '', this.token);
+    if (res.ok || this.es !== es) return;
+    if (res.error === NETWORK_ERROR) void this.recover(es);
+    else {
+      this.disconnect(true);
+      this.handlers.onRoomLost();
     }
   }
 
@@ -311,6 +373,7 @@ export class MultiplayerClient {
     es.onerror = () => {
       this.connected = false;
       this.handlers.onConnectionChange(false);
+      if (es.readyState === EventSource.CLOSED) void this.recover(es);
     };
     es.addEventListener('sync', (ev) => {
       const data = JSON.parse((ev as MessageEvent).data);

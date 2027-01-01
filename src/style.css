@@ -2840,3 +2840,10 @@ dialog.research-complete {
 #main-menu-overlay .online-mini-picks .btn.active:hover {
   background: #e0b04a !important; border-color: #ffe29a !important; color: #1b1305 !important; text-shadow: none;
 }
+.quick-play { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
+.quick-play input {
+  width: 100%; box-sizing: border-box; padding: 11px 14px; border-radius: 10px; text-align: center;
+  border: 1px solid #8a6a2f; background: #0b1220; color: #fff; font-size: 16px; font-weight: 600;
+}
+#main-menu-overlay .quick-play .btn-sub { color: #3a2a08 !important; opacity: 1; text-shadow: none; }
+#main-menu-overlay #mm-new.cmd-btn { background: #17302b !important; color: #f5efe0 !important; border-color: #3c6a5c !important; }
