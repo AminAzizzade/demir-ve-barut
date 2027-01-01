@@ -1,0 +1,55 @@
+# Demir ve Barut
+
+1806 Avrupa'sında geçen, altıgen haritalı sıra tabanlı strateji oyunu. TypeScript ile yazıldı, tarayıcıda çalışır. Hedef: 6-7 kişinin linke tıklayıp birlikte oynadığı, .io tarzı bir web oyunu.
+
+**Güncel durum, sıradaki işler ve açık kararlar: [docs/DURUM.md](docs/DURUM.md).** İşe başlamadan önce oku, bir iş bitince güncelle.
+
+## Kullanıcıyla çalışma
+
+- Türkçe yaz. Kısa ve sade anlat.
+- Oyundaki bütün metinler ve kod yorumları Türkçe.
+
+## Komutlar
+
+```
+npm install
+npm run dev      # derler ve http://localhost:5173 adresinde açar
+npm run build    # yalnızca tsc
+npm test         # derler ve bütün testleri çalıştırır (yaklaşık 1-2 dakika)
+```
+
+Node 20 veya üstü gerekir. Tek bağımlılık `typescript`. Arayüz kütüphanesi yok.
+
+## Yapı
+
+| Yer | Görevi |
+|---|---|
+| `src/core/engine.ts` | Oyun motoru, bütün kurallar. Hem tarayıcıda hem sunucuda çalışır |
+| `src/core/systems/` | Diplomasi, yapay zekâ, muharebe, ekonomi gibi alt sistemler |
+| `src/core/systems/players.ts` | Birden çok insan oyuncu: `switchPlayer`, gelen kutuları, teklif sırası |
+| `src/data/` | Ülkeler, birlikler, teknolojiler, senaryolar |
+| `src/renderer/` | Canvas haritası ve kamera |
+| `src/ui/` | HTML paneller: `hud`, `cityView`, `techView`, `diplomacyView`, `council`, `menus` |
+| `src/main.ts` | Girdi, çizim döngüsü, arayüz ile motorun bağlantısı |
+| `src/mobile.css` | Telefon düzeninin tamamı. CSS dosyaları içinde en son yüklenir |
+| `src/net/` | Online istemci, izinli komut listesi, durum farkı |
+| `server.mjs`, `server/rooms.mjs` | HTTP sunucusu, odalar, SSE yayını |
+
+## Online nasıl çalışır
+
+- Kararı sunucu verir. İstemci komutu `POST /api/rooms/:kod/action` ile yollar. Sunucu aynı motoru `dist/` içinden çalıştırır ve yeni durumu SSE ile herkese gönderir.
+- İlk mesaj tam durumdur, sonrakiler yalnızca farktır (`src/net/statePatch.ts`).
+- Yeni bir oyuncu komutu eklerken adını `src/net/onlineActions.ts` listesine yaz. Argümanları farklıysa `server/rooms.mjs` içindeki `ARG_CHECKS` ve `MAX_ARGS` alanlarına da bak.
+- `turn` modu: oyuncular sırayla oynar. Süre sınırsız, 90, 180 veya 300 saniye olabilir, varsayılan 180.
+- `live` modu: herkes aynı anda oynar. Tur 60 saniye, maç 40 tur. Turu `engine.resolveLiveRound()` kapatır.
+- Hemen Oyna (`POST /api/quick`): açık bir canlı maça sokar, yoksa yeni maç kurar. En çok 7 oyuncu.
+- Bağlantısı kopan oyuncunun ülkesini yapay zekâ yönetir, oyuncu dönünce geri alır.
+
+## Dikkat
+
+- Oyuncu adı ve sohbet gibi kullanıcı metinlerini `innerHTML` içine koymadan önce `escapeHtml` (`src/ui/html.ts`) ile temizle.
+- Sunucu yalnızca izinli dosyaları dışarı açar (`isPublicFile`). Yeni bir klasör eklersen orayı da güncelle.
+- CSS veya `main.ts` değişince `index.html` içindeki `?v=` sayısını artır.
+- Arayüz değişikliğini masaüstünde ve telefonda (390×844 dik, 844×390 yatay) gözle kontrol et.
+- Dokunmatik ekranda fareyle üzerine gelme yok. Saldırıda ilk dokunuş tahmini gösterir, ikincisi saldırır.
+- `/data/` çalışan maçların kaydıdır. `/dist/`, `/output/` ve `/data/` git'e girmez.
