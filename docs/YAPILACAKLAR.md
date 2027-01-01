@@ -1,0 +1,178 @@
+# Yapılacaklar
+
+Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı maçı sorunsuz oynaması.
+
+İşleri sırayla yap. Bir iş, altındaki **Bitti sayılır** maddelerinin hepsi gerçekten denenmeden işaretlenmez.
+
+## Her iş için kurallar
+
+1. Değiştireceğin kodu önce oku. Buradaki yer adları başlangıç noktasıdır, kod değişmiş olabilir.
+2. Kural veya sunucu değişikliğinde önce eksikliği gösteren testi yaz ve kaldığını gör. Sonra düzelt ve geçtiğini gör.
+3. `npm test` çalıştır. Başlangıçta 271 test var ve hepsi geçiyor. Test silme, atlama veya beklentisini gevşetme. Bir beklenti gerçekten eskidiyse nedenini kayda yaz.
+4. Ekranı değiştiren işi tarayıcıda aç ve gözle bak: masaüstü 1400×850, telefon 390×844 ve 844×390. Konsolda hata olmamalı.
+5. Yaptığın değişikliği baştan sona bir kez daha oku: sıra tabanlı modu, canlı modu veya tek kişilik oyunu bozuyor mu?
+6. Her işi ayrı kaydet (commit). Bu dosyada işaretle ve altına kısa bir **Kanıt** satırı yaz: ne çalıştırdın, sonuç ne oldu.
+7. Denemediğin şeye "çalışıyor" deme. Yapamadıysan nedenini yaz.
+8. `git push` Render'daki sunucuyu yeniden başlatır ve süren maçları silebilir. Göndermeden önce `/healthz` içindeki `rooms` sayısına bak, 0 değilse kullanıcıya sor.
+9. `👤` işaretli adımları kullanıcı yapar. Ne yapacağını tek tek söyle, beklerken sıradaki işe geç.
+
+---
+
+## A. Yayına almak
+
+### [ ] 1. Başlangıç kontrolü
+
+- `git status` temiz olmalı (`Claude outputs/` klasörü önemsiz, kaydetme). Dal `online-modlar` olmalı.
+- `npm install`, `npm run build`, `npm test`.
+
+**Bitti sayılır:** 271 test geçti, `npm run dev` ile oyun açıldı, tek kişilik oyunda bir tur oynandı.
+
+### [ ] 2. Yedi oyunculu tam maç denemesi
+
+Şimdiye kadar en çok üç oyuncuyla denendi. `scripts/` içine, sunucuya HTTP ve SSE ile bağlanan yedi sahte oyuncu kuran bir betik yaz. Gerçek komutlar göndersinler: yürüyüş, saldırı, asker üretimi, araştırma, teklif ve yanıt.
+
+- Canlı modda 40 turluk maçı sonuna kadar oynat. Tur süresini `RoomManager` içindeki `liveRoundMs` seçeneğiyle kısalt.
+- Sıra tabanlı modda en az 10 tam tur oynat.
+- Maç sırasında bir oyuncuyu kopar ve geri getir, bir kez de sunucuyu yeniden başlat.
+- Ölç: tur kapanışının işlemci süresi, oyuncu başına gönderilen veri, bellek.
+- Render'ın ücretsiz planı 0.1 işlemci ve 512 MB bellek verir. Güçlü bir bilgisayarda yapılan ölçümde canlı tur kapanışı yedi insanla yaklaşık 0,2-0,4 saniye, tek insanla 0,5-1,2 saniye işlemci süresi tuttu. Render'da bu kabaca 2-4 ve 5-12 saniyelik donma demektir, o sırada sunucudaki bütün maçlar bekler. Denemeyi işlemciyi kısıtlayarak da yap (örneğin `docker run --cpus=0.1 --memory=512m`, `Dockerfile` hazır). Tek insanlı maçı da ölç, orada yapay zekâ daha çok iş yapıyor.
+- Donma uzunsa önce en pahalı işlevleri profille bul. Hızlandırırken oyun sonucunu değiştirme.
+
+**Bitti sayılır:**
+- İki mod da hatasız bitti, sunucu hiç çökmedi.
+- Her turda yedi oyuncunun gördüğü ortak durum sunucudakiyle birebir aynı.
+- Bellek 512 MB'ın rahatça altında kaldı.
+- 0.1 işlemciyle tur kapanışı ölçüldü. 5 saniyeyi geçiyorsa hızlandırıldı ya da kullanıcıya seçenekleriyle anlatıldı.
+- Ölçümler Kanıt satırında.
+
+### [ ] 3. Maç sürerken sunucu uyumasın
+
+**Sorun:** Render'ın ücretsiz planı 15 dakika yeni istek gelmezse sunucuyu kapatır ve diski siler. Oyuncular yalnızca açık SSE bağlantısıyla bekliyorsa yeni istek gitmez. Süresiz sıra tabanlı maçta herkes düşünürken maç kaybolabilir.
+
+- Oyuncu bir maçtayken istemci birkaç dakikada bir küçük bir istek göndersin. Menüde beklerken göndermesin, yoksa aylık ücretsiz süre boşa gider.
+- Arka plandaki telefon sekmesi zamanlayıcıları durdurabilir. En az bir oyuncunun sekmesi açıkken çalışması yeterli.
+
+**Bitti sayılır:** Maçtayken isteğin gittiği, maçtan çıkınca durduğu tarayıcıda görüldü. Gerçek sunucudaki 20 dakikalık deneme 6. işte yapılır.
+
+### [ ] 4. GitHub'a gönder
+
+`git push -u origin online-modlar`. Giriş isterse 👤 kullanıcı yapar. `main` dalına dokunma.
+
+**Bitti sayılır:** `git ls-remote origin online-modlar` ile `git rev-parse HEAD` aynı değeri verdi.
+
+### [ ] 5. Render'da yayınla 👤
+
+Kullanıcıyı adım adım yönlendir: https://render.com/deploy?repo=https://github.com/AminAzizzade/demir-ve-barut/tree/online-modlar
+
+- Ayarlar `render.yaml` içinde hazır, ücretsiz plan seçili. Kart bilgisi veya ücretli plan isterse dur ve kullanıcıya sor.
+- Kurulum hata verirse Render günlüğünü iste, nedenini bul, düzelt.
+
+**Bitti sayılır:** Kullanıcı `...onrender.com` adresini verdi, adres `docs/DURUM.md` içine yazıldı ve `/healthz` `ok: true` döndü.
+
+### [ ] 6. Yayındaki oyunu kontrol et
+
+Yerelde değil, gerçek adreste dene:
+
+- Ana sayfa, harita ve görseller açılıyor, 404 yok.
+- Hemen Oyna: iki ayrı tarayıcı aynı maça giriyor.
+- Oda kur, `?room=KOD` davet linkiyle katıl, iki modda da birkaç tur oyna.
+- Sohbet, teklif gönderme ve yanıtlama çalışıyor.
+- Sayfa yenilenince oyuncu maçına dönüyor.
+- Maç hamle yapılmadan 20 dakika açık bırakılınca kaybolmuyor. Bağlantı koparsa kendiliğinden geri geliyor.
+- Telefon boyutunda aynı akış çalışıyor.
+
+**Bitti sayılır:** Maddelerin hepsi gerçek adreste denendi.
+
+### [ ] 7. Gerçek telefon ve arkadaş maçı 👤
+
+- Kullanıcı kendi telefonunda açar, mümkünse bir iPhone ve bir Android. Bakılacaklar: iki parmakla yakınlaştırma, alttaki düğmeler, klavye açılınca sohbet, yan çevirme, şehir ve teknoloji ekranları.
+- Ardından arkadaşlarıyla bir maç oynar.
+
+**Bitti sayılır:** Bildirilen her sorun bu dosyanın sonundaki listeye yazıldı, düzeltildi ve kullanıcı yeniden denedi.
+
+---
+
+## B. Oyunu sağlamlaştırmak
+
+7. iş kullanıcıyı beklerken bunlara başlanabilir.
+
+### [ ] 8. Canlı modda temas kuralı
+
+**Sorun:** Komut sunucuya ulaştığı anda uygulanıyor. Saldırıya uğrayacak ordu hızlı davranırsa bedelsiz kaçıyor.
+
+**Kural:**
+- Yalnızca canlı modda ve kara birliklerinde geçerli.
+- Savaşta olduğu bir düşman kara birliğine bitişik olan birlik **temastadır**.
+- Temastaki birlik bir turda en çok 1 kare yürür ve ayrılırken o anki canının %10'unu kaybeder. Bu kayıp birliği yok etmez.
+- Saldırmak serbesttir ve bedel getirmez.
+- Yapay zekâ için de aynısı geçerlidir.
+
+**Yapılacaklar:**
+- Yürünebilir kareler `src/core/hex/pathfinding.ts` içinde iki ayrı işlevde hesaplanıyor: `getReachablePaths` ve `getReachableHexes`. Kural ikisinde de aynı olmalı. Düşmana bitişik kareye girince durma kuralı zaten var, onu bozma.
+- Bedeli `engine.moveUnit` uygular. Otomatik yürüyüş ve ordu yürüyüşü (`march`, `marchFollowers`) de bu kurala uymalı.
+- Motor canlı modda olduğunu durumdan anlamalı. Eski kayıtlar açılmaya devam etmeli.
+- Seçili birlik temastaysa ekranda görünsün, kaçış bedeli yürümeden önce yazsın. Oyun içi rehbere ekle.
+
+**Bitti sayılır:** Testler şunları doğruluyor: temasta 1 kare sınırı ve bedel var, temas yokken değişiklik yok, barıştaki komşu temas sayılmıyor, sıra tabanlı ve tek kişilik oyun aynı, otomatik yürüyüş kuralı delmiyor. 2. işteki maç betiği yeniden geçti.
+
+### [ ] 9. Rakibin gizli bilgisini gönderme
+
+**Sorun:** `server/rooms.mjs` içindeki `flattenShared` bütün ülkelerin durumunu herkese yolluyor. Tarayıcı araçlarını açan biri rakibin altınını, araştırmasını, üretim sırasını ve yürüyüş hedeflerini görebiliyor.
+
+**Yapılacaklar:**
+- Haritadaki birlikler ve şehirler herkese açık kalır, oyunda savaş sisi yok.
+- Gizlenecekler: diğer insan oyuncuların kaynakları, araştırmaları, üretim sıraları, yedekleri, otomatik yürüyüş hedefleri ve ordu planları.
+- Önce istemcinin başka ülkelerin hangi alanlarını okuduğunu çıkar (`src/ui/diplomacyView.ts`, `hud.ts`, motorun istemcide çalışan tahminleri). Ekranda bilerek gösterilen "Ulusal güç" gibi değerler çalışmaya devam etmeli. Gerekirse sunucu hazır değeri göndersin.
+- Ortak fark herkese aynı gidiyor. Gizli alanları ortak farktan çıkar, sahibine `personal` bölümünde yolla.
+- Günlük kayıtları (`logs`) ve görsel olaylar da bilgi sızdırmasın.
+
+**Bitti sayılır:** Bir test, A oyuncusuna giden bütün mesajlarda B'nin gizli alanlarının olmadığını doğruluyor. İlk mesaj, fark, yeniden bağlanma ve ülke devralma ayrı ayrı denendi. Diplomasi ekranı iki modda da düzgün. 2. işteki betik yeniden geçti.
+
+### [ ] 10. Kötüye kullanım koruması
+
+**Sorun:** İstek sayısında sınır yok. Biri sunucuyu oda veya mesajla doldurabilir.
+
+**Yapılacaklar:**
+- Oda kurma, katılma ve Hemen Oyna için adres başına sınır. Komut ve sohbet için oyuncu başına sınır. Aynı oyuncunun açık SSE bağlantısına da sınır.
+- Aynı evdeki 7 kişi aynı adresten bağlanır, sınırlar onları engellememeli.
+- Render bir vekil sunucunun arkasında çalışır. Gerçek adresi `x-forwarded-for` başlığından doğru al, sahte başlığa kanma.
+- Sınırı aşana 429 ve Türkçe bir mesaj dön.
+- Boş ve bitmiş odaların silindiğini kontrol et.
+
+**Bitti sayılır:** Testler sınırın çalıştığını ve aynı adresten 7 oyunculu normal maçın engellenmediğini gösteriyor.
+
+### [ ] 11. Zayıf internet
+
+- İlk açılışta inen toplam boyutu ölç. `assets/` şu an 14 MB. Kullanılmayan dosyaları listele, ama kullanıcıya sormadan silme.
+- Görsellere önbellek başlığı ekle. HTML, CSS ve JS bugünkü gibi her seferinde yenilensin.
+- Bağlantı koptuğunda oyuncu ekranda bunu görsün, geri gelince oyun kaldığı yerden sürsün.
+- Uyuyan sunucunun uyanması yaklaşık bir dakika sürer, o sırada Render kendi bekleme sayfasını gösterir. Bunun için ayrıca bir şey yapma.
+
+**Bitti sayılır:** Yavaş telefon bağlantısı ("Slow 4G") taklidiyle açılış süresi önce ve sonra ölçüldü. Bağlantı kesilip geri getirilerek denendi.
+
+### [ ] 12. Görsellerin kullanım hakkı
+
+`assets/` içindeki görsel gruplarının nereden geldiğini git geçmişinden ve belgelerden çıkar. `docs/GORSELLER.md` dosyasına dosya, kaynak ve lisans tablosu yaz. Bulamadıklarını tahmin etme, "bilinmiyor" yaz ve 👤 kullanıcıya sor.
+
+**Bitti sayılır:** Her görsel grubu tabloda. Bilinmeyenler kullanıcıya soruldu.
+
+---
+
+## C. Kapanış
+
+### [ ] 13. Son kontrol
+
+- `npm test`, 2. işteki maç betiği ve 6. işteki canlı kontroller yeniden yapıldı.
+- Dalın temiz bir kopyası kurulup açıldı.
+- `docs/DURUM.md` ve `CLAUDE.md` bugünkü kodla uyumlu.
+- Kullanıcı onaylarsa `online-modlar` dalını `main` ile birleştir. Render'ın izlediği dalı da buna göre ayarla.
+
+Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrulandı, ne bitmedi, oyunun linki.
+
+## Kapsam dışı
+
+Kullanıcı istemeden başlama: ücretli sunucu, kendi alan adı, İngilizce sürüm, hesap sistemi, yeni oyun içeriği.
+
+## Maçlarda çıkan sorunlar
+
+Henüz yok.

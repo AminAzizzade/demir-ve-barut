@@ -2,7 +2,9 @@
 
 1806 Avrupa'sında geçen, altıgen haritalı sıra tabanlı strateji oyunu. TypeScript ile yazıldı, tarayıcıda çalışır. Hedef: 6-7 kişinin linke tıklayıp birlikte oynadığı, .io tarzı bir web oyunu.
 
-**Güncel durum, sıradaki işler ve açık kararlar: [docs/DURUM.md](docs/DURUM.md).** İşe başlamadan önce oku, bir iş bitince güncelle.
+**İşe başlamadan önce oku, bir iş bitince güncelle:**
+- [docs/DURUM.md](docs/DURUM.md): nerede olduğumuz ve kullanıcının kararları
+- [docs/YAPILACAKLAR.md](docs/YAPILACAKLAR.md): sıralı iş listesi, her işin nasıl doğrulanacağı
 
 ## Kullanıcıyla çalışma
 

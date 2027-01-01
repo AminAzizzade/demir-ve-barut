@@ -25,33 +25,15 @@ Dalda `main` üstüne üç iş kaydı ve bu notların kaydı var:
 - Gerçek internet üzerinden 6-7 kişilik maç.
 - Render üzerinde yayın.
 
-## Sıradaki iş: yayına almak
+## Sıradaki işler
 
-1. Dalı GitHub'a gönder: `git push -u origin online-modlar`
-2. Render'da kur: https://render.com/deploy?repo=https://github.com/AminAzizzade/demir-ve-barut/tree/online-modlar
-   Ayarlar `render.yaml` içinde hazır. Bu link kurulum sayfasıdır, oyunun adresi değildir. Hesabı ve onayı kullanıcı verir.
-3. Render'ın verdiği `...onrender.com` adresini kontrol et: `/healthz`, ana sayfa, oda kurma, Hemen Oyna, telefondan giriş.
-4. Arkadaşlarla gerçek bir deneme maçı yap, çıkan sorunları buraya yaz.
+Hepsi sırasıyla [YAPILACAKLAR.md](YAPILACAKLAR.md) içinde. İlk bölüm oyunu yayına almak.
 
-Render'ın ücretsiz planında sunucu 15 dakika kimse girmezse uyur, sonraki ilk açılış gecikir. Disk kalıcı değildir: sunucu yeniden başlarsa süren maçlar kaybolabilir.
+Oyunun adresi: henüz yok
 
 ## Kullanıcının kararları
 
 - 6-7 kişi aynı Büyük Avrupa maçında oynayabilsin.
 - Hem sıra tabanlı hem canlı mod olsun.
 - Önce sıra tabanlı mod tamamlansın, canlı moda sonra bakılsın.
-
-## Açık karar: canlı modda kaçan ordu
-
-Kullanıcının sorusu: "Bir orduya saldırı olsa, diğeri de saldırıdan önce davranıp onu geri çekse?"
-
-Bugün komutu sunucuya önce ulaşan kazanır. Yani hızlı davranan oyuncu ordusunu kaçırabilir. Öneri bir **temas kuralı**: düşmana bitişik ordu serbestçe çekilemesin, çekilirse bedel ödesin. Kural yazılmadı, ayrıntısı kullanıcıya sorulmalı.
-
-## Sonraya kalanlar
-
-Bunlar öneri, kullanıcı henüz istemedi:
-
-- **Rakip bilgisini gizleme:** Sunucu bütün oyunculara durumun tamamını gönderiyor. Tarayıcı araçlarını bilen biri rakibin altınını ve ordularını görebilir.
-- **Kötüye kullanım koruması:** İstek sayısı sınırı yok. Yalnızca oda sayısı sınırlı (60).
-- **Görsellerin kaynağı:** Herkese açılmadan önce `assets/` içindeki görsellerin kullanım hakkı kontrol edilmeli.
-- Kendi alan adı (örneğin .io) ve İngilizce sürüm.
+- Canlı modda kaçan ordu sorusunu kullanıcı açtı: "Bir orduya saldırı olsa, diğeri de saldırıdan önce davranıp onu geri çekse?" Çözüm önerisi temas kuralı, YAPILACAKLAR 8. iş.
