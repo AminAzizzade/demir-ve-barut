@@ -46,7 +46,9 @@ import { setMapSpritesLoadedCallback } from './renderer/mapSprites.js';
 import { ZOOM_SETTLE_MS } from './renderer/spriteCache.js';
 import { canStartResearch, CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
 import { guideStep, GuideStep } from './ui/guide.js';
-import { MainMenuScreen, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
+import { endTurnBlock, idleUnits, showTurnRunning } from './ui/bottomBar.js';
+import { renderPlayers } from './ui/players.js';
+import { MainMenuScreen, NEXT_REINFORCE, REINFORCE_LABEL, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
 import { CombatPreview, Difficulty, GameState, HexCoord } from './core/types.js';
 import { axialToPixel, hexKey, offsetToAxial } from './core/hex/coords.js';
 import { findLongPath,getTerrainMoveCost,getReachablePaths, getUnitAt, ReachableNode } from './core/hex/pathfinding.js';
@@ -113,6 +115,8 @@ let onlineMode: OnlineMode = 'turn';
 let onlineTurnLimit = 180;
 let onlineChatOpen = false;
 let onlineActionBusy = false;
+/** Turu bitirdim, sunucunun yanıtı bekleniyor */
+let endTurnSent = false;
 let onlineCameraCentered = false;
 let lastOnlineVersion = 0;
 let lastOnlineCode = '';
@@ -138,8 +142,9 @@ function wrapEngineForOnline(realEngine: GameEngine): GameEngine {
           markOnlineCallHandled();
           if (onlineActionBusy) return prop === 'attackUnit' || prop === 'attackCity' ? null : false;
           onlineActionBusy = true;
+          endTurnSent = prop === 'endTurn';
           void mp.sendAction(prop, args).then((res) => {
-            onlineActionBusy = false;
+            onlineActionBusy = endTurnSent = false;
             if (!res.ok && res.error) showToast(`⚠ ${res.error}`);
             else if (res.result === 'sent' || (res.result as { sent?: boolean } | null)?.sent) showToast('✉ Teklif gönderildi. Karşı oyuncu kendi turunda yanıtlayacak.');
             else if (res.result === false || res.result === null) showToast('Bu işlem için koşullar sağlanmadı.');
@@ -256,6 +261,7 @@ function renderOnlineOverlay(): void {
   if (!mp.isPlaying() || !mp.room || menuScreen !== 'none') {
     banner.classList.add('hidden');
     chatDock.classList.add('hidden');
+    renderPlayers(null, { onPick: showNation, onClose: () => undefined });
     return;
   }
 
@@ -263,26 +269,48 @@ function renderOnlineOverlay(): void {
   const activeName = room.activeNationId ? NATIONS[room.activeNationId]?.name ?? room.activeNationId : '—';
   const myName = room.myNationId ? NATIONS[room.myNationId]?.name ?? room.myNationId : '—';
   const fighting = room.players.filter((p) => p.connected);
-  const clock = `<span id="online-clock">${onlineClockText()}</span>`;
   const away = room.players.some((p) => p.nationId === room.activeNationId && !p.connected);
   const turnText = room.mode === 'live'
-    ? `${room.isMyTurn ? '🟢 OYNA' : room.players.some((p) => p.isMe && p.bot) ? '☠ DEVLETİN YIKILDI' : '✔ HAZIR'} · Tur ${engine.state.turn}${engine.state.maxTurns ? `/${engine.state.maxTurns}` : ''}
-       <span id="online-clock">${onlineClockText()}</span> Hazır ${fighting.filter((p) => p.ready).length}/${fighting.length}`
+    ? `${room.isMyTurn ? '🟢 OYNA' : room.players.some((p) => p.isMe && p.bot) ? '☠ DEVLETİN YIKILDI' : '✔ HAZIR'} · Tur ${engine.state.turn}${engine.state.maxTurns ? `/${engine.state.maxTurns}` : ''} · Hazır ${fighting.filter((p) => p.ready).length}/${fighting.length}`
     : room.isMyTurn
-    ? `🟢 SIRA SENDE (${myName}) ${clock}`
-    : `⏳ Sıra: ${activeName}${room.activePlayerName ? ` (${escapeHtml(room.activePlayerName)}${away ? ', bağlantısı koptu' : ''})` : ' (AI)'} ${clock}`;
+    ? `🟢 SIRA SENDE (${myName})`
+    : `⏳ Sıra: ${activeName}${room.activePlayerName ? ` (${escapeHtml(room.activePlayerName)}${away ? ', bağlantısı koptu' : ''})` : ' (AI)'}`;
 
   banner.className = `online-banner ${room.isMyTurn ? 'my-turn' : 'wait-turn'}`;
   banner.innerHTML = `
     <span>${turnText}</span>
     <span class="dot-sep" style="color:#94a3b8">•</span>
     <span class="room-code" style="color:#facc15">Oda ${room.code}</span>
+    <button id="btn-players" class="btn small secondary" title="Oyuncular" aria-pressed="${playersVisible()}">👥 ${room.players.length}</button>
     <button id="btn-online-chat-toggle" class="btn small secondary" title="Sohbet">💬 <span class="lbl">Sohbet</span> (${room.chat.length})</button>
     <button id="btn-online-invite-in" class="btn small secondary" title="Davet">🔗 <span class="lbl">Davet</span></button>
   `;
+  renderPlayers(playersVisible() ? room : null, {
+    onClose: () => {
+      playersOpen = false;
+      draw();
+    },
+    onPick: showNation,
+  });
+  document.getElementById('btn-players')?.addEventListener('click', () => {
+    playersOpen = !playersVisible();
+    if (playersOpen) {
+      closeSidePanel();
+      if (phoneLayout.matches) {
+        logCollapsed = true;
+        onlineChatOpen = false;
+      }
+    }
+    draw();
+  });
   document.getElementById('btn-online-chat-toggle')?.addEventListener('click', () => {
     onlineChatOpen = !onlineChatOpen;
-    renderOnlineOverlay();
+    if (onlineChatOpen && phoneLayout.matches) {
+      closeSidePanel();
+      logCollapsed = true;
+      playersOpen = false;
+    }
+    draw();
   });
   document.getElementById('btn-online-invite-in')?.addEventListener('click', () => {
     const url = `${window.location.origin}/?room=${room.code}`;
@@ -335,6 +363,47 @@ function renderOnlineOverlay(): void {
   }
 }
 
+/** Telefon düzeni, mobile.css ile aynı sınırlar */
+const phoneLayout = window.matchMedia('(max-width: 820px), (max-height: 500px)');
+let playersOpen = !phoneLayout.matches;
+
+/** Oyuncu listesi, birlik paneliyle aynı yerde durur: panel açıkken gizlenir */
+function playersVisible(): boolean {
+  return playersOpen && !selectedUnitId && !selectedFacilityId && !(phoneLayout.matches && selectedEmptyHex);
+}
+
+function closeSidePanel(): void {
+  selectedUnitId = selectedFacilityId = selectedCityId = null;
+  selectedEmptyHex = null;
+  barrageUnitId = null;
+  menuOpen = false;
+  recomputeSelection();
+}
+
+/** Haritayı bir ülkenin başkentine götürür */
+function showNation(nationId: string): void {
+  const own = Object.values(engine.state.cities).filter((c) => c.nationId === nationId);
+  const city = own.find((c) => c.isCapital) ?? own[0];
+  if (!city) {
+    showToast(`${NATIONS[nationId]?.name ?? 'Bu ülke'} haritada kalmadı.`);
+    return;
+  }
+  camera.centerOn(city.coord);
+  if (phoneLayout.matches) playersOpen = false;
+  draw();
+}
+
+/** Online maçta şu an neden oynayamadığım. Oynayabiliyorsam null. */
+function turnWaitReason(): string | null {
+  const room = mp.room;
+  if (!room || !mp.isPlaying()) return null;
+  if (endTurnSent) return 'Tur hesaplanıyor';
+  if (room.isMyTurn) return null;
+  if (room.players.some((p) => p.isMe && p.bot)) return 'Devletin yıkıldı';
+  if (room.mode === 'live') return 'Hazırsın, rakipler bekleniyor';
+  return `Sıra: ${NATIONS[room.activeNationId ?? '']?.name ?? 'rakipte'}`;
+}
+
 let menuScreen: MainMenuScreen = onlineJoinCode ? 'online' : 'home';
 let pauseOpen = false;
 let guideOpen = false;
@@ -363,6 +432,11 @@ let cityTab: CityTab = 'manage';
 let diplomacyTab: DiplomacyTab = 'embassy';
 let diplomacyTargetId = '';
 let logCollapsed = true;
+/** "Bu tur beklesin" denen birlikler. Yalnızca bu ekranda tutulur, yeni turda sıfırlanır. */
+const heldUnits = new Set<string>();
+/** Ordu beklerken Turu Bitir'e bir kez basıldı */
+let endWarned = false;
+let orderTurn: number | null = null;
 
 const GUIDE_DONE_KEY = 'dvb_onboarding_done';
 let guideDismissed = (() => {
@@ -755,6 +829,7 @@ function loadGameFromStorage(): boolean {
 
 function clearTransientUI(): void {
   guideStartTurn = null;
+  orderTurn = null;
   completedTechId = null;
   selectedUnitId = null;
   selectedCityId = null;
@@ -1348,6 +1423,20 @@ window.addEventListener('click', e=>{
   }
 },true);
 
+/** Düğmeyle bitirince, bekleyen ordu varsa bir kez uyarır. Canlı maçta süre dar, uyarı çıkmaz. */
+function pressEndTurn(): void {
+  const live = mp.isPlaying() && mp.room?.mode === 'live';
+  const waiting = idleUnits(engine.state, heldUnits).length;
+  const blocked = endTurnBlock(engine.state, { busy: actionLocked || actionPlayer.busy, wait: turnWaitReason() });
+  if (waiting > 0 && !endWarned && !live && !blocked && guide?.id !== 'turn') {
+    endWarned = true;
+    showToast(`${waiting} ordun bekliyor. Yine de bitirmek için bir kez daha bas.`);
+    draw();
+    return;
+  }
+  void advancePlayerTurn();
+}
+
 async function advancePlayerTurn() {
   const s=engine.state;
   if (advancing || actionLocked || s.activeEvent || s.pendingOffer || s.pendingCrisis || s.winnerNationId) return;
@@ -1361,7 +1450,7 @@ async function advancePlayerTurn() {
   const player = s.nations[s.playerNationId];
   const researchId = player.activeResearch?.techId;
   const priorLog=s.logs[0];
-  document.querySelector<HTMLButtonElement>("#btn-end-turn")!.disabled=true;
+  showTurnRunning();
   barrageUnitId=null; menuOpen=false; selectedEmptyHex=null;
   try {
     for(let n=0;n<s.turnOrder.length;n++) {
@@ -1416,6 +1505,11 @@ function draw(): void {
   }
 
   if (advancing) return;
+  if (orderTurn !== engine.state.turn) {
+    orderTurn = engine.state.turn;
+    heldUnits.clear();
+    endWarned = false;
+  }
   if(engine.state.pendingCrisis && !engine.state.pendingOffer && !engine.state.activeEvent && !councilOpen() && menuScreen==='none')openCouncil(engine,draw);
   updateGuide();
   placeGuideMarker();
@@ -1438,16 +1532,13 @@ function draw(): void {
       diplomacyTargetId,
       logCollapsed,
       guide,
-      animSpeed,
+      clock: onlineClockText(),
+      turnWait: turnWaitReason(),
+      heldUnits,
+      endWarned,
       animBusy: actionLocked || actionPlayer.busy,
     },
     {
-      onCycleAnimSpeed: () => {
-        animSpeed = animSpeed === 1 ? 2 : animSpeed === 2 ? 0 : 1;
-        saveAnimSpeed(animSpeed);
-        showToast(animSpeed === 0 ? '⏹ Animasyonlar kapatıldı' : `⏩ Animasyon hızı: ${animSpeed}×`);
-        draw();
-      },
       onFocusUnit: (unitId) => {
         const u = engine.state.units[unitId];
         if (!u) return;
@@ -1459,7 +1550,12 @@ function draw(): void {
         barrageUnitId = null;
         choosingMarch = false;
         camera.centerOn(u.coord);
+        keepAbovePanel(u.coord);
         recomputeSelection();
+        draw();
+      },
+      onToggleHold: (unitId) => {
+        if (!heldUnits.delete(unitId)) heldUnits.add(unitId);
         draw();
       },
       onDismissGuide: () => {
@@ -1484,7 +1580,6 @@ function draw(): void {
         }
         draw();
       },
-      onHelp:()=>{guideOpen=true;draw();},
       onCouncil:(id,action)=>openCouncil(engine,()=>{recomputeSelection();draw();},id,id?'Ordu':'Erzak',action),
       onRallyArmy:(armyId)=>{
         const moved=engine.marchFollowers(armyId);
@@ -1504,7 +1599,7 @@ function draw(): void {
           showToast(engine.canEmbarkUnit(unitId).reason);
         }
       },
-      onEndTurn: () => void advancePlayerTurn(),
+      onEndTurn: pressEndTurn,
       onOpenPauseMenu: () => {
         pauseOpen = !pauseOpen;
         if (pauseOpen) {
@@ -1517,15 +1612,6 @@ function draw(): void {
       onRedoubt:(coord,upgrade,kind)=>{
         if(!(upgrade?engine.upgradeRedoubt(coord):engine.buildRedoubt(coord,kind??'fort'))) showToast('Boş dost kara/kıyı alanı, hasarlı istihkâm veya yeterli kaynak gerekli.');
         menuOpen=false;draw();
-      },
-      onQuickSave: () => {
-        saveGameToStorage();
-        draw();
-      },
-      onSetAutoReinforceMode: (mode) => {
-        engine.setAutoReinforceMode(mode);
-        showToast(`🩹 Otomatik Takviye: ${mode === 'all' ? 'Tümü' : mode === 'priority' ? 'Öncelikli' : 'Kapalı'}`);
-        draw();
       },
       onSetStance: (unitId, stance) => {
         engine.setStance(unitId, stance);
@@ -1877,6 +1963,10 @@ function draw(): void {
       },
       onToggleLog: () => {
         logCollapsed = !logCollapsed;
+        if (!logCollapsed && phoneLayout.matches) {
+          closeSidePanel();
+          playersOpen = onlineChatOpen = false;
+        }
         draw();
       },
       onCloseMenu: () => {
@@ -1900,6 +1990,7 @@ function draw(): void {
       guideOpen,
       showHexGrid,
       saveMeta: readSaveMeta(),
+      animSpeed,
       onlineRoom: mp.room,
       onlineOpenRooms,
       onlineSavedSession: loadSavedOnlineSession(),
@@ -2061,6 +2152,17 @@ function draw(): void {
       },
       onLoadGame: () => {
         loadGameFromStorage();
+      },
+      onCycleAnimSpeed: () => {
+        animSpeed = animSpeed === 1 ? 2 : animSpeed === 2 ? 0 : 1;
+        saveAnimSpeed(animSpeed);
+        draw();
+      },
+      onCycleReinforce: () => {
+        const mode = NEXT_REINFORCE[engine.state.nations[engine.state.playerNationId].autoReinforceMode ?? 'all'];
+        engine.setAutoReinforceMode(mode);
+        showToast(`Otomatik takviye: ${REINFORCE_LABEL[mode]}`);
+        draw();
       },
       onToggleHexGrid: () => {
         showHexGrid = !showHexGrid;
@@ -2427,11 +2529,16 @@ window.addEventListener('mouseup', (e) => {
   draw();
 });
 
-/** Telefonda panel ekranın yarısını kaplar: seçilen kare altında kalmasın */
+/** Seçilen kare panelin altında kalmasın: telefonda panel alttan, geniş ekranda sağdan açılır */
 function keepAbovePanel(coord: HexCoord): void {
-  if (!touchScreen || !(selectedUnitId || selectedEmptyHex || selectedFacilityId)) return;
+  if (!(selectedUnitId || selectedFacilityId || (selectedEmptyHex && phoneLayout.matches))) return;
+  if (phoneLayout.matches) {
+    // Telefonda aynı anda tek pencere açık kalır
+    logCollapsed = true;
+    playersOpen = onlineChatOpen = false;
+  }
   const p = camera.hexToScreen(coord, viewW, viewH);
-  if (viewH > viewW) camera.y += Math.max(0, p.y - viewH * 0.45) / camera.zoom;
+  if (phoneLayout.matches && viewH > viewW) camera.y += Math.max(0, p.y - viewH * 0.45) / camera.zoom;
   else camera.x += Math.max(0, p.x - (viewW - 380)) / camera.zoom;
 }
 

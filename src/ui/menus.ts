@@ -1,5 +1,5 @@
 import {UNIT_TYPES} from '../data/units.js';
-import { Difficulty, GameState } from '../core/types.js';
+import { AutoReinforceMode, Difficulty, GameState } from '../core/types.js';
 import { NATIONS, PLAYABLE_NATION_IDS, PlayableNationId } from '../data/nations.js';
 import { COMBAT_V4 } from '../data/balanceV4.js';
 import { SCORE_RULES } from '../core/systems/standing.js';
@@ -44,6 +44,7 @@ export interface MenuViewState {
   guideOpen: boolean;
   showHexGrid: boolean;
   saveMeta: SaveMeta | null;
+  animSpeed: 0 | 1 | 2;
   onlineMode: OnlineMode;
   onlineTurnLimit: number;
   quickBusy: boolean;
@@ -85,10 +86,22 @@ export interface MenuCallbacks {
   onSaveGame: () => void;
   onLoadGame: () => void;
   onToggleHexGrid: () => void;
+  onCycleAnimSpeed: () => void;
+  onCycleReinforce: () => void;
   onToggleGuide: () => void;
   onRestartCampaign: () => void;
   onReturnToMainMenu: () => void;
 }
+
+export const REINFORCE_LABEL: Record<AutoReinforceMode, string> = {
+  all: 'Bütün ordular',
+  priority: 'Yalnızca yaralı ve seçkinler',
+  off: 'Kapalı',
+};
+
+export const NEXT_REINFORCE: Record<AutoReinforceMode, AutoReinforceMode> = { all: 'priority', priority: 'off', off: 'all' };
+
+const SPEED_LABEL = { 0: 'Kapalı', 1: 'Normal', 2: 'Hızlı' } as const;
 
 const DIFF_LABELS: Record<Difficulty, { name: string; desc: string }> = {
   easy: { name: 'Kolay', desc: 'AI -%15 gelir • Rahat öğrenme' },
@@ -478,6 +491,8 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
           <button id="pm-resume" class="btn end-turn-btn full-btn">▶ Oyuna Dön</button>
           <button id="pm-save" class="btn cmd-btn full-btn">💾 Oyunu Kaydet</button>
           <button id="pm-load" class="btn secondary full-btn" ${mv.saveMeta ? '' : 'disabled'}>📂 Kayıttan Yükle</button>
+          <button id="pm-speed" class="btn secondary full-btn">⏩ Animasyon hızı: <strong>${SPEED_LABEL[mv.animSpeed]}</strong></button>
+          <button id="pm-reinforce" class="btn secondary full-btn">✚ Otomatik takviye: <strong>${REINFORCE_LABEL[state.nations[state.playerNationId].autoReinforceMode ?? 'all']}</strong></button>
           <button id="pm-grid" class="btn secondary full-btn">🗺 Altıgen Izgara: <strong>${mv.showHexGrid ? 'Solgun (Açık)' : 'Gizli (Saf Harita)'}</strong></button>
           <button id="pm-guide" class="btn secondary full-btn">📖 Komuta Rehberi</button>
           <button id="pm-restart" class="btn secondary full-btn">↺ Seferi Yeniden Başlat</button>
@@ -489,6 +504,8 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
     document.getElementById('pm-resume-x')?.addEventListener('click', cb.onResumeGame);
     document.getElementById('pm-save')?.addEventListener('click', cb.onSaveGame);
     document.getElementById('pm-load')?.addEventListener('click', cb.onLoadGame);
+    document.getElementById('pm-speed')?.addEventListener('click', cb.onCycleAnimSpeed);
+    document.getElementById('pm-reinforce')?.addEventListener('click', cb.onCycleReinforce);
     document.getElementById('pm-grid')?.addEventListener('click', cb.onToggleHexGrid);
     document.getElementById('pm-guide')?.addEventListener('click', cb.onToggleGuide);
     document.getElementById('pm-restart')?.addEventListener('click', cb.onRestartCampaign);

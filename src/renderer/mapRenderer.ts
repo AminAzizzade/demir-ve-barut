@@ -1230,6 +1230,11 @@ export function renderGame(
     );
   }
 
+  // 7a) Şehir adları: şehrin içindeki ordu adı örtmesin
+  for (const city of Object.values(state.cities)) {
+    drawCityName(ctx, state, city, camera, width, height, sel.selectedCityId === city.id);
+  }
+
   // 7b) Hedef darbe halkası ve karşı saldırı etiketi (namlu alevi/duman ve kılıç parıltısı model içinde çizilir; uçan mermi/gülle YOK!)
   if (sel.strikeOverlay) {
     const a = sel.strikeOverlay;
@@ -1929,36 +1934,66 @@ function paintCity(
     }
   }
 
-  // Temiz siyah konturlu büyük harf şehir ismi + Roma rakamı seviye (I..VII)
-  if (zoom >= 0.42 || city.isCapital || isSelected) {
+  ctx.restore();
+}
+
+/** Şehrin adı, üstündeki ordunun altında kalmasın diye birliklerden sonra çizilir */
+function drawCityName(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  city: City,
+  camera: Camera,
+  width: number,
+  height: number,
+  isSelected: boolean
+): void {
+  const zoom = camera.zoom;
+  if (!(zoom >= 0.42 || city.isCapital || isSelected)) return;
+  const pos = camera.hexToScreen(city.coord, width, height);
+  const r = camera.hexSize * zoom;
+  if (pos.x < -r * 3 || pos.x > width + r * 3 || pos.y < -r * 3 || pos.y > height + r * 3) return;
+  const hasUnit = Boolean(getUnitAt(state, city.coord));
+  const sig = [city.name, city.level, city.occupationTurns, city.isCapital, city.satisfaction < 30, city.buildings.includes('star_fort'), zoom >= 0.56, hasUnit].join('|');
+  ctx.save();
+  ctx.translate(pos.x, pos.y + r * (hasUnit ? 0.98 : 0.72));
+  drawCached(ctx, `ad:${city.id}`, sig, zoom, NAME_BOX, (g) => paintCityName(g, city, zoom, hasUnit));
+  ctx.restore();
+}
+
+const NAME_BOX = { left: 115, right: 115, top: 26, bottom: 14 };
+
+/** Temiz siyah konturlu büyük harf şehir ismi + Roma rakamı seviye (I..VII) */
+function paintCityName(ctx: CanvasRenderingContext2D, city: City, zoom: number, hasUnit: boolean): void {
+  ctx.save();
+  {
     const tier = Math.max(1, Math.min(7, Math.round(city.level || 1)));
     const roman = (['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const)[tier - 1];
     const occLabel = city.occupationTurns > 0 ? ` (${city.occupationTurns}t)` : '';
     const fortIcon = city.buildings.includes('star_fort') ? '🛡 ' : '';
     const riotIcon = city.satisfaction < 30 ? ' 🔥' : '';
-    const label = `${fortIcon}${city.name.toUpperCase()}${occLabel}${riotIcon}`;
+    const label = `${hasUnit && zoom >= 0.56 ? `${roman} ` : ''}${fortIcon}${city.name.toUpperCase()}${occLabel}${riotIcon}`;
     const fontSize = Math.max(9.5, Math.min(14.5, (city.isCapital ? 12 : 10.5) * zoom));
-    const ly = pos.y + r * 0.72;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
 
-    if (zoom >= 0.56) {
+    // Ordu varken rakam ordunun can çubuğuna denk gelir, adın başına yazılır
+    if (zoom >= 0.56 && !hasUnit) {
       ctx.font = `700 ${Math.max(8, 9 * zoom)}px Georgia, serif`;
       ctx.lineWidth = Math.max(2.2, 2.8 * zoom);
       ctx.strokeStyle = 'rgba(12, 18, 26, 0.92)';
-      ctx.strokeText(roman, pos.x, ly - fontSize * 0.85);
+      ctx.strokeText(roman, 0, -fontSize * 0.85);
       ctx.fillStyle = city.isCapital ? '#fde047' : '#e2e8f0';
-      ctx.fillText(roman, pos.x, ly - fontSize * 0.85);
+      ctx.fillText(roman, 0, -fontSize * 0.85);
     }
 
     ctx.font = `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
     ctx.lineWidth = Math.max(2.8, 3.6 * zoom);
     ctx.strokeStyle = 'rgba(10, 16, 24, 0.94)';
-    ctx.strokeText(label, pos.x, ly);
+    ctx.strokeText(label, 0, 0);
     ctx.fillStyle = city.isCapital ? '#fff6cc' : '#ffffff';
-    ctx.fillText(label, pos.x, ly);
+    ctx.fillText(label, 0, 0);
   }
 
   ctx.restore();

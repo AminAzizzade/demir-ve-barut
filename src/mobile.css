@@ -2,18 +2,18 @@
 #game-canvas { touch-action: none; }
 
 @media (max-width: 820px), (max-height: 500px) {
-  :root { --bar: 54px; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
+  :root { --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
   html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
   body { user-select: none; -webkit-user-select: none; }
   input, textarea { user-select: text; -webkit-user-select: text; font-size: 16px !important; } /* iOS odaklanınca sayfayı büyütmesin */
-  #app { height: 100dvh; padding-bottom: calc(var(--bar) + var(--safe-b)); box-sizing: border-box; }
+  #app { height: 100dvh; }
 
   /* Üst şerit: ülke, küçük düğmeler, kaynaklar */
   #top-bar {
     height: auto; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px 6px;
     padding: calc(5px + var(--safe-t)) 8px 6px;
   }
-  #top-bar .nation-title { border: 0; padding: 0; gap: 7px; min-width: 0; }
+  #top-bar .nation-title { flex: 1; border: 0; padding: 0; gap: 7px; min-width: 0; }
   #top-bar .nation-title img { width: 28px; height: 28px; }
   #top-bar .nation-title strong { font-size: 14px; }
   #top-bar .resources {
@@ -27,20 +27,16 @@
   .resource:is(:hover, :focus):after {
     position: fixed; left: 8px; right: 8px; top: calc(92px + var(--safe-t)); max-width: none; z-index: 60;
   }
-  .top-util-group {
-    position: fixed; top: calc(5px + var(--safe-t)); right: 8px; margin: 0; padding: 0; border: 0; gap: 5px; z-index: 31;
-  }
-  .top-util-group button { min-width: 36px; height: 34px; padding: 0 7px !important; }
-  #btn-quicksave, #btn-help { display: none; } /* İkisi de ☰ menüsünde var */
+  #top-bar #btn-menu { width: 44px; height: 40px; }
 
-  /* Başparmağın ulaştığı alt çubuk */
-  #top-bar .commands {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; gap: 6px;
-    grid-template-columns: 1fr 1fr 1fr 1.35fr;
-    height: calc(var(--bar) + var(--safe-b)); padding: 5px 8px calc(5px + var(--safe-b)); box-sizing: border-box;
-    background: linear-gradient(#172426, #0e1719); border-top: 1px solid #90794d;
-  }
-  #top-bar .commands > button { height: 44px; padding: 0 2px; font-size: 11.5px; letter-spacing: 0; white-space: nowrap; overflow: hidden; }
+  /* Başparmağın ulaştığı alt çubuk: üstte sıradaki iş, altta ekranlar */
+  #bottom-bar { flex-direction: column-reverse; align-items: stretch; gap: 6px; padding: 6px 8px calc(6px + var(--safe-b)); }
+  .bar-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .bar-nav button { position: relative; flex-direction: column; gap: 2px; height: 46px; padding: 0 2px; font-size: 12px; }
+  .bar-badge { position: absolute; top: -5px; right: 2px; padding: 1px 6px; }
+  .bar-act { gap: 6px; }
+  .end-small { width: 116px; font-size: 13px; }
+  .smart-next-btn, .smart-next-btn.kind-end { flex: 1; width: auto; }
 
   /* Açılan pencereler alt çubuğu da örter */
   .modal-backdrop, .main-menu-backdrop { position: fixed; inset: 0; }
@@ -56,22 +52,22 @@
   .online-banner > span:first-child { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
   .online-banner .lbl, .online-banner .room-code, .online-banner .dot-sep { display: none; }
   .online-banner .btn { min-height: 32px; min-width: 38px; padding: 0 8px; }
-  #online-clock { min-width: 0; }
   .online-chat-dock { left: 8px; right: 8px; bottom: 8px; width: auto; z-index: 29; }
 
   /* Harita üstündeki paneller */
   #tile-inspector { display: none; }
-  #legend-bar { top: 50px; left: 8px; right: 8px; flex-wrap: wrap; }
+  #legend-bar { top: 8px; bottom: auto; left: 8px; right: 8px; transform: none; }
+  #viewport:has(#online-banner:not(.hidden)) #legend-bar { top: 50px; }
+  #viewport:has(#legend-bar:not(.hidden), #players-box:not(.hidden), #combat-log:not(.hidden)) #left-stack { display: none; }
+  #players-box { top: 50px; right: 8px; width: 280px; max-height: calc(100% - 58px); z-index: 27; }
+  .pl-row { min-height: 42px; }
+  :is(.pl-head, .log-header) button { width: 40px; height: 40px; }
   #minimap-wrap { right: 8px; bottom: 8px; padding: 5px; }
   #minimap-wrap .minimap-head { margin-bottom: 4px; justify-content: flex-end; }
   #minimap-wrap .minimap-head > span { display: none; }
   #minimap-wrap .icon-btn { width: 34px; height: 32px; }
   #minimap-canvas { width: 118px; height: 74px; }
-  .next-action-dock { left: 8px; right: auto; bottom: 8px; }
-  .smart-next-btn { min-width: 0; padding: 7px 12px 7px 8px; gap: 8px; max-width: calc(100vw - 160px); }
-  #combat-log, #combat-log.collapsed { left: 8px; bottom: 66px; padding: 4px 8px; }
-  .log-header { white-space: nowrap; }
-  #combat-log:not(.collapsed) { right: 8px; width: auto; max-width: none; z-index: 26; }
+  #combat-log { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; z-index: 26; }
   #left-stack { left: 8px; top: 8px; width: 214px; gap: 6px; }
   #viewport:has(#online-banner:not(.hidden)) #left-stack { top: 50px; }
   #goal-toggle { padding: 5px 10px; min-height: 40px; }
@@ -79,7 +75,7 @@
   .onboarding-card { width: 214px; padding: 8px 10px; }
   #btn-ob-dismiss { width: 40px; height: 40px; margin: -8px -8px -8px 0; }
   #btn-ob-show { min-height: 40px; }
-  .toast { max-width: calc(100vw - 24px); box-sizing: border-box; }
+  .toast { width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; }
 
   /* Seçim paneli ve kare menüsü alttan açılır */
   #selection-panel:not(.d2-city-overlay):not(:has(> .divan)), #hex-menu {
@@ -88,7 +84,8 @@
   }
   #selection-panel:not(.d2-city-overlay):not(:has(> .divan)) { border-left-width: 1px; }
   #selection-panel button, #hex-menu button { min-height: 38px; }
-  #viewport:has(#selection-panel:not(.hidden), #hex-menu:not(.hidden)) :is(#minimap-wrap, .next-action-dock, #combat-log, #goal-box) { display: none; }
+  #viewport:has(#selection-panel:not(.hidden), #hex-menu:not(.hidden)) :is(#minimap-wrap, #combat-log, #goal-box) { display: none; }
+  #viewport:has(:is(#players-box, #combat-log):not(.hidden)) #minimap-wrap { display: none; }
 
   /* ===== Şehir Divanı ===== */
   .d2-root {
@@ -180,7 +177,6 @@
 
 /* Yatay telefon: ayrıntılar sağda durur, yükseklik haritaya kalır */
 @media (max-height: 500px) and (orientation: landscape) {
-  :root { --bar: 46px; }
   /* Ana menü: başlık solda, düğmeler sağda */
   #main-menu-overlay { padding: 8px; }
   #main-menu-overlay .menu-shell:has(> .menu-actions) {
@@ -196,15 +192,23 @@
   .menu-shell > .menu-footer { margin-top: 0; padding-top: 6px; font-size: 12px; }
   .menu-actions .menu-big-btn { padding: 7px 10px !important; min-height: 48px; }
   #top-bar { flex-wrap: nowrap; align-items: center; padding-inline: calc(8px + env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-right, 0px)); }
-  #top-bar .resources { order: 0; flex: 1 1 auto; margin-right: 138px; }
-  #top-bar .commands { padding-block: 4px calc(4px + var(--safe-b)); }
-  #top-bar .commands > button { height: 38px; }
+  #top-bar .nation-title { flex: none; }
+  #top-bar .resources { order: 0; flex: 1 1 auto; }
+  #bottom-bar { flex-direction: row; min-height: 0; gap: 10px; padding: 3px 8px calc(3px + var(--safe-b)); }
+  .bar-nav { flex: 1; }
+  .bar-nav button { flex-direction: row; gap: 5px; height: 40px; }
+  .bar-badge { position: static; }
+  #btn-diplomacy .d2-i { display: none; }
+  .end-small, .smart-next-btn, .smart-next-btn.kind-end { height: 40px; }
+  .end-small { width: 100px; }
+  .smart-next-btn { flex: none; width: 204px; }
+  .smart-next-btn.kind-end { flex: none; width: 310px; }
   .online-banner { left: 50%; right: auto; transform: translateX(-50%); }
   #selection-panel:not(.d2-city-overlay):not(:has(> .divan)), #hex-menu { left: auto !important; width: 300px; max-height: calc(100% - 16px); }
   .goal-detail { padding-block: 4px 6px; }
   .goal-detail > div { padding: 1px 0; }
   .goal-detail :is(small, .goal-total + p) { display: none; }
-  #viewport:has(#goal-toggle[aria-expanded='true']) :is(.next-action-dock, #combat-log, .onboarding-card) { display: none; }
+  #viewport:has(#goal-toggle[aria-expanded='true']) .onboarding-card { display: none; }
   .d2-root { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: 'top top' 'side right' 'main right'; }
   .d2-aside { flex-direction: row; align-items: center; }
   .d2-identity { padding: 0 6px; background: none; }

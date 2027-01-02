@@ -622,10 +622,6 @@ body,
   padding: 9px 12px;
 }
 
-#combat-log.collapsed {
-  width: auto;
-}
-
 .log-header {
   display: flex;
   justify-content: space-between;

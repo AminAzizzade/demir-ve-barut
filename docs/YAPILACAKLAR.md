@@ -303,7 +303,7 @@ Her biri küçük, hepsi tek işte:
 - Canlı ve sıra tabanlı maçta rehberin ilk adımı ve hedef yazısı görüldü, beş adım yalnızca tek kişilik oyunda izlendi.
 - Yeni 5 test. Testler 308/308, konsolda hata yok.
 
-### [ ] 18. Harita ekranının düzeni
+### [x] 18. Harita ekranının düzeni
 
 **Yapılacak:**
 - **Üst çubuk:** ülke, tur ve süre, beş kaynak, ☰. Kaydet, yardım, animasyon hızı ve otomatik takviye ☰ menüsüne taşınsın, orada açık adlarıyla yazsın.
@@ -318,7 +318,17 @@ Her biri küçük, hepsi tek işte:
 
 **Bitti sayılır:** Üç ekran boyunda paneller birbirini ve seçili orduyu örtmüyor. Tek kişilik, sıra tabanlı ve canlı oyunda beşer tur oynandı. 7 oyunculu odada liste taşmıyor. Kare hızı 14. işteki ölçümden düşük değil.
 
-**Kanıt:**
+**Kanıt:** 2 Ocak 2027, bu bilgisayarda Chrome ile. Telefon boyları taklit, gerçek telefonda denenmedi, henüz yayında değil.
+- **Çubuklar:** üstte ülke, tur, kalan süre, kaynaklar ve ☰ kaldı. Altta Devlet, Teknoloji, Diplomasi ("2 savaş"), Günlük ve büyük düğme var. Kaydet, rehber, animasyon hızı ve otomatik takviye ☰ menüsünde adlarıyla duruyor.
+- **Büyük düğme** sırayla araştırmaya, sonra bekleyen orduya götürdü. "Bu tur beklesin" sayıyı 10'dan 9'a düşürdü, vazgeçince geri geldi, yeni turda sıfırlanıyor. Sıralamanın tamamı (kriz, teklif, araştırma, ordu, tur) testle denendi.
+- **Turu Bitir:** ordu beklerken ilk basış uyardı, ikincisi bitirdi. Canlı maçta uyarı hiç çıkmadı. Boşluk tuşu eskisi gibi uyarmadan bitiriyor. İlk tur rehberinin son adımında da uyarı yok, rehber zaten oraya bastırıyor.
+- **Neden pasif:** denemelerde "Birlikler yürüyor", "Rakipler oynuyor", "Önce teklifi yanıtla", "Sıra: Prusya", "Tur hesaplanıyor", "Hazırsın, rakipler bekleniyor" yazdı.
+- **Oyuncular:** 7 oyunculu canlı maçta liste masaüstünde ve dikte tamamı görünerek, yatayda kaydırılarak sığdı. 24 harflik ad ve `<b>` yazan ad düzgün çıktı. Satıra basınca harita o ülkeye gitti. Bağlantısı kopan oyuncu "Yapay zekâ oynuyor" oldu.
+- **Örtüşme:** açılış, ordu seçili, günlük, menü, uyarı, oyuncular ve tur sonunda üç boyda betikle ölçüldü, panel panele veya ekran dışına taşmıyor. Seçilen ordu geniş ekranda da panelin altında kalmıyor.
+- **Turlar:** sıra tabanlı ve canlı maçta beşer tur tamamlandı (ikişer Chrome). Tek kişilikte masaüstünde 4, dikte 3 tur sonu geçti, süre yetmedi; kalanı 20. işin denemesinde.
+- **Şehir adı** ordudan sonra ve biraz altta çiziliyor, İstanbul, Belgrad ve Paris okunuyor.
+- **Hız** (dik telefon boyu, 4 kat yavaş işlemci, eski ve yeni yan yana, üçer ölçüm ortalaması): boşta 107 → 108, gezdirme 62 → 61, sürükleme 55 → 57 kare. Fark yok.
+- Yeni 5 test. Testler 313/313, konsolda hata yok.
 
 ### [ ] 19. Adlar, simgeler ve yazı boyu
 
@@ -377,3 +387,4 @@ Kullanıcı istemeden başlama: ücretli sunucu, kendi alan adı, İngilizce sü
 - **"Turu Bitir" gerçek adreste yaklaşık 4 saniye bekletiyor** (ölçüm, 2 Ocak 2027: 4,2 sn yanıt, 4,4-4,7 sn yeni tura geçiş; başka bir komut 0,4 sn). Düzeltilmedi. Aynı tur hesabı bu bilgisayarda 0,24-0,42 sn, yani bekleme ücretsiz sunucunun yavaş işlemcisinden. Hesap tek işlevde toplanmıyor: en büyük paylar `runTacticalAI`, `runEconomyAI`, `runDiplomacyAI` ve `startTurnFor`. Hesap sürerken sunucu öteki istekleri de bekletir.
 - **Telefonda haritayı hızlı savurduktan hemen sonraki dokunuş kaçabiliyor** (ölçüm, 2 Ocak 2027). Düzeltilmedi. Savurup 0,25 saniye sonra dokununca 12 dokunuşun 3'ü işledi; 0,9 saniye beklenince 11-12'si, parmağı durdurup kaldırınca 12'si. 14. işten önceki sürümde de aynı. Böyle olunca sayfaya `touchend` geliyor ama `mousedown` gelmiyor, harita ise seçimi fare olaylarıyla yapıyor. Yalnızca Chrome'un telefon taklidinde görüldü, gerçek telefonda bakılmadı.
 - **Şehir ekranında asker dışındaki resimler de her ülkede Osmanlı** (gözlem, 2 Ocak 2027). Düzeltilmedi. Paris'te İstanbul manzarası, yanında ay yıldızlı arma, binalarda Osmanlı bayrağı, insan gücü simgesinde sarıklı bir adam çıkıyor. Projede bunların yerine konacak genel bir manzara yok; 12. işteki görsel sorusuyla birlikte ele alınmalı.
+- **Tek kişilik oyunda tur sonunda 9-13 saniye bekleniyor** (ölçüm, 2 Ocak 2027: yeni tur 4,5 saniyede geliyor, düğme ancak 9-13 saniyede açılıyor). Düzeltilmedi, 15. işteki sürümde de aynı. Rakiplerin yürüyüş animasyonları sonuna kadar oynuyor. Online maçta animasyon 2,8 saniyede kesiliyor, tek kişilikte de kesilebilir.

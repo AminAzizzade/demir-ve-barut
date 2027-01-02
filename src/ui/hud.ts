@@ -1,5 +1,5 @@
 import { contactLoss, inContact, pinnedThisTurn } from '../core/systems/contact.js';
-import { escapeHtml } from './html.js';
+import { escapeHtml, setHtml } from './html.js';
 import {
   coastalBatteries,
   FortKind,
@@ -11,7 +11,6 @@ import {
 } from '../core/systems/redoubts.js';
 import {embarkCost} from '../core/systems/nationalPowers.js';
 import {
-  AutoReinforceMode,
   BuildingId,
   CitySpecializationId,
   CombatPreview,
@@ -52,11 +51,11 @@ import {
 } from '../core/systems/production.js';
 import {activeUnitFood,computeNationFoodReport} from '../core/systems/food.js';
 import {armyOf} from '../core/systems/armyCommand.js';
-import { areAtWar } from '../core/systems/diplomacy.js';
 import { renderUnitPortraitHTML } from './unitPortraits.js';
 import { DiplomacyTab, renderModernDiplomacyModal } from './diplomacyView.js';
 import { CityTab, renderModernCityPanel } from './cityView.js';
 import { renderModernTechModal, TechViewTab } from './techView.js';
+import { BarView, idleUnits, needsOrder, renderBottomBar } from './bottomBar.js';
 import { GuideStep, renderGoalBox, renderGuideCard } from './guide.js';
 
 export type { CityTab, DiplomacyTab, TechViewTab };
@@ -108,12 +107,18 @@ export interface UIViewState {
   logCollapsed: boolean;
   /** İlk tur rehberinin sıradaki adımı, yoksa null */
   guide: GuideStep | null;
-  animSpeed?: 0 | 1 | 2;
+  /** Online maçta kalan süre yazısı */
+  clock: string;
+  /** Online maçta şu an oynayamıyorsam nedeni */
+  turnWait: string | null;
+  /** "Bu tur beklesin" denen birlikler */
+  heldUnits: ReadonlySet<string>;
+  /** Ordu beklerken Turu Bitir'e bir kez basıldı */
+  endWarned: boolean;
   animBusy?: boolean;
 }
 
 export interface HUDCallbacks {
-  onHelp:()=>void;
   onFocusUnit: (unitId: string) => void;
   onDismissGuide: () => void;
   onShowGuide: () => void;
@@ -122,10 +127,8 @@ export interface HUDCallbacks {
   onRallyArmy:(armyId:string)=>void;
   onEmbarkUnit:(unitId:string)=>void;
   onEndTurn: () => void;
-  onCycleAnimSpeed: () => void;
   onOpenPauseMenu: () => void;
-  onQuickSave: () => void;
-  onSetAutoReinforceMode: (mode: AutoReinforceMode) => void;
+  onToggleHold: (unitId: string) => void;
   onSetStance: (unitId: string, stance: Stance) => void;
   onAssignGeneral: (unitId: string, generalId: string) => void;
   onUnassignGeneral: (unitId: string) => void;
@@ -184,18 +187,6 @@ export interface HUDCallbacks {
   onCloseMenu: () => void;
 }
 
-const REINFORCE_LABEL: Record<AutoReinforceMode, string> = {
-  all: 'Tümü',
-  priority: 'Öncelik',
-  off: 'Kapalı',
-};
-
-const NEXT_REINFORCE: Record<AutoReinforceMode, AutoReinforceMode> = {
-  all: 'priority',
-  priority: 'off',
-  off: 'all',
-};
-
 /** Oyuncu araştırma yapmıyor ve başlatabileceği bir teknoloji var */
 export function canStartResearch(state: GameState): boolean {
   const id = state.playerNationId;
@@ -218,17 +209,15 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
   const sum = player.lastSummary;
   const canUnlockAny = canStartResearch(state);
   const rate = computeResearchRate(state, state.playerNationId);
-  const wars=state.turnOrder.filter(x=>x!==state.playerNationId&&areAtWar(state,state.playerNationId,x)).length;
   const food=computeNationFoodReport(state,state.playerNationId);
   const resource=(name:string,stock:string|number,net:number,detail:string,flag='')=>
     `<div tabindex="0" class="resource" data-tip="${detail}"><small>${name} ${flag}</small><div>${stock} <b class="${net<0?'bad':'good'}">${net>0?'+':''}${net}</b></div></div>`;
   const season = SEASON_TR[state.season];
-  const reinforceMode: AutoReinforceMode = player.autoReinforceMode ?? 'all';
   const bankruptcy = player.bankruptcyTurns ?? 0;
 
-  topBar.innerHTML = `
+  const topHtml = `
     <div class="nation-title"><img src="/assets/divan/crest.webp" alt=""><div><strong>${playerDef.name}</strong> <span class="badge">Çağ ${ROMAN_TIER[player.era]}</span>
-    <small>${state.year} ${season.label} · Tur ${state.turn}</small></div></div>
+    <small>${state.year} ${season.label} · Tur ${state.turn}${state.maxTurns ? `/${state.maxTurns}` : ''} <span id="online-clock">${ui.clock}</span></small></div></div>
     <div class="resources">
     ${resource('💰 Altın',player.gold,sum.netGold,`Gelir +${sum.goldIncome} · Bakım −${sum.upkeep} · Net ${sum.netGold}/tur`,bankruptcy?'⚠':'')}
     ${resource('🌾 Erzak',food.stock+'/'+food.storageCapacity,food.netFood,`Üretim ${food.production} · Tüketim ${food.consumption} · İthalat ${food.importAmount} · İhracat ${food.exportAmount}`,nHunger())}
@@ -236,30 +225,9 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     ${resource('⚙ Sanayi',player.industry,sum.industryIncome,`Tur başına +${sum.industryIncome} · İnşaat ve üretimde harcanır.`)}
     ${resource('📚 Bilim','',rate,`Ham bilim +${sum.scienceIncome} · Etkili hız +${rate}/tur · ${player.activeResearch?TECHNOLOGIES[player.activeResearch.techId]?.name:'Araştırma seçilmedi'}`,player.activeResearch?'':'🟡')}
     </div>
-    <div class="commands">
-    <button id="council-open">🏛 Divan${state.pendingCrisis?'<b class="alert-dot">!</b>':''}</button>
-    <button id="btn-tech" class="${canUnlockAny?'research-idle':''}">📘 Teknoloji</button>
-    <button id="btn-diplomacy">🕊 Diplomasi ${state.pendingOffer?'✉':wars||''}</button>
-    <button id="btn-end-turn" class="btn-primary" ${ui.animBusy||state.winnerNationId||state.activeEvent||state.pendingOffer||state.pendingCrisis?'disabled':''}>${ui.animBusy?'⏳ Bekle…':'▶ TURU BİTİR'}</button>
-    <div class="top-util-group">
-      <button id="btn-anim-speed" title="Animasyon Hızı (1× / 2× / Kapalı)">${ui.animSpeed===0?'⏹ Kapalı':ui.animSpeed===2?'⏩ 2×':'▶ 1×'}</button>
-      <button id="btn-reinforce-mode" title="Otomatik Takviye · ${REINFORCE_LABEL[reinforceMode]}">✚</button>
-      <button id="btn-quicksave" title="Hızlı Kaydet">💾</button>
-      <button id="btn-help" title="Nasıl Oynanır? / Rehber">?</button>
-      <button id="btn-menu" title="Menü ve Ayarlar">☰</button>
-    </div></div>`;
+    <button id="btn-menu" title="Menü: kaydet, rehber, ayarlar" aria-label="Menü">☰</button>`;
   function nHunger(){return food.hunger.hunger?'<b class="alert-dot">! '+food.hunger.hunger+'</b>':'';}
-  document.getElementById('btn-help')!.onclick=cb.onHelp;
-  document.getElementById('btn-anim-speed')?.addEventListener('click', cb.onCycleAnimSpeed);
-  document.getElementById('btn-reinforce-mode')?.addEventListener('click', () => {
-    cb.onSetAutoReinforceMode(NEXT_REINFORCE[reinforceMode]);
-  });
-  document.getElementById('btn-diplomacy')?.addEventListener('click', cb.onToggleDiplomacyModal);
-  document.getElementById('btn-tech')?.addEventListener('click', cb.onToggleTechModal);
-  document.getElementById('btn-quicksave')?.addEventListener('click', cb.onQuickSave);
-  document.getElementById('btn-menu')?.addEventListener('click', cb.onOpenPauseMenu);
-  document.getElementById('council-open')?.addEventListener('click',()=>cb.onCouncil());
-  document.getElementById('btn-end-turn')?.addEventListener('click', cb.onEndTurn);
+  if (setHtml(topBar, topHtml)) document.getElementById('btn-menu')!.addEventListener('click', cb.onOpenPauseMenu);
 
   if (ui.barrageUnitId) {
     legendEl.classList.remove('hidden');
@@ -320,7 +288,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
   // Sağ komuta paneli (Birlik / Şehir / Bağımsız Topçu Tesisi)
   if (ui.selectedUnitId && state.units[ui.selectedUnitId]) {
     panel.classList.remove('d2-city-overlay');
-    renderUnitPanel(panel, state, ui.selectedUnitId, ui.combatPreview, ui.barrageUnitId === ui.selectedUnitId, cb,ui.marchStatus,ui.choosingMarch);
+    renderUnitPanel(panel, state, ui.selectedUnitId, ui.combatPreview, ui.barrageUnitId === ui.selectedUnitId, cb,ui.marchStatus,ui.choosingMarch,ui.heldUnits.has(ui.selectedUnitId));
   } else if (ui.selectedFacilityId && state.facilities?.[ui.selectedFacilityId]) {
     panel.classList.remove('d2-city-overlay');
     renderFacilityPanel(panel, state, ui.selectedFacilityId, cb);
@@ -348,113 +316,44 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     panel.classList.add('hidden');
   }
 
-  logEl.classList.toggle('collapsed', ui.logCollapsed);
-  logEl.innerHTML = `
-    <div id="log-header-bar" class="log-header" title="Harekat günlüğünü aç/kapat">
-      <span class="subhead" style="margin:0">📜 Günlük <span class="log-count">${state.logs.length}</span></span>
-      <button id="btn-toggle-log" class="icon-btn">${ui.logCollapsed ? '▲' : '▼'}</button>
-    </div>
-    ${
-      ui.logCollapsed
-        ? ''
-        : `<ul>
-          ${state.logs
-            .slice(0, 8)
-            .map((l) => {
-              const cls=/erzak|tarım|açlık|🌾/i.test(l)?'good':/savaş|hasar|imha|⚔|iflas/i.test(l)?'bad':/ittifak|barış|elçi|diploma|🕊/i.test(l)?'info':'gold-text';
-              return `<li class="${cls}">${escapeHtml(l)}</li>`;
-            })
-            .join('')}
-        </ul>`
-    }
-  `;
-  document.getElementById('log-header-bar')?.addEventListener('click', cb.onToggleLog);
+  logEl.classList.toggle('hidden', ui.logCollapsed);
+  logEl.innerHTML = ui.logCollapsed
+    ? ''
+    : `
+    <div class="log-header"><strong>Günlük</strong><button id="btn-log-close" aria-label="Günlüğü kapat">✕</button></div>
+    <ul>
+      ${state.logs
+        .slice(0, 8)
+        .map((l) => {
+          const cls=/erzak|tarım|açlık|🌾/i.test(l)?'good':/savaş|hasar|imha|⚔|iflas/i.test(l)?'bad':/ittifak|barış|elçi|diploma|🕊/i.test(l)?'info':'gold-text';
+          return `<li class="${cls}">${escapeHtml(l)}</li>`;
+        })
+        .join('')}
+    </ul>`;
+  document.getElementById('btn-log-close')?.addEventListener('click', cb.onToggleLog);
 
-  renderNextActionDock(state, ui, canUnlockAny, cb);
+  const bar: BarView = {
+    held: ui.heldUnits,
+    busy: Boolean(ui.animBusy),
+    wait: ui.turnWait,
+    canResearch: canUnlockAny,
+    warned: ui.endWarned,
+    logOpen: !ui.logCollapsed,
+  };
+  renderBottomBar(state, bar, {
+    onCouncil: () => cb.onCouncil(),
+    onTech: cb.onToggleTechModal,
+    onDiplomacy: cb.onToggleDiplomacyModal,
+    onLog: cb.onToggleLog,
+    onEndTurn: cb.onEndTurn,
+    onNextUnit: () => {
+      const idle = idleUnits(state, ui.heldUnits);
+      const at = idle.findIndex((u) => u.id === ui.selectedUnitId);
+      if (idle.length) cb.onFocusUnit(idle[(at + 1) % idle.length].id);
+    },
+  });
   renderGoalBox(state);
   renderGuideCard(ui.guide, { onShow: cb.onShowGuide, onDismiss: cb.onDismissGuide });
-}
-
-function getIdlePlayerUnits(state: GameState) {
-  return Object.values(state.units).filter(
-    (u) =>
-      u.nationId === state.playerNationId &&
-      u.mpLeft >= 1 &&
-      !u.hasAttacked &&
-      u.routedTurns === 0 &&
-      !u.upgradingTo &&
-      !u.autoMarchTarget
-  );
-}
-
-function renderNextActionDock(
-  state: GameState,
-  ui: UIViewState,
-  canUnlockAny: boolean,
-  cb: HUDCallbacks
-): void {
-  const dock = document.getElementById('next-action-dock');
-  if (!dock) return;
-
-  if (state.winnerNationId || state.activeEvent || state.activeNationId !== state.playerNationId) {
-    dock.classList.add('hidden');
-    return;
-  }
-
-  const idleUnits = getIdlePlayerUnits(state);
-  let kind: 'crisis' | 'offer' | 'tech' | 'unit' | 'end' = 'end';
-  let icon = '▶';
-  let title = 'TURU BİTİR';
-  let sub = 'Tüm işler hazır · Space';
-
-  if (state.pendingCrisis) {
-    kind = 'crisis';
-    icon = '⚠';
-    title = 'Kriz Bekliyor';
-    sub = 'Divan kararını ver';
-  } else if (state.pendingOffer) {
-    kind = 'offer';
-    icon = '✉';
-    title = 'Diplomatik Teklif';
-    sub = 'Yanıtlamak için tıkla';
-  } else if (canUnlockAny) {
-    kind = 'tech';
-    icon = '📘';
-    title = 'Araştırma Seç';
-    sub = 'Boşta bilim puanı var';
-  } else if (idleUnits.length > 0) {
-    kind = 'unit';
-    icon = '⚔';
-    title = `Ordu Bekliyor (${idleUnits.length})`;
-    sub = 'Sıradaki birliğe git';
-  }
-
-  dock.classList.remove('hidden');
-  dock.innerHTML = `
-    <button id="btn-smart-next" class="smart-next-btn kind-${kind}" title="${sub}">
-      <span class="sn-icon">${icon}</span>
-      <span class="sn-text">
-        <strong>${title}</strong>
-        <small>${sub}</small>
-      </span>
-    </button>
-  `;
-
-  document.getElementById('btn-smart-next')?.addEventListener('click', () => {
-    if (kind === 'crisis') {
-      cb.onCouncil();
-    } else if (kind === 'offer') {
-      cb.onToggleDiplomacyModal();
-    } else if (kind === 'tech') {
-      cb.onToggleTechModal();
-    } else if (kind === 'unit' && idleUnits.length > 0) {
-      const idx = ui.selectedUnitId ? idleUnits.findIndex((u) => u.id === ui.selectedUnitId) : -1;
-      const next = idleUnits[(idx + 1) % idleUnits.length];
-      cb.onFocusUnit(next.id);
-    } else {
-      cb.onEndTurn();
-    }
-  });
 }
 
 function renderTileInspector(el: HTMLElement, state: GameState, hovered: HexCoord | null): void {
@@ -610,7 +509,7 @@ function renderUnitPanel(
   unitId: string,
   combatPreview: CombatPreview | null,
   isBarrageActive: boolean,
-  cb: HUDCallbacks, marchStatus:string, choosingMarch:boolean
+  cb: HUDCallbacks, marchStatus:string, choosingMarch:boolean, held:boolean
 ): void {
   const u = state.units[unitId];
   const def = UNIT_TYPES[u.typeId];
@@ -674,6 +573,11 @@ function renderUnitPanel(
     ${
       cityUnder
         ? `<button id="btn-switch-city" class="btn small full-btn ${cityUnder.nationId === state.playerNationId ? 'primary' : ''}">🏰 Şehri aç: ${cityUnder.name}</button>`
+        : ''
+    }
+    ${
+      needsOrder(state, u)
+        ? `<button id="btn-hold" class="btn small full-btn" aria-pressed="${held}" title="Bu tur bekleyen ordular arasında sayılmaz">${held ? '✓ Bu tur bekliyor · Vazgeç' : 'Bu tur beklesin'}</button>`
         : ''
     }
 
@@ -873,6 +777,7 @@ function renderUnitPanel(
   document.getElementById('btn-switch-city')?.addEventListener('click', () => {
     if (cityUnder) cb.onSelectCity(cityUnder.id);
   });
+  document.getElementById('btn-hold')?.addEventListener('click', () => cb.onToggleHold(u.id));
   document.getElementById('btn-switch-fac')?.addEventListener('click', () => {
     if (facUnder) cb.onSelectFacility(facUnder.id);
   });
