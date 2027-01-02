@@ -138,13 +138,17 @@ function techHeroArt(t: TechDef, idx: number): string {
 }
 
 let activeBranch: TechBranch = 'infantry';
-let onlyReady = false;
+let onlyReady = true;
+/** Ekran yeni açılıyor: Sadece hazır seçili gelir. Biten araştırmaya gidiliyorsa onun dalı açılır. */
+let opening = true;
+let goingToTech = false;
 let doctrineEra: 'current' | 'all' | EraNumber = 'current';
 const picked = { universal: '', national: '' };
 
 export function selectCompletedTech(tech: TechDef): TechViewTab {
   const tab = tech.nationId ? 'national' : 'universal';
   onlyReady = false;
+  goingToTech = true;
   if (!tech.nationId && UNIVERSAL_BRANCHES.includes(tech.branch)) activeBranch = tech.branch;
   picked[tab] = tech.id;
   return tab;
@@ -158,6 +162,7 @@ export function renderModernTechModal(
   cb: TechModalCallbacks
 ): void {
   if (!isOpen) {
+    opening = true;
     techEl.classList.remove('dv-modal');
     techEl.classList.add('hidden');
     return;
@@ -202,6 +207,14 @@ export function renderModernTechModal(
 
   const isNational = activeTab === 'national';
   const readyUniversal = universalTechs.filter(isReady);
+  if (opening) {
+    opening = false;
+    if (!goingToTech) {
+      onlyReady = readyUniversal.length > 0;
+      picked.universal = '';
+    }
+    goingToTech = false;
+  }
 
   // Era progress info for next era
   const nextEra = Math.min(4, Math.max(2, player.era + 1)) as 2 | 3 | 4;
@@ -305,7 +318,7 @@ export function renderModernTechModal(
         <button data-dv-pick="${t.id}" class="dv-node ${st} ${selected?.id === t.id ? 'selected' : ''}" title="${t.name} · ${statusMeta[st].label}">
           <div class="dv-tilepic">${techTileArt(t, idx)}</div>
           <span class="dv-tileName">${t.name}</span>
-          <span class="dv-tileCost">${st === 'done' ? 'Tamamlandı' : `${d2Icon('book-open', 13)} ${sCost} · ${turns}t`}</span>
+          <span class="dv-tileCost">${st === 'done' ? 'Tamamlandı' : `${d2Icon('book-open', 13)} ${sCost} · ${turns} tur`}</span>
           <span class="dv-dot">${d2Icon(statusMeta[st].icon, 14)}</span>
         </button>`;
     };
@@ -379,7 +392,7 @@ export function renderModernTechModal(
               : activeList.length >= slotCap
                 ? `Tüm Slotlar Dolu (${activeList.length}/${slotCap})`
                 : player.gold < gCost
-                  ? `Altın Yetersiz (${gCost}g)`
+                  ? `Altın Yetersiz (${gCost} altın)`
                   : savedProg > 0
                     ? 'Araştırmaya Devam Et'
                     : 'Araştırmayı Başlat';
@@ -390,7 +403,7 @@ export function renderModernTechModal(
       <div class="dv-detailBody">
         <div class="dv-eyebrow">Çağ ${ROMAN_ERA[selected.era]} ◆ ${selected.nationId ? 'Ulusal Doktrin' : BRANCH_LABELS[selected.branch].label}</div>
         <h2>${selected.name}</h2>
-        <div style="display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:.9em;color:${st === 'ready' ? '#8adcb1' : st === 'working' ? '#e4be76' : st === 'done' ? '#9fc8f9' : '#a4afa6'}">
+        <div style="display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:max(var(--yazi-kucuk), .9em);color:${st === 'ready' ? '#8adcb1' : st === 'working' ? '#e4be76' : st === 'done' ? '#9fc8f9' : '#a4afa6'}">
           ${d2Icon(statusMeta[st].icon, 15)} ${statusMeta[st].label}
         </div>
         <p class="dv-desc">${selected.description}${milNote ? `<br><span class="mint">${milNote}</span>` : ''}${netNote ? `<br><small style="color:#e4bf7d">${netNote}</small>` : ''}</p>
@@ -428,7 +441,7 @@ export function renderModernTechModal(
     techEl.innerHTML = `
       <div class="dv-root">
         <header class="dv-header">
-          <div class="dv-brand">${dvTiny(15)} Devlet Divanı</div>
+          <div class="dv-brand">${dvTiny(15)} Teknoloji</div>
           <nav class="dv-nav">
             <button data-dv-tab="universal" ${!isNational ? 'aria-current="page"' : ''}>${d2Icon('book-open', 19)} Evrensel Ağaç</button>
             <button data-dv-tab="national" ${isNational ? 'aria-current="page"' : ''}>${d2Icon('crown', 19)} Ulusal Doktrin</button>

@@ -39,7 +39,7 @@ export function canStartGreatProject(
   if (nation.activeProject) {
     return {
       ok: false,
-      reason: `Aktif proje devam ediyor: ${GREAT_PROJECTS_V5[nation.activeProject.projectId]?.name ?? ''} (${nation.activeProject.turnsRemaining}t).`,
+      reason: `Aktif proje devam ediyor: ${GREAT_PROJECTS_V5[nation.activeProject.projectId]?.name ?? ''} (${nation.activeProject.turnsRemaining} tur).`,
     };
   }
   if (nation.era < def.requiredEra) {
@@ -92,7 +92,7 @@ export function startGreatProject(
 
   return {
     ok: true,
-    log: `${def.icon} ${NATIONS[nationId].name}, "${def.name}" büyük devlet projesini başlattı (-${def.goldCost}A / -${def.industryCost}S, ${turns} tur).`,
+    log: `${def.icon} ${NATIONS[nationId].name}, "${def.name}" büyük devlet projesini başlattı (-${def.goldCost} altın / -${def.industryCost} sanayi, ${turns} tur).`,
   };
 }
 

@@ -30,7 +30,7 @@ export const EVENT_TEMPLATES: EventTemplate[] = [
       {
         id: 'provoke',
         label: 'Basına Sızdır ve Kışkırt',
-        effectText: '10 tur Rövanşizm (+%15 Bilim & +200 İG, Savaş Kabulü +15), ancak ilişki -30',
+        effectText: '10 tur Rövanşizm (+%15 Bilim & +200 insan gücü, Savaş Kabulü +15), ancak ilişki -30',
         apply: (state, nationId) => {
           const n = state.nations[nationId];
           n.revanchismTurns = 10;

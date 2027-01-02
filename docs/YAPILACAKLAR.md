@@ -330,7 +330,7 @@ Her biri küçük, hepsi tek işte:
 - **Hız** (dik telefon boyu, 4 kat yavaş işlemci, eski ve yeni yan yana, üçer ölçüm ortalaması): boşta 107 → 108, gezdirme 62 → 61, sürükleme 55 → 57 kare. Fark yok.
 - Yeni 5 test. Testler 313/313, konsolda hata yok.
 
-### [ ] 19. Adlar, simgeler ve yazı boyu
+### [x] 19. Adlar, simgeler ve yazı boyu
 
 **Yapılacak:**
 - **Adlar:** ekranın başlığı, açan düğmeyle aynı olsun.
@@ -350,7 +350,16 @@ Her biri küçük, hepsi tek işte:
 
 **Bitti sayılır:** Ölçüm betiği 12 pikselden küçük yazı ve 40 pikselden küçük telefon düğmesi bulmuyor. Uzun ülke adlarıyla (Ren Konfederasyonu, İsveç & Danimarka) taşma yok. Bütün ekranlara üç boyda bakıldı.
 
-**Kanıt:**
+**Kanıt:** 2 Ocak 2027, bu bilgisayarda Chrome ile. Telefon boyları taklit, gerçek telefonda denenmedi, henüz yayında değil.
+- **Adlar:** başlıklar Devlet, Teknoloji, Diplomasi ve şehrin adı oldu. Telefonda Teknoloji ve Diplomasi'nin üst şeridinde yer olmadığı için başlık yok, yalnızca sekmeler var (eskiden de böyleydi).
+- **Simgeler:** üst çubukta altın kaynak simgeleri, diğer yerlerde çizgi simgeler. Emojiler ekrana yazılırken tek yerden çevriliyor (`src/ui/icons.ts`), yeni yazılan emoji de simge olur. Günlük ve sohbet yazıları olduğu gibi kaldı.
+- **Yazı ve düğme boyu:** ölçüm betiği üç boyda ana menü, sefer hazırlığı, online, lobi, harita, birlik, düşman birliği, komutan seçimi, saldırı tahmini, topçu tesisi, harita menüleri, menü, rehber, günlük, teklif, olay, bitiş, Devlet'in 6, Diplomasi'nin 3, Teknoloji'nin 2, şehrin 4 sekmesi ve online maçta 12 pikselden küçük yazı, 40 (masaüstünde 32) pikselden küçük düğme bulmadı. Önce harita ekranında telefonda 36 yazının 16'sı, birlik panelinde 48'in 32'si küçüktü. Denenmeyenler: kriz penceresi, yürüyüş onayı.
+- **Ortak boylar:** `--yazi-kucuk` 12, `--yazi-orta` 14, `--yazi-buyuk` 18, `--dugme` 32/40 piksel (`src/style.css`).
+- **Kısaltmalar:** maliyetler simge ve sayı, motorun verdiği nedenler "180 altın / 65 insan gücü" diye yazıyor. "AE" yerine "Tehdit +18", "hex" yerine "kare", "Kr" yerine "kredi", "3t" yerine "3 tur".
+- **Açılış:** Teknoloji "Sadece hazır" ile açıldı (130 yerine 18 kutu). Diplomasi Osmanlı'da savaştaki Rusya ile açıldı.
+- **Uzun adlar:** üst çubuk, Diplomasi ve lobide İsveç & Danimarka ile Ren Konfederasyonu taşmadı.
+- Bakarken görülen ve düzeltilenler: lobide ve zorlukta seçili kartın yazısı okunmuyordu, teklif penceresindeki altın düğmenin alt yazısı okunmuyordu, telefonda ilişki haritası ülkenin olmadığı yerden açılıyordu.
+- Yeni 5 test, yazı boyu ve kısaltma testleri eski kodda kalıyor. Testler 318/318, konsolda hata yok. Oyun kuralı değişmedi, `src/core` içinde yalnızca metinler değişti.
 
 ### [ ] 20. Tur özeti
 

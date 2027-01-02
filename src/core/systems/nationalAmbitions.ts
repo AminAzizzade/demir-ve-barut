@@ -908,7 +908,7 @@ export function resolveCrisisResponse(
     return {
       ok: true,
       escalatedToWar: false,
-      log: `🕊 KRİZ ÇÖZÜLDÜ (Taviz): ${targName}, ${initName} talebini kabul etti (${outcome}, 8t ateşkes).`,
+      log: `🕊 KRİZ ÇÖZÜLDÜ (Taviz): ${targName}, ${initName} talebini kabul etti (${outcome}, 8 tur ateşkes).`,
     };
   }
 
@@ -927,7 +927,7 @@ export function resolveCrisisResponse(
     return {
       ok: true,
       escalatedToWar: false,
-      log: `💰 KRİZ UZLAŞMASI: ${targName}, ${initName} devletine ${pay} Altın ödeyerek savaşı önledi (6t ateşkes).`,
+      log: `💰 KRİZ UZLAŞMASI: ${targName}, ${initName} devletine ${pay} Altın ödeyerek savaşı önledi (6 tur ateşkes).`,
     };
   }
 
@@ -951,7 +951,7 @@ export function resolveCrisisResponse(
     return {
       ok: true,
       escalatedToWar: false,
-      log: `⚖ KRİZ TIRMANIYOR: ${targName} karşı bölge talebi sundu (Gerginlik ${crisis.escalation}%, ${crisis.turnsRemaining}t kaldı).`,
+      log: `⚖ KRİZ TIRMANIYOR: ${targName} karşı bölge talebi sundu (Gerginlik ${crisis.escalation}%, ${crisis.turnsRemaining} tur kaldı).`,
     };
   }
 
@@ -966,7 +966,7 @@ export function resolveCrisisResponse(
       return {
         ok: true,
         escalatedToWar: false,
-        log: `⭐ MÜTTEFİK CAYDIRICILIĞI: ${targName} müttefiklerinin desteğini arkasına aldı; ${initName} krizden geri çekildi (-8 İtibar, 6t ateşkes)!`,
+        log: `⭐ MÜTTEFİK CAYDIRICILIĞI: ${targName} müttefiklerinin desteğini arkasına aldı; ${initName} krizden geri çekildi (-8 İtibar, 6 tur ateşkes)!`,
       };
     }
     // Caydırıcılık yetmedi -> savaşa tırman!

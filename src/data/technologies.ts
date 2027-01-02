@@ -218,7 +218,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
     researchTurns: 9,
     requires: ['art_siege_engineering'],
     unlocksUnitIds: ['rifled_artillery'],
-    description: 'Seviye III Yivli Topçu (3 hex menzil) ve Ağır Silah Fabrikası açılır.',
+    description: 'Seviye III Yivli Topçu (3 kare menzil) ve Ağır Silah Fabrikası açılır.',
   },
   art_advanced_ammunition: {
     id: 'art_advanced_ammunition',
@@ -501,7 +501,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
     scienceCost: 125,
     goldCost: 55,
     researchTurns: 4,
-    description: 'Tüm şehir ve limanların kara ikmal menzili +1 hex artar.',
+    description: 'Tüm şehir ve limanların kara ikmal menzili +1 kare artar.',
   },
   log_field_depots: {
     id: 'log_field_depots',
@@ -513,7 +513,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
     researchTurns: 6,
     requires: ['log_supply_convoys'],
     unlocksUnitIds: ['supply_depot'],
-    description: 'Seviye II Sahra Deposu açılır; tüm ikmal depolarının menzili +1 hex artar.',
+    description: 'Seviye II Sahra Deposu açılır; tüm ikmal depolarının menzili +1 kare artar.',
   },
   log_railroads: {
     id: 'log_railroads',
@@ -524,7 +524,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
     goldCost: 230,
     researchTurns: 9,
     requires: ['log_field_depots'],
-    description: 'Demiryolu İstasyonu binası (+2 ikmal) kilidi açılır; tüm şehir ikmali +1 hex.',
+    description: 'Demiryolu İstasyonu binası (+2 ikmal) kilidi açılır; tüm şehir ikmali +1 kare.',
   },
   log_modern_logistics: {
     id: 'log_modern_logistics',
@@ -536,7 +536,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
     researchTurns: 12,
     requires: ['log_railroads'],
     unlocksUnitIds: ['advanced_logistics'],
-    description: 'Seviye III Gelişmiş Lojistik Birliği açılır; tüm ikmal menzili +1 hex.',
+    description: 'Seviye III Gelişmiş Lojistik Birliği açılır; tüm ikmal menzili +1 kare.',
   },
 
   // =========================================================================
@@ -1153,7 +1153,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
     goldCost: 235,
     researchTurns: 9,
     requires: ['au_imperial_fortresses'],
-    description: 'Avusturya ikmal menzili +1 hex artar.',
+    description: 'Avusturya ikmal menzili +1 kare artar.',
   },
   au_hungarian_hussars_tech: {
     id: 'au_hungarian_hussars_tech',

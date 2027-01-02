@@ -113,6 +113,13 @@ function scoreBadgeHtml(score: number): string {
   return `<span class="dv-scoreBadge" style="background:${rgb};color:${lum > 0.18 ? '#101511' : '#fff'}">${signed(score)}</span>`;
 }
 
+/** Diplomasi açılınca gösterilecek ülke: savaştaysan düşmanın, değilsen en son baktığın */
+export function openingTarget(state: GameState, last: string): string {
+  const me = state.playerNationId;
+  if (last && areAtWar(state, me, last)) return last;
+  return state.turnOrder.find((id) => id !== me && areAtWar(state, me, id)) ?? last;
+}
+
 export function renderModernDiplomacyModal(
   dipEl: HTMLElement,
   state: GameState,
@@ -139,7 +146,7 @@ export function renderModernDiplomacyModal(
 
   const headerHtml = `
     <header class="dv-header">
-      <div class="dv-brand">${dvTiny(15)} Devlet Divanı</div>
+      <div class="dv-brand">${dvTiny(15)} Diplomasi</div>
       <nav class="dv-nav">
         <button data-diptab="embassy" ${activeTab === 'embassy' ? 'aria-current="page"' : ''}>${d2Icon('landmark', 19)} Elçilik</button>
         <button data-diptab="network" ${activeTab === 'network' ? 'aria-current="page"' : ''}>${d2Icon('globe', 19)} İlişki Ağı</button>
@@ -217,7 +224,7 @@ function renderCoalitionAndHegemonBanner(state: GameState, playerId: string): st
     const hegBadge = confirmedHeg
       ? ` <span class="eval-pill no" style="margin-left:6px">👑 KITASAL HEGEMON: ${NATIONS[confirmedHeg]?.name}</span>`
       : state.hegemonTracker?.candidateId
-        ? ` <span class="eval-pill" style="margin-left:6px; background:#854d0e; color:#fef08a">⚠ Yükselen Hegemon: ${NATIONS[state.hegemonTracker.candidateId]?.name} (${state.hegemonTracker.streak}/3t)</span>`
+        ? ` <span class="eval-pill" style="margin-left:6px; background:#854d0e; color:#fef08a">⚠ Yükselen Hegemon: ${NATIONS[state.hegemonTracker.candidateId]?.name} (${state.hegemonTracker.streak}/3 tur)</span>`
         : '';
     parts.push(
       `<div class="doctrine-note" style="margin-bottom:8px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px">
@@ -315,11 +322,11 @@ function renderEmbassyMasterDetail(
 
     const counterOfferHtml = counterOffer
       ? `
-        <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(120,53,15,0.14); border:1px solid #92400e; color:#451a03; font-size:11px">
+        <div style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(120,53,15,0.14); border:1px solid #92400e; color:#451a03; font-size:var(--yazi-kucuk)">
           <div style="font-weight:700; margin-bottom:3px">💬 ${targetDef.name} Karşı Teklifi:</div>
           <div style="margin-bottom:6px; line-height:1.35">${counterOffer.explanation}</div>
           <button id="btn-accept-counter" data-counter-ids="${counterOffer.demandIds.join(',')}" class="btn small end-turn-btn full-btn">
-            ✔ Karşı Teklifi Kabul Et ve Mühürle (${counterOffer.totalCost} Kr)
+            ✔ Karşı Teklifi Kabul Et ve Mühürle (${counterOffer.totalCost} kredi)
           </button>
         </div>
       `
@@ -344,7 +351,7 @@ function renderEmbassyMasterDetail(
                       <span class="tier-pill t${d.tier}">K${d.tier}</span>
                       ${d.label}${d.kind==='annex_city'?'<small class="badge">Şehir + Eyalet Bölgesi</small>':''}
                     </span>
-                    <strong>${d.cost} Kr</strong>
+                    <strong>${d.cost} kredi</strong>
                   </label>
                 `;
               })
@@ -367,14 +374,14 @@ function renderEmbassyMasterDetail(
             <div>🔥 Rakip Rövanşizmi: <strong>+${revGain}</strong></div>
           </div>
           <div style="margin:6px 0">
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-bottom:4px">
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:var(--yazi-kucuk); margin-bottom:4px">
               <strong>${targetDef.name} Barış Kararı:</strong>
               <span class="eval-pill ${peaceEval.accepted ? 'ok' : 'no'}">${peaceEval.reason === HUMAN_DECIDES ? '✉ Karşı oyuncuya sorulur' : peaceEval.accepted ? `✔ Kabul (+${peaceEval.score})` : `✖ Red (${peaceEval.score})`}</span>
             </div>
             <div class="factor-strip">${peaceFactorsHtml}</div>
           </div>
           <button id="btn-sign-peace" class="wax-seal-btn" ${!peaceEval.accepted ? 'disabled' : ''}>
-            🕯 ${!peaceEval.accepted ? 'Rakip Bu Şartları Reddediyor' : peaceEval.reason === HUMAN_DECIDES ? 'Barış Teklifini Gönder' : selectedCost === 0 ? 'Beyaz Barışı Mühürle' : `Antlaşmayı Mühürle (${selectedCost} Kr)`}
+            🕯 ${!peaceEval.accepted ? 'Rakip Bu Şartları Reddediyor' : peaceEval.reason === HUMAN_DECIDES ? 'Barış Teklifini Gönder' : selectedCost === 0 ? 'Beyaz Barışı Mühürle' : `Antlaşmayı Mühürle (${selectedCost} kredi)`}
           </button>
           ${counterOfferHtml}
         </div>
@@ -394,9 +401,9 @@ function renderEmbassyMasterDetail(
     const subsidyCd = getSubsidyCooldown(state, playerId, targetId);
     const napActive = (rel?.nonAggressionTurns ?? 0) > 0;
     const warBlockedReason = rel?.truceTurns
-      ? `Ateşkes (${rel.truceTurns}t)`
+      ? `Ateşkes (${rel.truceTurns} tur)`
       : napActive
-        ? `Saldırmazlık (${rel?.nonAggressionTurns}t)`
+        ? `Saldırmazlık (${rel?.nonAggressionTurns} tur)`
         : '';
 
     const turnLockBanner = actedThisTurn
@@ -454,7 +461,7 @@ function renderEmbassyMasterDetail(
         <button id="btn-nap" class="btn card-btn ${napActive ? 'active' : ''}" ${napActive || actedThisTurn || !napEval.accepted ? 'disabled' : ''}>
           <div class="card-btn-top">
             <strong>🛡 Saldırmazlık Paktı</strong>
-            ${napActive ? `<span class="eval-pill ok">${rel?.nonAggressionTurns}t</span>` : evalPill(napEval.accepted, napEval.score, napEval.reason)}
+            ${napActive ? `<span class="eval-pill ok">${rel?.nonAggressionTurns} tur</span>` : evalPill(napEval.accepted, napEval.score, napEval.reason)}
           </div>
           <div class="card-btn-sub">10 tur sınır güvenliği; her tur +1 İlişki ve +2 Güven.</div>
           ${!napActive ? factorChips(napEval.factors) : ''}
@@ -487,18 +494,18 @@ function renderEmbassyMasterDetail(
         </button>
 
         <button id="btn-envoy" class="btn card-btn" ${player.gold < 40 || actedThisTurn || envoyCd > 0 ? 'disabled' : ''}>
-          <div class="card-btn-top"><strong>✉ Elçi Gönder</strong><span>${envoyCd > 0 ? `⏳ ${envoyCd}t` : '40 Altın'}</span></div>
+          <div class="card-btn-top"><strong>✉ Elçi Gönder</strong><span>${envoyCd > 0 ? `⏳ ${envoyCd} tur` : '40 Altın'}</span></div>
           <div class="card-btn-sub">İlişki & +4 Güven (tur başı 1 adım, 2 tur bekleme).</div>
         </button>
 
         <button id="btn-subsidy" class="btn card-btn" ${player.gold < 100 || actedThisTurn || subsidyCd > 0 ? 'disabled' : ''}>
-          <div class="card-btn-top"><strong>💰 Savaş Sübvansiyonu</strong><span>${subsidyCd > 0 ? `⏳ ${subsidyCd}t` : '100 Altın'}</span></div>
+          <div class="card-btn-top"><strong>💰 Savaş Sübvansiyonu</strong><span>${subsidyCd > 0 ? `⏳ ${subsidyCd} tur` : '100 Altın'}</span></div>
           <div class="card-btn-sub">Hazine desteği (+16 İlişki, +5 Güven).</div>
         </button>
 
         <button id="btn-ult-tribute" class="btn card-btn" ${actedThisTurn || Boolean(warBlockedReason) || rel?.allied ? 'disabled' : ''} title="${ultTribute.reason}">
           <div class="card-btn-top">
-            <strong>⚡ Ültimatom (150g)</strong>
+            <strong>⚡ Ültimatom (150 altın)</strong>
             <span class="eval-pill ${ultTribute.willYield ? 'ok' : 'no'}">${ultTribute.willYield ? 'Boyun Eğer' : 'Savaş Çıkar'}</span>
           </div>
           <div class="card-btn-sub">${ultTribute.reason}</div>
@@ -515,7 +522,7 @@ function renderEmbassyMasterDetail(
         <button id="btn-war" class="btn danger card-btn" style="grid-column: 1 / -1" ${warBlockedReason ? 'disabled' : ''}>
           <div class="card-btn-top">
             <strong>⚔ Savaş İlan Et — ${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].label}</strong>
-            <span>${warBlockedReason || `+${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].threat} AE / ${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].repDelta >= 0 ? '+' : ''}${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].repDelta} İtibar`}</span>
+            <span>${warBlockedReason || `Tehdit +${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].threat} / ${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].repDelta >= 0 ? '+' : ''}${CASUS_BELLI_META[detectCasusBelli(state, playerId, targetId)].repDelta} İtibar`}</span>
           </div>
           <div class="card-btn-sub">Tüm paktları bozar; savaş gerekçesine (Casus Belli) göre Avrupa Tehdidi ve İtibar işlenir.</div>
         </button>
@@ -697,7 +704,7 @@ function renderAtlasNetwork(dipEl: HTMLElement, state: GameState, playerId: stri
       </div>
     </div>
     <div class="dv-canvas">
-      <svg viewBox="0 0 1240 750" style="width:${atlasZoom * 100}%;min-width:${atlasZoom * 780}px" xmlns="http://www.w3.org/2000/svg" aria-label="Avrupa devlet ilişkileri">
+      <svg viewBox="0 0 1240 750" style="width:${atlasZoom * 100}%;min-width:${atlasZoom * 1000}px" xmlns="http://www.w3.org/2000/svg" aria-label="Avrupa devlet ilişkileri">
         <defs>
           <linearGradient id="dvLand" x2=".3" y2="1"><stop stop-color="#a79262"/><stop offset=".53" stop-color="#dac590"/><stop offset="1" stop-color="#a58c5a"/></linearGradient>
           <path id="dvCoast" d="${EUROPE_GEO.coast}"/>
@@ -732,6 +739,16 @@ function renderAtlasNetwork(dipEl: HTMLElement, state: GameState, playerId: stri
       ${center !== playerId ? `<button id="dv-atlas-embassy-2" class="d2-rim">${d2Icon('landmark', 16)} Elçiliğe Git</button>` : '<small style="color:#a9b5af">Merkezi değiştirmek için bir ülkeye tıkla</small>'}
     </div>
   `;
+
+  // Harita ekrana sığmıyorsa ortadaki ülke görünsün
+  const canvas = mainEl.querySelector<HTMLElement>('.dv-canvas');
+  const pin = canvas?.querySelector('.dv-pin.here');
+  if (canvas && pin) {
+    const c = canvas.getBoundingClientRect();
+    const p = pin.getBoundingClientRect();
+    canvas.scrollLeft += p.left + p.width / 2 - (c.left + c.width / 2);
+    canvas.scrollTop += p.top + p.height / 2 - (c.top + c.height / 2);
+  }
 
   dipEl.querySelectorAll<HTMLElement>('[data-atlas-center]').forEach((el) => {
     el.addEventListener('click', () => {
@@ -800,7 +817,7 @@ function renderDevletHomefront(state: GameState, playerId: string): string {
                 </button>`
                 )
                 .join('')
-            : '<div style="color:#a9b5af;font-size:.9em">Aktif savaş yok — barış hâli sürüyor.</div>'
+            : '<div style="color:#a9b5af;font-size:max(var(--yazi-kucuk), .9em)">Aktif savaş yok — barış hâli sürüyor.</div>'
         }
       </div>
       <div class="dv-sideFoot">

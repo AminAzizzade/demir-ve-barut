@@ -14,6 +14,7 @@ import {armyOf,cleanArmies,cohesion,domain} from '../core/systems/armyCommand.js
 import {hexDistance,hexKey} from '../core/hex/coords.js';
 import {onlineCall} from '../net/onlineActions.js';
 import {planMarch} from '../core/systems/armyMovement.js';
+import {paintIcons} from './icons.js';
 
 export function locationName(s:GameEngine['state'],coord:Unit['coord']){
   const tile=s.tiles[hexKey(coord)];
@@ -51,7 +52,7 @@ export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Er
   if(!dialog.open)dialog.showModal();
   dialog.oncancel=e=>{if(crisis)e.preventDefault();};
   const el=<T extends keyof HTMLElementTagNameMap>(tag:T,text='',parent:HTMLElement=dialog)=>{
-    const item=document.createElement(tag);item.textContent=text;parent.append(item);return item;
+    const item=document.createElement(tag);item.textContent=text;if(text)paintIcons(item);parent.append(item);return item;
   };
   const button=(name:string,action:()=>void,disabled=false,parent:HTMLElement=dialog)=>{
     const b=el('button',name,parent);b.disabled=disabled;b.onclick=action;return b;
@@ -87,7 +88,7 @@ export function openCouncil(game:GameEngine,draw:()=>void,unitId?:string,tab='Er
   }
   button('Kapat ×',finish,false,nav);
   const head=box('c-heading');
-  el('h2','İmparatorluk Divanı',head);
+  el('h2','Devlet',head);
   note(head,NATIONS[id].name+'　·　'+n.gold+' altın　·　'+n.industry+' sanayi');
   if(tab==='Erzak'){
     const f=computeNationFoodReport(s,id),price=getFoodMarketPrices(s,id);

@@ -235,9 +235,9 @@ export function canBuildArtilleryFacilityAt(
   const gCost = Math.round(tier1.goldCost * discount);
   const iCost = Math.round(tier1.industryCost * discount);
   if (nation.gold < gCost || nation.industry < iCost) {
-    return { ok: false, reason: `Kaynak yetersiz (${gCost}A / ${iCost}S)` };
+    return { ok: false, reason: `Kaynak yetersiz (${gCost} altın / ${iCost} sanayi)` };
   }
-  return { ok: true, reason: `${tier1.name} kurulabilir (${gCost}A / ${iCost}S, ${tier1.buildTurns}t)` };
+  return { ok: true, reason: `${tier1.name} kurulabilir (${gCost} altın / ${iCost} sanayi, ${tier1.buildTurns} tur)` };
 }
 
 export function buildArtilleryFacility(
@@ -297,7 +297,7 @@ export function canUpgradeArtilleryFacility(
   const gCost = Math.round(def.goldCost * discount);
   const iCost = Math.round(def.industryCost * discount);
   if (nation.gold < gCost || nation.industry < iCost) {
-    return { ok: false, reason: `Kaynak yetersiz (${gCost}A / ${iCost}S)`, nextLevel: nextLvl, goldCost: gCost, industryCost: iCost };
+    return { ok: false, reason: `Kaynak yetersiz (${gCost} altın / ${iCost} sanayi)`, nextLevel: nextLvl, goldCost: gCost, industryCost: iCost };
   }
   return { ok: true, reason: `${def.name} (Sv.${nextLvl}) yükseltilebilir`, nextLevel: nextLvl, goldCost: gCost, industryCost: iCost };
 }
@@ -359,9 +359,9 @@ export function canQueueArtilleryAtFacility(
   const cost = getEffectiveUnitCost(state, fac.nationId, typeId, null);
   const availFood = nation.food ?? 120;
   if (nation.gold < cost.gold || nation.manpower < cost.manpower || nation.industry < cost.industry || availFood < cost.food) {
-    return { ok: false, reason: `Kaynak yetersiz (${cost.gold}A / ${cost.manpower}İG / ${cost.industry}S / ${cost.food}E)` };
+    return { ok: false, reason: `Kaynak yetersiz (${cost.gold} altın / ${cost.manpower} insan gücü / ${cost.industry} sanayi / ${cost.food} erzak)` };
   }
-  return { ok: true, reason: `Kuyruğa alınabilir (${cost.buildTurns}t)` };
+  return { ok: true, reason: `Kuyruğa alınabilir (${cost.buildTurns} tur)` };
 }
 
 export function queueArtilleryProduction(
@@ -520,7 +520,7 @@ export function canUpgradeShipyard(
   const gCost = Math.round(def.goldCost * disc);
   const iCost = Math.round(def.industryCost * disc);
   if (nation.gold < gCost || nation.industry < iCost) {
-    return { ok: false, reason: `Kaynak yetersiz (${gCost}A / ${iCost}S)`, nextLevel: next, goldCost: gCost, industryCost: iCost };
+    return { ok: false, reason: `Kaynak yetersiz (${gCost} altın / ${iCost} sanayi)`, nextLevel: next, goldCost: gCost, industryCost: iCost };
   }
   return { ok: true, reason: `${def.name} (Sv.${next}) kurulabilir`, nextLevel: next, goldCost: gCost, industryCost: iCost };
 }
@@ -569,9 +569,9 @@ export function canQueueNavalAtCity(
   const cost = getEffectiveUnitCost(state, city.nationId, typeId, city);
   const availFood = nation.food ?? 120;
   if (nation.gold < cost.gold || nation.manpower < cost.manpower || nation.industry < cost.industry || availFood < cost.food) {
-    return { ok: false, reason: `Kaynak yetersiz (${cost.gold}A / ${cost.manpower}İG / ${cost.industry}S / ${cost.food}E)` };
+    return { ok: false, reason: `Kaynak yetersiz (${cost.gold} altın / ${cost.manpower} insan gücü / ${cost.industry} sanayi / ${cost.food} erzak)` };
   }
-  return { ok: true, reason: `Kızağa konabilir (${cost.buildTurns}t)` };
+  return { ok: true, reason: `Kızağa konabilir (${cost.buildTurns} tur)` };
 }
 
 export function queueNavalProduction(
@@ -681,7 +681,7 @@ export function getUnitUpgradeInfo(state: GameState, unit: Unit): UnitUpgradeInf
   const turns = newDef.unitClass === 'naval' && isHeavyShip ? (newDef.tier >= 4 ? 3 : 2) : 1;
 
   if (unit.upgradingTo) {
-    return { canUpgrade: false, reason: `Modernizasyon sürüyor (${unit.upgradingTo.turnsRemaining}t)`, targetTypeId: newDef.id, goldCost, industryCost, turns };
+    return { canUpgrade: false, reason: `Modernizasyon sürüyor (${unit.upgradingTo.turnsRemaining} tur)`, targetTypeId: newDef.id, goldCost, industryCost, turns };
   }
   if (unit.routedTurns > 0) {
     return { canUpgrade: false, reason: 'Bozgundaki birlik modernize edilemez', targetTypeId: newDef.id, goldCost, industryCost, turns };
@@ -749,7 +749,7 @@ export function getUnitUpgradeInfo(state: GameState, unit: Unit): UnitUpgradeInf
     };
     return {
       canUpgrade: false,
-      reason: `Yakında ${facNames[newDef.productionFacility] ?? 'üretim tesisine'} erişim gerekir (≤3 hex)`,
+      reason: `Yakında ${facNames[newDef.productionFacility] ?? 'üretim tesisine'} erişim gerekir (≤3 kare)`,
       targetTypeId: newDef.id,
       goldCost,
       industryCost,
@@ -764,7 +764,7 @@ export function getUnitUpgradeInfo(state: GameState, unit: Unit): UnitUpgradeInf
   if (nation.gold < goldCost || nation.industry < industryCost) {
     return {
       canUpgrade: false,
-      reason: `Kaynak yetersiz (${goldCost}A / ${industryCost}S)`,
+      reason: `Kaynak yetersiz (${goldCost} altın / ${industryCost} sanayi)`,
       targetTypeId: newDef.id,
       goldCost,
       industryCost,
@@ -798,7 +798,7 @@ export function startUnitUpgrade(state: GameState, unitId: string): { ok: boolea
   unit.hasAttacked = true;
   return {
     ok: true,
-    log: `⬆ ${UNIT_TYPES[unit.typeId].name} modernizasyona alındı → ${UNIT_TYPES[info.targetTypeId].name} (${info.turns} tur, -${info.goldCost}A/-${info.industryCost}S).`,
+    log: `⬆ ${UNIT_TYPES[unit.typeId].name} modernizasyona alındı → ${UNIT_TYPES[info.targetTypeId].name} (${info.turns} tur, -${info.goldCost} altın/-${info.industryCost} sanayi).`,
   };
 }
 
@@ -873,7 +873,7 @@ export function disbandUnit(
     ok: true,
     manpowerRefund,
     industryRefund,
-    log: `📤 ${unit.customName || def?.name || unitId} terhis edildi (+${manpowerRefund} İG, +${industryRefund} Sanayi).`,
+    log: `📤 ${unit.customName || def?.name || unitId} terhis edildi (+${manpowerRefund} insan gücü, +${industryRefund} Sanayi).`,
   };
 }
 

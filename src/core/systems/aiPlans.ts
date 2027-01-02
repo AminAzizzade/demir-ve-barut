@@ -289,5 +289,5 @@ export function formatAIPlanSummary(state: GameState, nationId: string): string 
   const rem = Math.max(1, plan.expirationTurn - state.turn);
   const label = AI_PLAN_LABELS[plan.type];
   const tName = plan.targetId !== nationId ? NATIONS[plan.targetId]?.name : null;
-  return tName ? `${label} → ${tName} (${rem}t)` : `${label} (${rem}t)`;
+  return tName ? `${label} → ${tName} (${rem} tur)` : `${label} (${rem} tur)`;
 }

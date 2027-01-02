@@ -404,7 +404,7 @@ export function renderModernCityPanel(
     const previewBtns = romans
       .map(
         (rm, idx) =>
-          `<button data-d2-cprev="${idx + 1}" title="Seviye ${idx + 1} önizlemesi" style="padding:2px 6px;font-size:10px;border-radius:4px;border:1px solid ${previewCityLevel === idx + 1 ? '#facc15' : 'rgba(255,255,255,0.18)'};background:${previewCityLevel === idx + 1 ? 'rgba(250,204,21,0.22)' : 'rgba(12,20,26,0.72)'};color:${previewCityLevel === idx + 1 ? '#fef08a' : '#cbd5e1'};cursor:pointer;font-weight:700;">${rm}</button>`
+          `<button data-d2-cprev="${idx + 1}" title="Seviye ${idx + 1} önizlemesi" style="padding:2px 6px;font-size:var(--yazi-kucuk);border-radius:4px;border:1px solid ${previewCityLevel === idx + 1 ? '#facc15' : 'rgba(255,255,255,0.18)'};background:${previewCityLevel === idx + 1 ? 'rgba(250,204,21,0.22)' : 'rgba(12,20,26,0.72)'};color:${previewCityLevel === idx + 1 ? '#fef08a' : '#cbd5e1'};cursor:pointer;font-weight:700;">${rm}</button>`
       )
       .join('');
     rightDetail = `
@@ -748,7 +748,7 @@ export function renderModernCityPanel(
     panel.innerHTML = `
       <div class="d2-root">
         <header class="d2-header">
-          <div class="d2-brand">${d2Tiny(15)} Şehir Divanı</div>
+          <div class="d2-brand">${d2Tiny(15)} ${city.name}</div>
           <div class="d2-resources">
             ${topResources
               .map(
@@ -761,7 +761,7 @@ export function renderModernCityPanel(
               .join('')}
           </div>
           <div class="d2-tools">
-            <button id="d2-close" title="Haritaya Dön (Esc)" aria-label="Divanı kapat">${d2Icon('x', 24)}</button>
+            <button id="d2-close" title="Haritaya Dön (Esc)" aria-label="Şehri kapat">${d2Icon('x', 24)}</button>
           </div>
         </header>
 

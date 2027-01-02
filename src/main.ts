@@ -47,6 +47,8 @@ import { ZOOM_SETTLE_MS } from './renderer/spriteCache.js';
 import { canStartResearch, CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
 import { guideStep, GuideStep } from './ui/guide.js';
 import { endTurnBlock, idleUnits, showTurnRunning } from './ui/bottomBar.js';
+import { openingTarget } from './ui/diplomacyView.js';
+import { paintIcons } from './ui/icons.js';
 import { renderPlayers } from './ui/players.js';
 import { MainMenuScreen, NEXT_REINFORCE, REINFORCE_LABEL, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
 import { CombatPreview, Difficulty, GameState, HexCoord } from './core/types.js';
@@ -243,7 +245,7 @@ const mp = new MultiplayerClient({
 function onlineClockText(): string {
   if (!mp.roundEndsAt) return mp.room?.mode === 'live' ? '⏸' : '';
   const sec = Math.max(0, Math.ceil((mp.roundEndsAt - Date.now()) / 1000));
-  return `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 window.setInterval(() => {
   const el = document.getElementById('online-clock');
@@ -285,6 +287,7 @@ function renderOnlineOverlay(): void {
     <button id="btn-online-chat-toggle" class="btn small secondary" title="Sohbet">💬 <span class="lbl">Sohbet</span> (${room.chat.length})</button>
     <button id="btn-online-invite-in" class="btn small secondary" title="Davet">🔗 <span class="lbl">Davet</span></button>
   `;
+  paintIcons(banner);
   renderPlayers(playersVisible() ? room : null, {
     onClose: () => {
       playersOpen = false;
@@ -330,7 +333,7 @@ function renderOnlineOverlay(): void {
       .map((m) => `<div class="online-chat-line"><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</div>`)
       .join('');
     chatDock.innerHTML = `
-      <div class="menu-header"><span>💬 Oda Sohbeti (${room.code})</span><button id="btn-chat-close" class="close-x">✕</button></div>
+      <div class="menu-header"><span>Oda Sohbeti (${room.code})</span><button id="btn-chat-close" class="close-x">✕</button></div>
       <div class="online-chat-box" id="ingame-chat-box">${msgs}</div>
       <form id="ingame-chat-form" class="online-chat-form">
         <input id="ingame-chat-input" type="text" maxlength="200" placeholder="Mesaj yaz..." />
@@ -774,6 +777,7 @@ function showToast(msg: string): void {
   const el = document.getElementById('toast-box');
   if (!el) return;
   el.textContent = msg;
+  paintIcons(el);
   el.classList.remove('hidden');
   if (toastTimer !== null) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
@@ -1457,6 +1461,7 @@ async function advancePlayerTurn() {
       const next=s.turnOrder[(s.turnOrder.indexOf(s.activeNationId)+1)%s.turnOrder.length];
       if(s.nations[next].isAI){
         turnBanner.textContent='⏳ Yapay Zekâ Sırası · '+NATIONS[next].name+' hamle yapıyor…';
+        paintIcons(turnBanner);
         turnBanner.hidden=false;
         await new Promise(resolve=>setTimeout(resolve,95));
       }
@@ -1466,6 +1471,7 @@ async function advancePlayerTurn() {
     }
     if (actionPlayer.busy || pendingActionQueue.length > 0) {
       turnBanner.textContent = '⏳ Birlikler hamlelerini tamamlıyor…';
+      paintIcons(turnBanner);
       turnBanner.hidden = false;
       const deadline = performance.now() + (animSpeed === 0 ? 50 : 2800);
       while ((actionPlayer.busy || pendingActionQueue.length > 0) && performance.now() < deadline) {
@@ -1824,6 +1830,7 @@ function draw(): void {
       onToggleDiplomacyModal: () => {
         diplomacyModalOpen = !diplomacyModalOpen;
         if (diplomacyModalOpen) {
+          diplomacyTargetId = openingTarget(engine.state, diplomacyTargetId);
           techModalOpen = false;
           pauseOpen = false;
         }

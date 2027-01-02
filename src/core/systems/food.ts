@@ -414,14 +414,14 @@ export function buyFoodFromMarket(
     return {
       ok: true,
       totalGold,
-      log: `🌾 ${NATIONS[buyerId].name}, ${NATIONS[partnerId].name} ülkesinden ${amount} Erzak satın aldı (-${totalGold}A).`,
+      log: `🌾 ${NATIONS[buyerId].name}, ${NATIONS[partnerId].name} ülkesinden ${amount} Erzak satın aldı (-${totalGold} altın).`,
     };
   }
 
   return {
     ok: true,
     totalGold,
-    log: `🌾 ${NATIONS[buyerId].name}, uluslararası piyasadan ${amount} Erzak satın aldı (-${totalGold}A).`,
+    log: `🌾 ${NATIONS[buyerId].name}, uluslararası piyasadan ${amount} Erzak satın aldı (-${totalGold} altın).`,
   };
 }
 
@@ -445,7 +445,7 @@ export function sellFoodToMarket(
   return {
     ok: true,
     totalGold,
-    log: `🌾 ${NATIONS[sellerId].name}, ${amount} Erzak ihraç etti (+${totalGold}A).`,
+    log: `🌾 ${NATIONS[sellerId].name}, ${amount} Erzak ihraç etti (+${totalGold} altın).`,
   };
 }
 
@@ -500,6 +500,6 @@ export function signFoodTradePact(
   seller.foodPacts.push({ id, partnerId: buyerId, direction: 'export', amountPerTurn, goldPerTurn, turnsRemaining: durationTurns });
   return {
     ok: true,
-    log: `🌾 ERZAK ANLAŞMASI: ${NATIONS[buyerId].name} ← ${NATIONS[sellerId].name} (${amountPerTurn} Erzak / ${goldPerTurn}A, ${durationTurns} tur).`,
+    log: `🌾 ERZAK ANLAŞMASI: ${NATIONS[buyerId].name} ← ${NATIONS[sellerId].name} (${amountPerTurn} Erzak / ${goldPerTurn} altın, ${durationTurns} tur).`,
   };
 }

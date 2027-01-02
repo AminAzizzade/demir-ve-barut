@@ -4,6 +4,7 @@ import { NATIONS, PLAYABLE_NATION_IDS, PlayableNationId } from '../data/nations.
 import { COMBAT_V4 } from '../data/balanceV4.js';
 import { SCORE_RULES } from '../core/systems/standing.js';
 import { escapeHtml } from './html.js';
+import { paintIcons } from './icons.js';
 import { OnlineMode, OnlineRoomSnapshot, OpenRoomSummary, SavedOnlineSession } from '../net/multiplayer.js';
 
 /** Bitiş ekranının başlığı ve yazısı. Tur sınırı aşıldıysa sonucu puan, aşılmadıysa başkentler belirlemiştir. */
@@ -600,4 +601,6 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
     document.getElementById('go-quick')?.addEventListener('click', () => cb.onQuickPlay(true));
     document.getElementById('go-home')?.addEventListener('click', cb.onReturnToMainMenu);
   }
+
+  for (const el of [mainEl, pauseEl, guideEl, overEl]) if (!el.classList.contains('hidden')) paintIcons(el);
 }

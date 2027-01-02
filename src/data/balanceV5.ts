@@ -226,7 +226,7 @@ export const GREAT_PROJECTS_V5: Record<GreatProjectId, GreatProjectDef> = {
     buildTurns: 8,
     upkeep: 45,
     requiredEra: 3,
-    summary: 'Tüm şehir ikmal menzili +2 hex, sanayi +%15, ticaret geliri +%10.',
+    summary: 'Tüm şehir ikmal menzili +2 kare, sanayi +%15, ticaret geliri +%10.',
   },
   grand_war_academy: {
     id: 'grand_war_academy',

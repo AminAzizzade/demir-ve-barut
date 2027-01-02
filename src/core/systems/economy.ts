@@ -694,23 +694,23 @@ export function processTurnStartEconomy(
   if (bt === 1) {
     logs.push(`⚠ EKONOMİK UYARI: ${NATIONS[nationId].name} hazinesi açık verdi!`);
   } else if (bt === 2) {
-    logs.push(`⚠ MALİ KRİZ (2t): ${NATIONS[nationId].name} ücretli birlik takviyesi durduruldu!`);
+    logs.push(`⚠ MALİ KRİZ (2 tur): ${NATIONS[nationId].name} ücretli birlik takviyesi durduruldu!`);
   } else if (bt === 3) {
     for (const u of Object.values(state.units)) {
       if (u.nationId === nationId) u.morale = Math.max(0, u.morale - moraleLoss(state,u,5));
     }
-    logs.push(`🔥 İFLAS BASKISI (3t): ${NATIONS[nationId].name} birlikleri maaş alamıyor (-5 Moral)!`);
+    logs.push(`🔥 İFLAS BASKISI (3 tur): ${NATIONS[nationId].name} birlikleri maaş alamıyor (-5 Moral)!`);
   } else if (bt === 4) {
     for (const u of Object.values(state.units)) {
       if (u.nationId === nationId) u.morale = Math.max(0, u.morale - moraleLoss(state,u,5));
     }
-    logs.push(`🔥 AĞIR İFLAS (4t): ${NATIONS[nationId].name} yeni asker basımı ve inşaat kilitlendi!`);
+    logs.push(`🔥 AĞIR İFLAS (4 tur): ${NATIONS[nationId].name} yeni asker basımı ve inşaat kilitlendi!`);
   } else if (bt >= 5) {
     for (const u of Object.values(state.units)) {
       if (u.nationId === nationId) u.morale = Math.max(0, u.morale - moraleLoss(state,u,5));
     }
     nation.warSupport = Math.max(0, nation.warSupport - 3);
-    logs.push(`💀 MALİ ÇÖKÜŞ (${bt}t): ${NATIONS[nationId].name} memnuniyet ve savaş desteği eriyor!`);
+    logs.push(`💀 MALİ ÇÖKÜŞ (${bt} tur): ${NATIONS[nationId].name} memnuniyet ve savaş desteği eriyor!`);
   }
 
   return logs;
@@ -756,7 +756,7 @@ export function canConstructBuilding(
   }
   const effCost = getBuildingEffectiveCost(city, buildingId);
   if (nation.gold < effCost.gold || nation.industry < effCost.industry) {
-    return { ok: false, reason: `Kaynak yetersiz (${effCost.gold}A / ${effCost.industry}S)` };
+    return { ok: false, reason: `Kaynak yetersiz (${effCost.gold} altın / ${effCost.industry} sanayi)` };
   }
   return { ok: true, reason: level ? 'Yükseltilebilir' : 'İnşa edilebilir' };
 }
@@ -848,7 +848,7 @@ export function canUpgradeCityLevel(state: GameState, cityId: string): { ok: boo
     }
   }
   if (nation.gold < cost.gold || nation.industry < cost.industry) {
-    return { ok: false, reason: `Kaynak yetersiz (${cost.gold}A / ${cost.industry}S).` };
+    return { ok: false, reason: `Kaynak yetersiz (${cost.gold} altın / ${cost.industry} sanayi).` };
   }
   return { ok: true, reason: `${cost.turns} turda Sv.${cost.nextLevel} (${cost.title}) olacak.` };
 }
@@ -870,7 +870,7 @@ export function upgradeCityLevel(state: GameState, cityId: string): { ok: boolea
   };
   return {
     ok: true,
-    log: `🏛 ${city.name} şehir yükseltmesi başlatıldı → Sv.${cost.nextLevel} (${cost.title}, ${turns} tur, -${cost.gold}A/-${cost.industry}S).`,
+    log: `🏛 ${city.name} şehir yükseltmesi başlatıldı → Sv.${cost.nextLevel} (${cost.title}, ${turns} tur, -${cost.gold} altın/-${cost.industry} sanayi).`,
   };
 }
 
@@ -917,7 +917,7 @@ export function repairCityFort(state: GameState, cityId: string): { ok: boolean;
   city.fortHp = Math.min(maxHp, curHp + missing);
   return {
     ok: true,
-    log: `🏰 ${city.name} Yıldız Kalesi onarıldı (+${missing} HP → ${city.fortHp}/${maxHp}, -${goldCost}A/-${indCost}S).`,
+    log: `🏰 ${city.name} Yıldız Kalesi onarıldı (+${missing} HP → ${city.fortHp}/${maxHp}, -${goldCost} altın/-${indCost} sanayi).`,
   };
 }
 

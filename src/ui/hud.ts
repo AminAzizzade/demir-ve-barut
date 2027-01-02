@@ -1,5 +1,6 @@
 import { contactLoss, inContact, pinnedThisTurn } from '../core/systems/contact.js';
 import { escapeHtml, setHtml } from './html.js';
+import { costHtml, paintIcons, resIcon } from './icons.js';
 import {
   coastalBatteries,
   FortKind,
@@ -219,15 +220,18 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     <div class="nation-title"><img src="/assets/divan/crest.webp" alt=""><div><strong>${playerDef.name}</strong> <span class="badge">Çağ ${ROMAN_TIER[player.era]}</span>
     <small>${state.year} ${season.label} · Tur ${state.turn}${state.maxTurns ? `/${state.maxTurns}` : ''} <span id="online-clock">${ui.clock}</span></small></div></div>
     <div class="resources">
-    ${resource('💰 Altın',player.gold,sum.netGold,`Gelir +${sum.goldIncome} · Bakım −${sum.upkeep} · Net ${sum.netGold}/tur`,bankruptcy?'⚠':'')}
-    ${resource('🌾 Erzak',food.stock+'/'+food.storageCapacity,food.netFood,`Üretim ${food.production} · Tüketim ${food.consumption} · İthalat ${food.importAmount} · İhracat ${food.exportAmount}`,nHunger())}
-    ${resource('👥 İnsan<span class="wide"> gücü</span>',player.manpower,sum.manpowerIncome,`Tur başına +${sum.manpowerIncome} · Asker alımı ve takviye için kullanılır.`)}
-    ${resource('⚙ Sanayi',player.industry,sum.industryIncome,`Tur başına +${sum.industryIncome} · İnşaat ve üretimde harcanır.`)}
-    ${resource('📚 Bilim','',rate,`Ham bilim +${sum.scienceIncome} · Etkili hız +${rate}/tur · ${player.activeResearch?TECHNOLOGIES[player.activeResearch.techId]?.name:'Araştırma seçilmedi'}`,player.activeResearch?'':'🟡')}
+    ${resource(resIcon('gold')+'Altın',player.gold,sum.netGold,`Gelir +${sum.goldIncome} · Bakım −${sum.upkeep} · Net ${sum.netGold}/tur`,bankruptcy?'⚠':'')}
+    ${resource(resIcon('food')+'Erzak',food.stock+'/'+food.storageCapacity,food.netFood,`Üretim ${food.production} · Tüketim ${food.consumption} · İthalat ${food.importAmount} · İhracat ${food.exportAmount}`,nHunger())}
+    ${resource(resIcon('manpower')+'İnsan<span class="wide"> gücü</span>',player.manpower,sum.manpowerIncome,`Tur başına +${sum.manpowerIncome} · Asker alımı ve takviye için kullanılır.`)}
+    ${resource(resIcon('industry')+'Sanayi',player.industry,sum.industryIncome,`Tur başına +${sum.industryIncome} · İnşaat ve üretimde harcanır.`)}
+    ${resource(resIcon('science')+'Bilim','',rate,`Ham bilim +${sum.scienceIncome} · Etkili hız +${rate}/tur · ${player.activeResearch?TECHNOLOGIES[player.activeResearch.techId]?.name:'Araştırma seçilmedi'}`,player.activeResearch?'':'<b class="alert-dot">!</b>')}
     </div>
     <button id="btn-menu" title="Menü: kaydet, rehber, ayarlar" aria-label="Menü">☰</button>`;
   function nHunger(){return food.hunger.hunger?'<b class="alert-dot">! '+food.hunger.hunger+'</b>':'';}
-  if (setHtml(topBar, topHtml)) document.getElementById('btn-menu')!.addEventListener('click', cb.onOpenPauseMenu);
+  if (setHtml(topBar, topHtml)) {
+    paintIcons(topBar);
+    document.getElementById('btn-menu')!.addEventListener('click', cb.onOpenPauseMenu);
+  }
 
   if (ui.barrageUnitId) {
     legendEl.classList.remove('hidden');
@@ -332,6 +336,9 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     </ul>`;
   document.getElementById('btn-log-close')?.addEventListener('click', cb.onToggleLog);
 
+  // Kalan emojiler çizgi simgeye döner. Günlük metinleri olduğu gibi kalır.
+  for (const el of [legendEl, inspectorEl, menuEl, techEl, dipEl, eventEl, panel]) if (!el.classList.contains('hidden')) paintIcons(el);
+
   const bar: BarView = {
     held: ui.heldUnits,
     busy: Boolean(ui.animBusy),
@@ -435,7 +442,7 @@ function renderFacilityPanel(panel: HTMLElement, state: GameState, facilityId: s
             ? `<div class="construction-box" style="flex:1; margin:0">🏗 Sv.${fac.construction.targetLevel} inşaatı: ${fac.construction.turnsRemaining} tur</div>`
             : fac.level < 4
               ? `<button id="btn-upgrade-fac" class="btn small ${upg.ok ? 'upgrade-ready' : ''}" style="flex:1" ${upg.ok ? '' : 'disabled'} title="${upg.reason}">
-                  ⬆ ${upg.ok ? `${ARTILLERY_FACILITY_TIERS[upg.nextLevel!].name} (${upg.goldCost}A/${upg.industryCost}S)` : `🔒 ${upg.reason}`}
+                  ⬆ ${upg.ok ? `${ARTILLERY_FACILITY_TIERS[upg.nextLevel!].name} (${upg.goldCost} altın / ${upg.industryCost} sanayi)` : `🔒 ${upg.reason}`}
                 </button>`
               : `<div class="bldg-tag" style="flex:1; text-align:center">★ Maksimum Arsenal (Sv.4)</div>`
         }
@@ -477,7 +484,7 @@ function renderFacilityPanel(panel: HTMLElement, state: GameState, facilityId: s
                 <div class="pcard-body">
                   <div class="card-btn-top">
                     <strong>${d.nationId ? '⭐ ' : ''}${d.name} <span class="tier-pill">Sv.${ROMAN_TIER[d.tier]}</span></strong>
-                    <span>${cost.gold}A ${cost.manpower}İG ${cost.industry}S • ${cost.buildTurns}t</span>
+                    ${costHtml({ gold: cost.gold, manpower: cost.manpower, industry: cost.industry }, cost.buildTurns)}
                   </div>
                   <div class="card-btn-sub">
                     ${check.ok ? `HP ${d.maxHp} • ⚔${d.attack} • Menzil ${d.range} • 🌾 ${activeUnitFood(d, fac.nationId,state)} erzak / tur` : `🔒 ${check.reason}`}
@@ -650,7 +657,7 @@ function renderUnitPanel(
           isBarrageActive
             ? 'Bombardıman Hedefi Seçin (İptal için tıkla)'
             : (u.specialAbilityCooldown ?? 0) > 0
-              ? `Ağır Bombardıman (Bekleme: ${u.specialAbilityCooldown}t)`
+              ? `Ağır Bombardıman (Bekleme: ${u.specialAbilityCooldown} tur)`
               : 'Ağır Bombardıman (Kale Yıkımı + Alan Moral)'
         }
       </button>
@@ -706,7 +713,7 @@ function renderUnitPanel(
             <div class="upgrade-unit-card">
               <div class="card-btn-top">
                 <strong>⬆ Modernizasyon → ${upgradeTargetDef.name}</strong>
-                <span>${upgradeInfo.goldCost}A • ${upgradeInfo.industryCost}S</span>
+                ${costHtml({ gold: upgradeInfo.goldCost, industry: upgradeInfo.industryCost })}
               </div>
               <div class="upgrade-diff-row">
                 <span>HP ${def.maxHp}→<b>${upgradeTargetDef.maxHp}</b></span>
@@ -859,11 +866,11 @@ function renderUnitGeneralSection(state: GameState, unitId: string, isMine: bool
           <button id="btn-gen-active-skill" class="btn small full-btn ${canFireSkill ? 'upgrade-ready' : ''}" style="margin-top:7px" ${canFireSkill ? '' : 'disabled'} title="${activeSkill.summary}">
             ${activeSkill.icon} ${
               rt.activeSkillCooldown > 0
-                ? `${activeSkill.name} (Bekleme: ${rt.activeSkillCooldown}t)`
+                ? `${activeSkill.name} (Bekleme: ${rt.activeSkillCooldown} tur)`
                 : `Aktif Yetenek: ${activeSkill.name}`
             }
           </button>
-          <button id="btn-unassign-gen" class="btn secondary small full-btn" style="margin-top:5px">↩ Yedek Karargâha Çek (2t bekleme)</button>
+          <button id="btn-unassign-gen" class="btn secondary small full-btn" style="margin-top:5px">↩ Yedek Karargâha Çek (2 tur bekleme)</button>
         `
             : ''
         }
@@ -916,16 +923,16 @@ function renderUnitGeneralSection(state: GameState, unitId: string, isMine: bool
                   <strong>${g.shortName} ${g.stars}★</strong>${rt?.fallen ? '<span style="color:#f87171">☠ Şehit (Tur '+rt.fallenTurn+')</span>' : ''}
                   <span class="tier-badge mini ${tierInfo.cls}">${tierInfo.label}</span>
                 </div>
-                <div class="gpr-branches">🪖${g.ratings.infantry} 🐎${g.ratings.cavalry} 💣${g.ratings.artillery} ⚓${g.ratings.naval} • ${skillIcons} <span title="Aktif: ${activeSk.name}">${activeSk.icon}</span></div>
-                <small class="gpr-fit">Bu birlikte: +%${Math.round(eff.atkPct * 100)}S / +%${Math.round(eff.defPct * 100)}Sv • +${g.hpBonus}HP</small>
+                <div class="gpr-branches">Asker ${g.ratings.infantry} · At ${g.ratings.cavalry} · Top ${g.ratings.artillery} · Deniz ${g.ratings.naval} • ${skillIcons} <span title="Aktif: ${activeSk.name}">${activeSk.icon}</span></div>
+                <small class="gpr-fit">Bu birlikte: Saldırı +%${Math.round(eff.atkPct * 100)} · Savunma +%${Math.round(eff.defPct * 100)} · +${g.hpBonus} HP</small>
               </div>
               ${
                 isBusy
                   ? `<span class="gpr-tag">Görevde</span>`
                   : cdLeft > 0
-                    ? `<span class="gpr-tag">⏳ ${cdLeft}t</span>`
+                    ? `<span class="gpr-tag">⏳ ${cdLeft} tur</span>`
                     : `<button data-assign-gen="${g.id}" class="btn small ${isHired ? 'primary' : ''}" ${canAfford ? '' : 'disabled'}>
-                        ${isHired ? 'Ata' : `${g.goldCost}g`}
+                        ${isHired ? 'Ata' : costHtml({ gold: g.goldCost })}
                       </button>`
               }
             </div>
@@ -1015,7 +1022,7 @@ function renderHexMenu(
               return `<button data-mrecruit="${tid}" class="btn small portrait-mini-btn" ${check.ok ? '' : 'disabled'} title="${check.reason}">
                 ${renderUnitPortraitHTML(tid, 'sm')}
                 <span class="pmini-name">${d.name}</span>
-                <span class="pmini-cost">${cost.gold}A</span>
+                <span class="pmini-cost">${costHtml({ gold: cost.gold })}</span>
               </button>`;
             })
             .join('')}
@@ -1108,7 +1115,7 @@ function renderEventModal(eventEl: HTMLElement, state: GameState, cb: HUDCallbac
         : offer.kind === 'ultimatum'
           ? offer.ultimatumDemand === 'vassalize' ? '👑 Himayeyi Kabul Et' : `💰 Haracı Öde (${offer.ultimatumGold ?? 150} Altın)`
           : offer.kind === 'military_access'
-            ? offer.fromHuman ? '🚩 Karşılıklı Geçişe İzin Ver' : `🚩 Geçiş İzni Ver (+${offer.militaryAccessFee ?? 0} Altın / ${offer.militaryAccessTurns ?? 8}t)`
+            ? offer.fromHuman ? '🚩 Karşılıklı Geçişe İzin Ver' : `🚩 Geçiş İzni Ver (+${offer.militaryAccessFee ?? 0} Altın / ${offer.militaryAccessTurns ?? 8} tur)`
             : '✔ Teklifi Kabul Et';
     const acceptSub =
       offer.kind === 'call_to_arms'

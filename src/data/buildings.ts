@@ -40,7 +40,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     satisfactionDelta: 0,
     defenseBonus: 0,
     supplyRangeBonus: 0,
-    description: 'Gelişmiş Piyade & Avcı üretimi, +10 İG/tur, +15 başlangıç XP',
+    description: 'Gelişmiş Piyade & Avcı üretimi, +10 insan gücü/tur, +15 başlangıç XP',
   },
   cavalry_academy: {
     id: 'cavalry_academy',
@@ -126,7 +126,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     satisfactionDelta: 0,
     defenseBonus: 0,
     supplyRangeBonus: 1,
-    description: 'İkmal birlikleri üretimi, +1 hex ikmal menzili',
+    description: 'İkmal birlikleri üretimi, +1 kare ikmal menzili',
   },
   war_academy: {
     id: 'war_academy',
@@ -161,7 +161,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     satisfactionDelta: 2,
     defenseBonus: 0,
     supplyRangeBonus: 0,
-    description: '+8 İG/tur, +2 Memnuniyet, şehirde takviye maliyeti -%20',
+    description: '+8 insan gücü/tur, +2 Memnuniyet, şehirde takviye maliyeti -%20',
   },
   rail_station: {
     id: 'rail_station',
@@ -179,7 +179,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     defenseBonus: 0,
     supplyRangeBonus: 2,
     requiredTechId: 'log_railroads',
-    description: '+2 hex ikmal, +10 Altın, +5 Sanayi (Demiryolları teknolojisi gerekir)',
+    description: '+2 kare ikmal, +10 Altın, +5 Sanayi (Demiryolları teknolojisi gerekir)',
   },
   factory: {
     id: 'factory',

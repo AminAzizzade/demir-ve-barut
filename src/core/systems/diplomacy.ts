@@ -841,7 +841,7 @@ export function getAvailablePeaceDemands(
     {
       id: 'reparations',
       tier: 2,
-      label: `Savaş Tazminatı (10 tur, max ${ECONOMY_V4.reparationsMaxPerTurn}g/tur)`,
+      label: `Savaş Tazminatı (10 tur, max ${ECONOMY_V4.reparationsMaxPerTurn} altın/tur)`,
       cost: 22,
       kind: 'reparations',
     },
@@ -1098,7 +1098,7 @@ export function evaluatePeaceAcceptance(
     target.lastSummary.netGold < 0 ? Math.min(8, Math.round(-target.lastSummary.netGold / 15)) : 0;
   const ecoPressure = target.masked ? 0 : Math.min(22, goldPressure + mpPressure + deficitPressure); // Hazinesi gizliyse tahmine girmez
   if (ecoPressure >= 3) {
-    factors.push({ label: `Ekonomik Baskı (${Math.round(target.gold)}g)`, value: ecoPressure });
+    factors.push({ label: `Ekonomik Baskı (${Math.round(target.gold)} altın)`, value: ecoPressure });
   }
 
   // 5) Çok Cepheli Savaş & Güçlü Müttefik Yardımı
@@ -1117,7 +1117,7 @@ export function evaluatePeaceAcceptance(
 
   // 6) Uzayan Savaş & Doktrin Barış Direnci
   if (warScore > 0 && rel.warTurns >= 6) {
-    factors.push({ label: `Uzayan Savaş (${rel.warTurns}t)`, value: Math.min(20, (rel.warTurns - 4) * 3) });
+    factors.push({ label: `Uzayan Savaş (${rel.warTurns} tur)`, value: Math.min(20, (rel.warTurns - 4) * 3) });
   }
   const reluctancePen = -Math.round(((doc?.peaceReluctance ?? 0.55) - 0.45) * 28);
   if (reluctancePen !== 0 && totalCost > 0) {
@@ -1377,7 +1377,7 @@ export function executeCoalitionPeaceConference(
         if (cut >= 40) rewardedMembers.add(ms.nationId);
       }
     }
-    awardedLabels.push(`${totalLoot}g Koalisyon Tazminatı`);
+    awardedLabels.push(`${totalLoot} altın Koalisyon Tazminatı`);
   }
 
   // 4) Ödül alamayan büyük katkı sahiplerinde lider kırgınlığı (-10 Güven)
@@ -1790,7 +1790,7 @@ export function declareWarBetween(
   }
   return {
     ok: true,
-    log: `⚔ SAVAŞ İLANI (${cbMeta.label}): ${NATIONS[a].name}, ${NATIONS[b].name} devletine savaş açtı!${cbMeta.threat > 0 ? ` (+${cbMeta.threat} AE)` : ''}${extraLog}`,
+    log: `⚔ SAVAŞ İLANI (${cbMeta.label}): ${NATIONS[a].name}, ${NATIONS[b].name} devletine savaş açtı!${cbMeta.threat > 0 ? ` (tehdit +${cbMeta.threat})` : ''}${extraLog}`,
   };
 }
 
@@ -2216,7 +2216,7 @@ export function sendUltimatumBetween(
       return {
         ok: true,
         yielded: true,
-        log: `⚡ ÜLTİMATOM KABUL EDİLDİ: ${NATIONS[toId].name}, ${NATIONS[fromId].name} tehdidine boyun eğip ${gold} Altın haraç ödedi (+14 AE)!`,
+        log: `⚡ ÜLTİMATOM KABUL EDİLDİ: ${NATIONS[toId].name}, ${NATIONS[fromId].name} tehdidine boyun eğip ${gold} Altın haraç ödedi (tehdit +14)!`,
       };
     }
     state.nations[toId].overlordId = fromId;
@@ -2232,7 +2232,7 @@ export function sendUltimatumBetween(
     return {
       ok: true,
       yielded: true,
-      log: `👑 KANSIZ HİMAYE: ${NATIONS[toId].name}, ${NATIONS[fromId].name} ültimatomu karşısında himaye altına girdi (+26 AE)!`,
+      log: `👑 KANSIZ HİMAYE: ${NATIONS[toId].name}, ${NATIONS[fromId].name} ültimatomu karşısında himaye altına girdi (tehdit +26)!`,
     };
   }
 

@@ -1214,7 +1214,7 @@ export function runDiplomacyAI(
           bufRel.militaryAccessTurns = 8;
           bufRel.lastActionTurn = state.turn;
           cb.addLog(
-            `🚩 ${NATIONS[nationId].name}, ${NATIONS[enemyId].name} cephesi için ${NATIONS[bufId].name} üzerinden 8 turluk Askerî Geçiş aldı${fee > 0 ? ` (${fee}g)` : ''}.`
+            `🚩 ${NATIONS[nationId].name}, ${NATIONS[enemyId].name} cephesi için ${NATIONS[bufId].name} üzerinden 8 turluk Askerî Geçiş aldı${fee > 0 ? ` (${fee} altın)` : ''}.`
           );
           return;
         }

@@ -325,7 +325,7 @@ export function startTechResearch(state: GameState, nationId: string, techId: st
   nation.activeResearch = list[0] ?? null;
 
   const slotTag = capacity > 1 ? ` [Slot ${list.length}/${capacity}]` : '';
-  return `📘 ${NATIONS[nationId].name}, "${def.name}" araştırmasını başlattı${slotTag} (~${remTurns} tur${goldCost > 0 ? `, -${goldCost}A` : ''}).`;
+  return `📘 ${NATIONS[nationId].name}, "${def.name}" araştırmasını başlattı${slotTag} (~${remTurns} tur${goldCost > 0 ? `, -${goldCost} altın` : ''}).`;
 }
 
 /** Tur başında etkili bilim hızına göre TÜM aktif araştırma slotlarını paralel ilerletir + Bilim Yarışı ödülleri */
@@ -385,7 +385,7 @@ export function processTurnTech(state: GameState, nationId: string): { log: stri
         const reward = 80 * def.era;
         nation.gold += reward;
         nation.reputation = Math.min(100, (nation.reputation ?? 70) + 2);
-        raceMsg = ` 🏆 Avrupa’da İLK KEŞİF (+${reward}A)!`;
+        raceMsg = ` 🏆 Avrupa’da İLK KEŞİF (+${reward} altın)!`;
       }
     }
 
@@ -400,7 +400,7 @@ export function processTurnTech(state: GameState, nationId: string): { log: stri
           state.firstEraDiscoverers[candEra] = nationId;
           const eraGold = 120 * candEra;
           nation.gold += eraGold;
-          firstEraBonus = ` (🌟 Avrupa’da İLK · +${eraGold}A!)`;
+          firstEraBonus = ` (🌟 Avrupa’da İLK · +${eraGold} altın!)`;
         }
         eraMsg = ` — 🌟 ${ERA_NAMES[candEra]} BAŞLADI!${firstEraBonus}`;
       }
