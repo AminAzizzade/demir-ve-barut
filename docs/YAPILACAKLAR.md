@@ -209,7 +209,7 @@ Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrula
 - Üstteki 9 kural burada da geçerli. Her iş ayrı commit. Ekran görüntüleri önce ve sonra yan yana karşılaştırılır.
 - Yayın iki kere yapılır: 14-15 bitince, sonra 16-20 bitince. İkisinde de göndermeden önce `rooms` sayısına bakılır.
 
-### [ ] 14. Telefonda dokunulan yer kayıyor
+### [x] 14. Telefonda dokunulan yer kayıyor
 
 **Sorun:** Haritanın boyu sayfa açılırken bir kez ölçülüyor. Üst çubuk sonradan dolup büyüyünce ekranda 390×694 yer kalıyor ama harita 390×778'e göre çiziliyor (yatayda 292 yerine 332). Harita dikeyde ezik görünüyor ve ekranın ortasında dokunuş yaklaşık 47 piksel yukarıdaki kareyi seçiyor. Tek kişilik oyunda da online maçta da var. Pencere boyu değişince düzeliyor, bu yüzden bazı telefonlarda fark edilmeyebilir.
 
@@ -223,7 +223,13 @@ Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrula
 - Telefonda saldırı denendi: ilk dokunuş tahmini gösteriyor, ikincisi saldırıyor.
 - Kare hızı düşmedi.
 
-**Kanıt:**
+**Kanıt:** 2 Ocak 2027, bu bilgisayarda Chrome'un telefon taklidinde gerçek dokunma olaylarıyla. Gerçek telefonda denenmedi (7. iş), henüz yayında değil.
+- **Önce:** dikte ekran 390×694, çizim 390×778. Ekranın ortasındaki İstanbul ordusuna dokununca Topçu Atölyesi, canlı maçta boş arazi seçildi.
+- **Sonra:** `resize` olayı hiç gelmeden 1400×788, 390×694 ve 844×292, hepsi çizimle eşit; canlı maçta dikte de eşit. Dik ve yatayda İstanbul'daki ordu, Alemdar Paşa, Bükreş ve Sofya'nın yanındaki boş kare doğru seçildi. Masaüstünde ve canlı maçta başkentteki ordu doğru seçildi.
+- **Yan çevirme:** iki yöne, tek kişilik ve canlı maçta: boylar eşit, bakılan yer ortada kaldı, ortadaki ordu doğru seçildi.
+- **Saldırı:** dik ve yatayda ilk dokunuş "Vereceğin hasar 29, karşı ateş 14" yazdı, ikincisi saldırdı (can 190 → 176).
+- **Kare hızı** (dik telefon boyu, işlemci 4 kat yavaş, eski → yeni): sürükleme 92 → 116, gezdirme 92 → 111, yakınlaştırma 15 → 36. Eski ve yeni birer kez ölçüldü; fark ölçümden de gelebilir, düşüş yok.
+- Testler 298/298, konsolda hata yok, ekranlara üç boyda bakıldı.
 
 ### [ ] 15. Yanlış yazan ve yanıltan yerler
 
@@ -348,3 +354,4 @@ Kullanıcı istemeden başlama: ücretli sunucu, kendi alan adı, İngilizce sü
 
 - **Online oyun çok kasıyor** (kullanıcı, 2 Ocak 2027). Neden: haritanın tamamı ve duran bütün birlikler her karede yeniden çiziliyordu. En kötüsü tur bitince oynayan animasyonlardı. Zemin, duran birlikler ve şehirler artık bir kez çizilip kopyalanıyor. Aynı bilgisayarda saniyedeki kare: harita sürükleme 52 → 130, tur sonu 9-14 → 62-64. Telefon boyutunda 4 kat yavaşlatılmış işlemciyle dururken 8 → 124, yeni kodla tur sonu 25, yakınlaştırma 17. Eski ve yeni görüntü beş görünümde karşılaştırıldı, belirgin farklı piksel en çok %0,42. Testler 298/298. Gerçek adreste (65692b3, `main.js?v=v80`, masaüstü Chrome 1920×950): sürükleme 24-27 → 138, fare gezdirme 108, yakınlaştırma 75, tur sonu 99-100 kare. İki Chrome ile tam akış yeniden geçti, 404 ve konsol hatası yok. Gerçek telefonda henüz denenmedi, kullanıcı yeniden deneyecek.
 - **"Turu Bitir" gerçek adreste yaklaşık 4 saniye bekletiyor** (ölçüm, 2 Ocak 2027: 4,2 sn yanıt, 4,4-4,7 sn yeni tura geçiş; başka bir komut 0,4 sn). Düzeltilmedi. Aynı tur hesabı bu bilgisayarda 0,24-0,42 sn, yani bekleme ücretsiz sunucunun yavaş işlemcisinden. Hesap tek işlevde toplanmıyor: en büyük paylar `runTacticalAI`, `runEconomyAI`, `runDiplomacyAI` ve `startTurnFor`. Hesap sürerken sunucu öteki istekleri de bekletir.
+- **Telefonda haritayı hızlı savurduktan hemen sonraki dokunuş kaçabiliyor** (ölçüm, 2 Ocak 2027). Düzeltilmedi. Savurup 0,25 saniye sonra dokununca 12 dokunuşun 3'ü işledi; 0,9 saniye beklenince 11-12'si, parmağı durdurup kaldırınca 12'si. 14. işten önceki sürümde de aynı. Böyle olunca sayfaya `touchend` geliyor ama `mousedown` gelmiyor, harita ise seçimi fare olaylarıyla yapıyor. Yalnızca Chrome'un telefon taklidinde görüldü, gerçek telefonda bakılmadı.

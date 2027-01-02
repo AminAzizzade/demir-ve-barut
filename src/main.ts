@@ -1161,15 +1161,22 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+let viewRatio = 0;
+/** Tuvali haritaya kalan yere uydurur. Boylar tutmazsa harita ezilir ve dokunuş yanlış kareyi seçer. */
 function resizeCanvas(): void {
   const rect = canvas.parentElement!.getBoundingClientRect();
   const ratio = touchScreen ? Math.min(2, window.devicePixelRatio || 1) : 1;
-  viewW = Math.floor(rect.width);
-  viewH = Math.floor(rect.height);
+  const w = Math.floor(rect.width);
+  const h = Math.floor(rect.height);
+  if (w === viewW && h === viewH && ratio === viewRatio) return;
+  viewW = w;
+  viewH = h;
+  viewRatio = ratio;
   canvas.width = viewW * ratio;
   canvas.height = viewH * ratio;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  draw();
+  // Boyu değişen tuval silinir: boş görünmesin diye hemen çizilir
+  renderCanvasFrame(performance.now(), true);
 }
 
 function recomputeSelection(): void {
@@ -2396,6 +2403,12 @@ canvas.addEventListener(
   { passive: false }
 );
 
-window.addEventListener('resize', resizeCanvas);
+window.addEventListener('resize', () => {
+  resizeCanvas();
+  draw();
+});
 setMapSpritesLoadedCallback(() => requestDraw());
 resizeCanvas();
+draw();
+// Telefonda üst çubuk dolunca haritaya kalan yer değişir, pencere boyu değişmediği için resize olayı gelmez
+new ResizeObserver(resizeCanvas).observe(canvas.parentElement!);
