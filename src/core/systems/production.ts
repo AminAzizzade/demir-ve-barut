@@ -5,6 +5,7 @@ import { facilityCity, usedSlots } from './citySlots.js';
 import { mainYardClosed } from './projects.js';
 import { ArtilleryFacility, BuildingId, City, GameState, HexCoord, ReserveUnit, Unit } from '../types.js';
 import { UNIT_TYPES } from '../../data/units.js';
+import { TECHNOLOGIES } from '../../data/technologies.js';
 import { ARTILLERY_FACILITY_TIERS, SHIPYARD_TIERS } from '../../data/balanceV4.js';
 import { FOOD_V5, getEliteUnitCap, getNationalDoctrineDef } from '../../data/balanceV5.js';
 import { NATIONS } from '../../data/nations.js';
@@ -137,53 +138,62 @@ export function computeUnitMaxMorale(state: GameState, nationId: string, typeId:
   return mor;
 }
 
+/** Asker alınamamasının nedeni. Ekran, birlikleri buna göre gruplar. */
+export type RecruitBlock = 'kare-dolu' | 'teknoloji' | 'bina' | 'kaynak' | 'elit' | 'iflas' | 'yasak';
+
+/** Bu birlik için eksik kalan kaynaklar, örneğin "40 altın, 10 sanayi". Hepsi yetiyorsa boş metin. */
+export function recruitShortage(state: GameState, city: City, typeId: string): string {
+  const nation = state.nations[city.nationId];
+  const cost = getEffectiveUnitCost(state, city.nationId, typeId, city);
+  return ([
+    [cost.gold - nation.gold, 'altın'],
+    [cost.manpower - nation.manpower, 'insan gücü'],
+    [cost.industry - nation.industry, 'sanayi'],
+    [cost.food - (nation.food ?? 120), 'erzak'],
+  ] as const)
+    .filter(([missing]) => missing > 0)
+    .map(([missing, name]) => `${Math.ceil(missing)} ${name}`)
+    .join(', ');
+}
+
 /** Bir şehirden belirli bir kara biriminin üretilip üretilemeyeceğini doğrular (Topçu, Gemi ve Halk Milisi KESİNLİKLE ayrı!) */
 export function canRecruitLandUnitAtCity(
   state: GameState,
   city: City,
   typeId: string
-): { ok: boolean; reason: string } {
+): { ok: boolean; reason: string; code?: RecruitBlock } {
+  const no = (code: RecruitBlock, reason: string) => ({ ok: false, reason, code });
   const def = UNIT_TYPES[typeId];
-  if (!def) return { ok: false, reason: 'Geçersiz birlik' };
-  if (def.isHomelandMilitia) return { ok: false, reason: 'Vatan Savunması milisleri yalnızca seferberlikle çağrılır' };
+  if (!def) return no('yasak', 'Geçersiz birlik');
+  if (def.isHomelandMilitia) return no('yasak', 'Vatan Savunması milisleri yalnızca seferberlikle çağrılır');
   const nation = state.nations[city.nationId];
-  if ((nation.bankruptcyTurns ?? 0) >= 4) return { ok: false, reason: 'Ağır iflas: yeni asker basımı kilitli' };
-  if (def.nationId && def.nationId !== city.nationId) return { ok: false, reason: 'Başka ülkenin özel birliği' };
+  if ((nation.bankruptcyTurns ?? 0) >= 4) return no('iflas', 'Ağır iflas: yeni asker basımı kilitli');
+  if (def.nationId && def.nationId !== city.nationId) return no('yasak', 'Başka ülkenin özel birliği');
   if (def.isElite) {
     const ec = getEliteCapacityStatus(state, city.nationId);
-    if (ec.current >= ec.cap) {
-      return { ok: false, reason: `Elit birlik kapasitesi dolu (${ec.current}/${ec.cap})` };
-    }
+    if (ec.current >= ec.cap) return no('elit', `Elit birlik sınırı dolu (${ec.current}/${ec.cap})`);
   }
   if (def.productionFacility === 'artillery_foundry' || def.unitClass === 'artillery') {
-    return { ok: false, reason: 'Topçu yalnızca haritadaki Topçu Tesisinden üretilebilir!' };
+    return no('yasak', 'Topçu yalnızca haritadaki Topçu Tesisinden üretilebilir!');
   }
   if (def.productionFacility === 'shipyard' || def.unitClass === 'naval') {
-    return { ok: false, reason: 'Gemiler Tersane üretim kuyruğundan üretilir!' };
+    return no('yasak', 'Gemiler Tersane üretim kuyruğundan üretilir!');
   }
   if (!hasUnitTech(state, city.nationId, def.requiredTechId)) {
-    return { ok: false, reason: 'Gerekli teknoloji açılmadı' };
+    return no('teknoloji', `Teknoloji: ${TECHNOLOGIES[def.requiredTechId!]?.name ?? 'bilinmiyor'}`);
   }
   if (def.productionFacility === 'barracks' && !city.buildings.includes('barracks')) {
-    return { ok: false, reason: 'Bu şehirde Kışla gerekiyor' };
+    return no('bina', 'Bu şehirde Kışla gerekiyor');
   }
   if (def.productionFacility === 'cavalry_academy' && !city.buildings.includes('cavalry_academy')) {
-    return { ok: false, reason: 'Bu şehirde Süvari Akademisi gerekiyor' };
+    return no('bina', 'Bu şehirde Süvari Akademisi gerekiyor');
   }
   if (def.productionFacility === 'logistics_center' && !city.buildings.includes('logistics_center')) {
-    return { ok: false, reason: 'Bu şehirde Lojistik Merkezi gerekiyor' };
+    return no('bina', 'Bu şehirde Lojistik Merkezi gerekiyor');
   }
-  if (getUnitAt(state, city.coord)) {
-    return { ok: false, reason: 'Şehir karesi dolu' };
-  }
-  const cost = getEffectiveUnitCost(state, city.nationId, typeId, city);
-  const availFood = nation.food ?? 120;
-  if (nation.gold < cost.gold || nation.manpower < cost.manpower || nation.industry < cost.industry || availFood < cost.food) {
-    return {
-      ok: false,
-      reason: `Kaynak yetersiz (${cost.gold}A / ${cost.manpower}İG / ${cost.industry}S / ${cost.food}E)`,
-    };
-  }
+  if (getUnitAt(state, city.coord)) return no('kare-dolu', 'Şehirde ordu var');
+  const shortage = recruitShortage(state, city, typeId);
+  if (shortage) return no('kaynak', `Eksik: ${shortage}`);
   return { ok: true, reason: 'Üretilebilir' };
 }
 

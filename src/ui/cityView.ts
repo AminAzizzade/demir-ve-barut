@@ -16,11 +16,12 @@ import {
   canUpgradeShipyard,
   getEffectiveUnitCost,
   getEliteCapacityStatus,
+  recruitShortage,
 } from '../core/systems/production.js';
 import { buildingLevel, buildingProject, buildingYield, cityDefensePercent } from '../core/systems/buildingLevels.js';
 import { facilitySlots, infrastructure } from '../core/systems/citySlots.js';
 import { computeResearchRate } from '../core/systems/tech.js';
-import { BuildingId, CitySpecializationId, GameState, TaxLevel } from '../core/types.js';
+import { BuildingId, City, CitySpecializationId, GameState, TaxLevel } from '../core/types.js';
 import { NATIONS } from '../data/nations.js';
 import { UNIT_TYPES } from '../data/units.js';
 import { BUILDINGS, TAX_POLICIES } from '../data/buildings.js';
@@ -49,6 +50,7 @@ export interface CityPanelCallbacks {
   onUpgradeShipyard: (cityId: string) => void;
   onQueueNaval: (cityId: string, typeId: string) => void;
   onSelectUnit: (unitId: string) => void;
+  onFocusUnit: (unitId: string) => void;
   onCloseCity: () => void;
   onCycleCity: (dir: -1 | 1) => void;
 }
@@ -87,6 +89,7 @@ const infoRow = (ic: string, label: string, val: string) =>
 let buildSubTab: 'built' | 'new' | 'infra' = 'built';
 let buildFilter = 'Tümü';
 let recruitFilter = 'Tümü';
+let recruitLockedOpen = false;
 let selectedBuilding: BuildingId | '' = '';
 let selectedUnit = 'line_infantry';
 let selectedShip = 'corvette';
@@ -174,6 +177,17 @@ export function troopPicture(nationId: string, unitId: string): string {
 /** Topçu atölyeleri şehir alanını sınırın üstüne taşırabilir, o yüzden 5/4 de görülebilir. */
 export function slotText(used: number, max: number): string {
   return used >= max ? `Dolu (${used}/${max})` : `${used} / ${max}`;
+}
+/** Asker sekmesindeki üç grup. Şehirde ordu olması grubu değiştirmez, o engel üstteki uyarıda yazar. */
+export function recruitGroups(state: GameState, city: City, unitIds: string[]): { now: string[]; short: string[]; locked: string[] } {
+  const groups = { now: [] as string[], short: [] as string[], locked: [] as string[] };
+  for (const id of unitIds) {
+    const { ok, code } = canRecruitLandUnitAtCity(state, city, id);
+    if (!ok && code !== 'kare-dolu' && code !== 'kaynak') groups.locked.push(id);
+    else if (recruitShortage(state, city, id)) groups.short.push(id);
+    else groups.now.push(id);
+  }
+  return groups;
 }
 const SLOT_NOTE = 'Binalar, tersane, topçu atölyesi ve süren inşaat yer kaplar. Altyapı binaları kaplamaz.';
 
@@ -567,14 +581,13 @@ export function renderModernCityPanel(
     </div>`;
 
     const pool = landUnits.filter((u) => recruitFilter === 'Tümü' || getUnitCategory(u.id) === recruitFilter);
-    const avail = pool.filter((u) => canRecruitLandUnitAtCity(state, city, u.id).ok);
-    const locked = pool.filter((u) => !canRecruitLandUnitAtCity(state, city, u.id).ok);
+    const groups = recruitGroups(state, city, pool.map((u) => u.id));
+    const lockedOpen = recruitLockedOpen || !(groups.now.length || groups.short.length);
+    const visible = [...groups.now, ...groups.short, ...(lockedOpen ? groups.locked : [])];
+    if (visible.length && !visible.includes(selectedUnit)) selectedUnit = visible[0];
 
-    if (pool.length > 0 && !pool.some((u) => u.id === selectedUnit)) {
-      selectedUnit = avail[0]?.id ?? pool[0].id;
-    }
-
-    const renderUnitCard = (u: (typeof landUnits)[number], mini: boolean) => {
+    const renderUnitCard = (id: string, mini: boolean) => {
+      const u = UNIT_TYPES[id];
       const check = canRecruitLandUnitAtCity(state, city, u.id);
       const isSel = selectedUnit === u.id;
       return `
@@ -584,16 +597,23 @@ export function renderModernCityPanel(
           <span class="d2-cardText">
             <strong>${u.name}</strong>
             <span class="d2-caption">${d2Icon('swords', 14)}${u.attack} <i></i> ${d2Icon('shield', 14)}${u.defense}</span>
+            ${mini ? `<span class="d2-why">${check.code === 'kare-dolu' ? `Eksik: ${recruitShortage(state, city, id)}` : check.reason}</span>` : ''}
           </span>
           ${!check.ok ? `<span class="d2-locked">${d2Icon('lock-keyhole', 15)}</span>` : ''}
           ${isSel ? `<i class="d2-mark">${d2Icon('check', 14)}</i>` : ''}
         </button>
       `;
     };
+    const title = (text: string, count: number) => `<div class="d2-groupTitle">${text} <span>${count}</span><i></i></div>`;
+    const cards = (ids: string[], mini: boolean) =>
+      `<div class="d2-tiles troops ${mini ? 'compact' : ''}">${ids.map((id) => renderUnitCard(id, mini)).join('')}</div>`;
+    const onlyTechOrBuilding = groups.locked.every((id) => ['teknoloji', 'bina'].includes(canRecruitLandUnitAtCity(state, city, id).code!));
 
     mainContent = `
-      ${avail.length ? `<div class="d2-groupTitle">Askere alınabilir <span>${avail.length}</span><i></i></div><div class="d2-tiles troops">${avail.map((u) => renderUnitCard(u, false)).join('')}</div>` : ''}
-      ${locked.length ? `<div class="d2-groupTitle">Kilitli veya kaynak yetersiz <span>${locked.length}</span><i></i></div><div class="d2-tiles troops compact">${locked.map((u) => renderUnitCard(u, true)).join('')}</div>` : ''}
+      ${unitHere ? `<div class="d2-alert" role="status">${d2Icon('triangle-alert', 20)}<span>${garrisonCount ? 'Şehirde ordu var. Yeni asker için önce onu çıkar.' : `Şehirde ${NATIONS[unitHere.nationId].name} ordusu var. O çıkmadan asker alınamaz.`}</span>${garrisonCount ? '<button id="d2-pick-army" class="d2-alertBtn">Orduyu Seç</button>' : ''}</div>` : ''}
+      ${groups.now.length ? title(unitHere ? 'Ordu çıkınca alabilirsin' : 'Şimdi alabilirsin', groups.now.length) + cards(groups.now, false) : ''}
+      ${groups.short.length ? title('Kaynağın yetmiyor', groups.short.length) + cards(groups.short, true) : ''}
+      ${groups.locked.length ? `<button id="d2-locked-toggle" class="d2-groupTitle" aria-expanded="${lockedOpen}">${onlyTechOrBuilding ? 'Teknoloji veya bina gerekiyor' : 'Şimdilik kilitli'} <span>${groups.locked.length}</span><i></i>${d2Icon('chevron-down', 18)}</button>${lockedOpen ? cards(groups.locked, true) : ''}` : ''}
     `;
 
     const selDef = UNIT_TYPES[selectedUnit];
@@ -878,6 +898,13 @@ export function renderModernCityPanel(
         recruitFilter = b.dataset.d2Rfilter || 'Tümü';
         renderModernCityPanel(panel, state, cityId, activeTab, cb);
       });
+    });
+    panel.querySelector('#d2-pick-army')?.addEventListener('click', () => {
+      if (unitHere) cb.onFocusUnit(unitHere.id);
+    });
+    panel.querySelector('#d2-locked-toggle')?.addEventListener('click', () => {
+      recruitLockedOpen = !recruitLockedOpen;
+      renderModernCityPanel(panel, state, cityId, activeTab, cb);
     });
     panel.querySelectorAll<HTMLButtonElement>('button[data-d2-upick]').forEach((b) => {
       b.addEventListener('click', () => {

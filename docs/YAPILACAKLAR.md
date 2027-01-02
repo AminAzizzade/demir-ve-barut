@@ -259,7 +259,7 @@ Her biri küçük, hepsi tek işte:
 - "İş gücü" yazısı iki yerde daha vardı (Rusya'nın tanıtımı, Seferberlik Büroları), onlar da "insan gücü" oldu.
 - Yeni `tests/ui.test.mjs`: 3 test önce kaldı, sonra geçti. Testler 301/301.
 
-### [ ] 16. Şehirde ordu varken asker üretimi
+### [x] 16. Şehirde ordu varken asker üretimi
 
 **Sorun:** Şehirde ordu durunca ilk tık orduyu seçiyor, şehre girmek için panelin altlarındaki düğmeyi bulmak gerekiyor. Girince 23 birliğin 23'ü de kilitli. Nedeni ("Şehir karesi dolu") yalnızca en alttaki soluk düğmede. Yeni oyuncu ilk işinde buna takılıyor.
 
@@ -271,7 +271,14 @@ Her biri küçük, hepsi tek işte:
 
 **Bitti sayılır:** Her kod için test var, üretilebilen birliklerin listesi önceki kuralla aynı. Ekranda şu yol denendi: İstanbul → uyarı → Orduyu Seç → yürüt → şehre gir → asker al. Masaüstünde ve telefonda.
 
-**Kanıt:**
+**Kanıt:** 2 Ocak 2027, bu bilgisayarda Chrome ile. Telefon boyları taklit, gerçek telefonda denenmedi, henüz yayında değil.
+- Kullanıcının kararı: şehirde ordu varken asker üretilemez. Motordaki kural zaten buydu, değişmedi; ekran artık bunu anlatıyor.
+- Üretilebilen birlikler eskisiyle aynı: 4 ülkeyle 12'şer tur boyunca her şehir ve her birlik iki sürümde karşılaştırıldı, 190.944 karşılaştırmada fark yok.
+- Yol üç boyda gerçek tıklama ve dokunuşla denendi: İstanbul → uyarı → Orduyu Seç → yürüt → şehri aç → asker al. Asker alınınca uyarı geri geldi, konsolda hata yok.
+- Denemede çıkan tuzak: şehirden çıkan ordu seçiliyken şehre basınca ordu geri giriyordu. Ordu şehrin yanındayken de panelde "Şehri aç" düğmesi var.
+- Kartlarda gereken teknolojinin adı ("Teknoloji: Düzenli Ordu") ve eksik kaynağın miktarı ("Eksik: 40 altın") yazıyor.
+- Şehirde müttefik ordusu varsa uyarı onun adını yazar. Bu hâl ekranda denenmedi.
+- Yeni 2 test önce kaldı, sonra geçti. Testler 303/303.
 
 ### [ ] 17. Hedef ve ilk tur rehberi
 

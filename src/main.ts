@@ -2345,7 +2345,12 @@ window.addEventListener('mouseup', (e) => {
     }
   }
 
-  if (clickedUnit) {
+  if (clickedUnit && clickedUnit.id === selectedUnitId && tile.cityId && engine.state.cities[tile.cityId].nationId === engine.state.playerNationId) {
+    // Seçili ordunun durduğu şehre ikinci tık şehri açar
+    selectedCityId = tile.cityId;
+    selectedUnitId = null;
+    menuOpen = false;
+  } else if (clickedUnit) {
     selectedUnitId = clickedUnit.id;
     selectedCityId = null;
     selectedFacilityId = null;

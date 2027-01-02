@@ -37,7 +37,7 @@ import {
   getTierLabel,
 } from '../data/generals.js';
 import { TECHNOLOGIES } from '../data/technologies.js';
-import { hexKey, hexNeighbors } from '../core/hex/coords.js';
+import { hexDistance, hexKey, hexNeighbors } from '../core/hex/coords.js';
 import { getUnitAt } from '../core/hex/pathfinding.js';
 import { getUnitRank } from '../core/systems/combat.js';
 import { canResearchTech, computeResearchRate, getAvailableTechsForNation } from '../core/systems/tech.js';
@@ -338,6 +338,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
       onUpgradeShipyard: cb.onUpgradeShipyard,
       onQueueNaval: cb.onQueueNaval,
       onSelectUnit: cb.onSelectUnit,
+      onFocusUnit: cb.onFocusUnit,
       onCloseCity: cb.onCloseCity,
       onCycleCity: cb.onCycleCity,
     });
@@ -708,7 +709,11 @@ function renderUnitPanel(
   const nation = NATIONS[u.nationId];
   const isMine = u.nationId === state.playerNationId;
   const tile = state.tiles[hexKey(u.coord)];
-  const cityUnder = tile?.cityId ? state.cities[tile.cityId] : null;
+  // Ordu şehirden yeni çıktıysa şehre tıklamak onu geri sokar: yanındaki boş şehir de buradan açılır
+  const nearCity = isMine
+    ? Object.values(state.cities).find((c) => c.nationId === u.nationId && hexDistance(c.coord, u.coord) === 1 && !getUnitAt(state, c.coord))
+    : undefined;
+  const cityUnder = tile?.cityId ? state.cities[tile.cityId] : nearCity;
   const facUnder = getFacilityAt(state, u.coord);
   const hpPct = Math.round((u.hp / u.maxHp) * 100);
   const morPct = Math.round((u.morale / u.maxMorale) * 100);
@@ -757,6 +762,12 @@ function renderUnitPanel(
         </div>
       </div>
     </div>
+
+    ${
+      cityUnder
+        ? `<button id="btn-switch-city" class="btn small full-btn ${cityUnder.nationId === state.playerNationId ? 'primary' : ''}">🏰 Şehri aç: ${cityUnder.name}</button>`
+        : ''
+    }
 
     ${
       u.upgradingTo
@@ -851,11 +862,6 @@ function renderUnitPanel(
         : ''
     }
 
-    ${
-      cityUnder
-        ? `<button id="btn-switch-city" class="btn small full-btn" style="margin-top:8px">🏰 Altındaki Şehri Yönet (${cityUnder.name})</button>`
-        : ''
-    }
     ${
       facUnder
         ? `<button id="btn-switch-fac" class="btn small full-btn" style="margin-top:6px">🏭 Topçu Tesisini Yönet (${facUnder.name})</button>`

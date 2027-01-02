@@ -660,7 +660,8 @@
 
 .d2-card.mini {
   min-height: 0;
-  height: clamp(62px, 8.6vh, 96px);
+  height: auto;
+  min-height: clamp(62px, 8.6vh, 96px);
   align-items: center;
   padding-right: 2em;
   background: #192526;
@@ -668,7 +669,7 @@
   box-shadow: none;
   gap: 0.78em;
 }
-.d2-card.mini .d2-thumb { position: relative; inset: auto; width: 4.8em; height: 100%; flex-shrink: 0; }
+.d2-card.mini .d2-thumb { position: relative; inset: auto; width: 4.8em; align-self: stretch; flex-shrink: 0; }
 .d2-card.mini .d2-thumb:after {
   content: '';
   position: absolute;
@@ -905,6 +906,34 @@
   color: #ffe0a4;
 }
 
+/* Asker sekmesi: dolu şehir uyarısı, kartın üstündeki neden, açılır grup */
+.d2-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin-bottom: 0.9em;
+  padding: 0.6em 0.8em;
+  border: 1px solid #e0a94a;
+  border-radius: 7px;
+  background: #4a33104d;
+  color: #ffe3ab;
+}
+.d2-alert > span { flex: 1; line-height: 1.35; }
+.d2-alert > .d2-i { flex: none; color: #f2bd5c; }
+.d2-root .d2-alertBtn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 1em;
+  border: 1px solid #ffe4a1;
+  border-radius: 5px;
+  background: linear-gradient(#e9c577, #c99a45);
+  color: #24190a;
+  font-weight: 700;
+}
+.d2-why { font-size: max(12px, 0.8em); line-height: 1.25; color: #e8b27a; }
+
+.d2-root button.d2-groupTitle { width: 100%; min-height: 40px; font: 600 1.12em 'Divan', Georgia, serif; color: var(--d2-cream); text-align: left; }
+button.d2-groupTitle[aria-expanded='true'] .d2-i { transform: rotate(180deg); }
 .d2-note { margin: 0.5em 0; font-size: 0.86em; line-height: 1.4; color: var(--d2-mute); }
 
 .d2-specs { display: flex; flex-wrap: wrap; gap: 0.52em; }
