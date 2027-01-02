@@ -58,6 +58,9 @@ import { CityTab, renderModernCityPanel } from './cityView.js';
 import { renderModernTechModal, TechViewTab } from './techView.js';
 import { BarView, idleUnits, needsOrder, renderBottomBar } from './bottomBar.js';
 import { GuideStep, renderGoalBox, renderGuideCard } from './guide.js';
+import { ReportCallbacks, renderReportBox } from './reportBox.js';
+import type { TurnReport } from '../core/systems/turnReport.js';
+import { logTurn } from '../core/systems/gameLog.js';
 
 export type { CityTab, DiplomacyTab, TechViewTab };
 
@@ -106,6 +109,12 @@ export interface UIViewState {
   diplomacyTab: DiplomacyTab;
   diplomacyTargetId: string;
   logCollapsed: boolean;
+  /** Açık duran tur özeti, kapalıysa null */
+  report: TurnReport | null;
+  /** Özet tek satır yazılsın: canlı maç ve telefon */
+  reportCompact: boolean;
+  /** Günlük'ten yeniden açılabilecek bir özet var */
+  hasReport: boolean;
   /** İlk tur rehberinin sıradaki adımı, yoksa null */
   guide: GuideStep | null;
   /** Online maçta kalan süre yazısı */
@@ -185,6 +194,9 @@ export interface HUDCallbacks {
   onRespondOffer: (accept: boolean) => void;
   onSetCityTab: (tab: CityTab) => void;
   onToggleLog: () => void;
+  onShowReport: () => void;
+  onCloseReport: () => void;
+  onPickReport: ReportCallbacks['onPick'];
   onCloseMenu: () => void;
 }
 
@@ -321,20 +333,26 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
   }
 
   logEl.classList.toggle('hidden', ui.logCollapsed);
-  logEl.innerHTML = ui.logCollapsed
+  let group = -1;
+  const logChanged = setHtml(logEl, ui.logCollapsed
     ? ''
     : `
-    <div class="log-header"><strong>Günlük</strong><button id="btn-log-close" aria-label="Günlüğü kapat">✕</button></div>
+    <div class="log-header"><strong>Günlük</strong>${ui.hasReport ? '<button id="btn-log-report">Tur özeti</button>' : ''}<button id="btn-log-close" aria-label="Günlüğü kapat">✕</button></div>
     <ul>
       ${state.logs
-        .slice(0, 8)
-        .map((l) => {
+        .map((l, i) => {
+          const turn = logTurn(state, i);
+          const head = turn === group ? '' : `<li class="log-turn">${turn ? `Tur ${turn}` : 'Önceki kayıtlar'}</li>`;
+          group = turn;
           const cls=/erzak|tarım|açlık|🌾/i.test(l)?'good':/savaş|hasar|imha|⚔|iflas/i.test(l)?'bad':/ittifak|barış|elçi|diploma|🕊/i.test(l)?'info':'gold-text';
-          return `<li class="${cls}">${escapeHtml(l)}</li>`;
+          return `${head}<li class="${cls}">${escapeHtml(l)}</li>`;
         })
         .join('')}
-    </ul>`;
-  document.getElementById('btn-log-close')?.addEventListener('click', cb.onToggleLog);
+    </ul>`);
+  if (logChanged) {
+    document.getElementById('btn-log-close')?.addEventListener('click', cb.onToggleLog);
+    document.getElementById('btn-log-report')?.addEventListener('click', cb.onShowReport);
+  }
 
   // Kalan emojiler çizgi simgeye döner. Günlük metinleri olduğu gibi kalır.
   for (const el of [legendEl, inspectorEl, menuEl, techEl, dipEl, eventEl, panel]) if (!el.classList.contains('hidden')) paintIcons(el);
@@ -360,6 +378,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     },
   });
   renderGoalBox(state);
+  renderReportBox(ui.report, ui.reportCompact, { onPick: cb.onPickReport, onClose: cb.onCloseReport });
   renderGuideCard(ui.guide, { onShow: cb.onShowGuide, onDismiss: cb.onDismissGuide });
 }
 

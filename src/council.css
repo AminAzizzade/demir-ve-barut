@@ -33,8 +33,10 @@ button:focus-visible,.resource:focus-visible{outline:2px solid var(--brass-brigh
 .action-row button{font-size:12px;padding:6px 7px}
 #hex-menu{max-height:calc(100% - 16px);max-width:calc(100% - 16px);overflow:auto;z-index:28}
 #selection-panel .preview-box{background:var(--surface-elev);border:1px solid var(--brass);padding:12px}
-#selection-panel:not(:has(.divan)){max-height:calc(100% - 208px);font-size:13px}
-#combat-log ul{max-height:15vh}
+#selection-panel:not(:has(.divan)){max-height:calc(100% - 216px);font-size:13px}
+#combat-log ul{max-height:26vh}
+#combat-log li.log-turn{padding:4px 0 0;border:0;color:var(--text-muted);font-weight:700}
+#btn-log-report{width:auto;height:var(--dugme);font-size:12px;margin-left:auto;padding:0 12px;border:1px solid var(--border-brass);border-radius:6px;background:rgba(202,162,78,.18);color:var(--brass-bright);font-weight:700;cursor:pointer}
 #combat-log li{font-size:12px;line-height:1.4}
 #combat-log li.bad{border-color:var(--danger)}
 #combat-log li.good{border-color:var(--ready)}

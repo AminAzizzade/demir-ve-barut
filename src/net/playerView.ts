@@ -1,6 +1,6 @@
 import { getAllNationPowers, getHegemonRankings } from '../core/systems/diplomacy.js';
 import { computeStanding } from '../core/systems/standing.js';
-import { LOG_LIMIT } from '../core/systems/gameLog.js';
+import { LOG_LIMIT, logTurn } from '../core/systems/gameLog.js';
 import type { ArtilleryFacility, City, CommandedArmy, GameState, NationRuntime, Unit } from '../core/types.js';
 import { TECHNOLOGIES } from '../data/technologies.js';
 
@@ -105,6 +105,7 @@ export function publicState(state: GameState, secret: ReadonlySet<string>): Game
     triggeredEventIds: [],
     activeCrises: [],
     logs: [],
+    logTurns: [],
     // Ekranda gösterilen bu değerler gizli alanlardan hesaplanır, sonucu hazır gider
     publicPowers: Object.fromEntries(getAllNationPowers(state)),
     publicRankings: Object.fromEntries(getHegemonRankings(state).map((r) => [r.nationId, r])),
@@ -117,8 +118,10 @@ export function publicState(state: GameState, secret: ReadonlySet<string>): Game
  * taraf olduğu krizler. Anahtar, `statePatch` farklarındaki gibi bir veya iki parçadır.
  */
 export function ownEntries(state: GameState, id: string, secret: ReadonlySet<string>): [key: string[], value: unknown][] {
+  const shown = visibleLogs(state, id, secret);
   const out: [string[], unknown][] = [
-    [['logs'], visibleLogs(state, id, secret)],
+    [['logs'], shown.map((i) => state.logs[i])],
+    [['logTurns'], shown.map((i) => logTurn(state, i))],
     [['activeCrises'], (state.activeCrises ?? []).filter((c) => [c.initiatorId, c.targetId].includes(id) || ![c.initiatorId, c.targetId].some((n) => secret.has(n)))],
   ];
   if (!state.nations[id]) return out;
@@ -135,11 +138,12 @@ export function ownEntries(state: GameState, id: string, secret: ReadonlySet<str
   return out;
 }
 
-function visibleLogs(state: GameState, id: string, secret: ReadonlySet<string>): string[] {
-  const out: string[] = [];
+/** Oyuncunun görebildiği kayıtların sıra numaraları */
+function visibleLogs(state: GameState, id: string, secret: ReadonlySet<string>): number[] {
+  const out: number[] = [];
   for (let i = 0; i < state.logs.length && out.length < LOG_LIMIT; i++) {
     const owners = state.logOwners?.[i];
-    if (!owners || owners.includes(id) || !owners.some((o) => secret.has(o))) out.push(state.logs[i]);
+    if (!owners || owners.includes(id) || !owners.some((o) => secret.has(o))) out.push(i);
   }
   return out;
 }

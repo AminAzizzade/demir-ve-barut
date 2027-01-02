@@ -361,7 +361,7 @@ Her biri küçük, hepsi tek işte:
 - Bakarken görülen ve düzeltilenler: lobide ve zorlukta seçili kartın yazısı okunmuyordu, teklif penceresindeki altın düğmenin alt yazısı okunmuyordu, telefonda ilişki haritası ülkenin olmadığı yerden açılıyordu.
 - Yeni 5 test, yazı boyu ve kısaltma testleri eski kodda kalıyor. Testler 318/318, konsolda hata yok. Oyun kuralı değişmedi, `src/core` içinde yalnızca metinler değişti.
 
-### [ ] 20. Tur özeti
+### [x] 20. Tur özeti
 
 **Sorun:** Tur bitince ne olduğu kapalı duran Günlük'te kalıyor.
 
@@ -374,7 +374,7 @@ Her biri küçük, hepsi tek işte:
 
 **Bitti sayılır:** Her satır türü için test var. Online maçta özetin rakibin gizli bilgisini göstermediği denendi. Üç oyun türünde beşer tur oynandı.
 
-**Kanıt:**
+**Kanıt:** Özet `src/core/systems/turnReport.ts` içinde, önceki ve sonraki durumun karşılaştırmasından çıkıyor; kutu `src/ui/reportBox.ts`. Sunucudan istenen tek yeni şey, günlük kaydının tur numarası (`logTurns`): yalnızca oyuncunun zaten gördüğü kayıtlar için gider. 15 yeni test her satır türünü, sırayı, beş satır sınırını, kendi hamlemin haber sayılmamasını ve günlüğü denetliyor. **Gizlilik:** testte rakibin altını, araştırması, binası ve şehir seviyesi değişince özet değişmiyor; gerçek canlı maçta rakibin başlattığı üç kışla hiçbir özette geçmedi. **Beşer tur, gerçek tarayıcı:** tek kişilik iki seferde üç boyda 1→6, canlı maçta üç tarayıcıyla 1→6, sıra tabanlı maçta iki tarayıcıyla 1→6; panel örtüşmesi yok, konsol temiz. **Dokunarak:** saldırı ve asker satırı orduya, bina satırı şehre, araştırma satırı Teknoloji'ye, savaş satırı Diplomasi'ye gitti; ✕ ve Günlük'teki "Tur özeti" çalıştı; ordu yürüyünce ve araştırma seçilince kutu kapandı. Denerken bulunup düzeltilenler: tur başındaki olay penceresini yanıtlamak kutuyu okunmadan kapatıyordu; yatay telefonda açılan özet rehber kartını ekrandan taşırıyordu; Günlük 30 kayıt tuttuğu için büyük haritada tek tur görünüyordu (tek kişilikte 150 oldu, online'da 30 kaldı); masaüstünde seçim paneli mini haritaya 4 piksel biniyordu. Kutu, online'da bağlantı koptuğu sırada uğranan saldırıyı yazamaz (o olaylar yeniden gönderilmiyor), kayıpları yazar. Bütün testler 333/333. Denenmeyen: barış ve şehir kaybı satırına dokunmak (aynı kodu kullanıyorlar).
 
 ### [ ] 21. Yeni oyuncu denemesi 👤
 

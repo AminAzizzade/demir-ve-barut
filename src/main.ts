@@ -58,6 +58,7 @@ import { canUnitAttack, canUnitAttackCity, previewCombat } from './core/systems/
 import { getFacilityAt } from './core/systems/production.js';
 import { ERA_NAMES, TECHNOLOGIES } from './data/technologies.js';
 import { selectCompletedTech } from './ui/techView.js';
+import { moveMark, TurnFact, TurnReport, TurnWatch } from './core/systems/turnReport.js';
 import { OnlineMode,
   loadSavedOnlineSession,
   MultiplayerClient,
@@ -183,6 +184,10 @@ function applyOnlineState(
   );
   const realEngine = new GameEngine(serverState, true);
   engine = wrapEngineForOnline(realEngine);
+  // Benim komutumun sonucu haber değildir, geri kalan her değişiklik tur özetine girer
+  if (actorNationId !== null && actorNationId === room.myNationId && !turnPassed) turnWatch.touch(serverState);
+  else turnWatch.pass(serverState, visualEvents);
+  if (turnPassed && (live || serverState.activeNationId === room.myNationId)) openTurnReport();
   if (!othersMove) refreshCouncil(engine); // Başkasının hamlesi, Divan'da yazılanı silmesin
   if (attackOnMe) showToast(`⚔ ${NATIONS[actorNationId!]?.name ?? ''} birliğine saldırdı!`);
   if (room.version > lastOnlineVersion) {
@@ -435,6 +440,46 @@ let cityTab: CityTab = 'manage';
 let diplomacyTab: DiplomacyTab = 'embassy';
 let diplomacyTargetId = '';
 let logCollapsed = true;
+const turnWatch = new TurnWatch();
+let turnReport: TurnReport | null = null;
+/** Özet açıkken: açıldığı andaki durumum. Hamle yapınca değişir ve kutu kapanır. */
+let reportMark: string | null = null;
+/** Son çizimde oyuncudan bir cevap bekleniyordu: olay, teklif veya kriz */
+let reportAsked = false;
+const reportCompact = (): boolean => phoneLayout.matches || (mp.isPlaying() && mp.room?.mode === 'live');
+
+/** Yeni turum başladı. Tek satırlık düzende anlatacak bir şey yoksa kutu çıkmaz. */
+function openTurnReport(): void {
+  turnReport = turnWatch.finish(engine.state);
+  reportMark = turnReport.facts.length || !reportCompact() ? moveMark(engine.state) : null;
+}
+
+/** Özetteki satırın yeri: haritada kare, teknoloji veya diplomasi ekranı */
+function openReportFact(f: TurnFact): void {
+  const s = engine.state;
+  if (f.kind === 'tech' || !f.coord) {
+    closeSidePanel();
+    if (f.kind === 'tech') {
+      techTab = selectCompletedTech(TECHNOLOGIES[f.id]);
+      techModalOpen = true;
+    } else {
+      diplomacyTargetId = f.id;
+      diplomacyModalOpen = true;
+    }
+    draw();
+    return;
+  }
+  const mine = s.units[f.id]?.nationId === s.playerNationId;
+  selectedCityId = f.kind === 'building' && s.cities[f.id]?.nationId === s.playerNationId ? f.id : null;
+  selectedUnitId = mine ? f.id : null;
+  selectedFacilityId = selectedEmptyHex = barrageUnitId = null;
+  menuOpen = choosingMarch = false;
+  const coord = mine ? s.units[f.id].coord : f.coord;
+  camera.centerOn(coord);
+  keepAbovePanel(coord);
+  recomputeSelection();
+  draw();
+}
 /** "Bu tur beklesin" denen birlikler. Yalnızca bu ekranda tutulur, yeni turda sıfırlanır. */
 const heldUnits = new Set<string>();
 /** Ordu beklerken Turu Bitir'e bir kez basıldı */
@@ -832,6 +877,8 @@ function loadGameFromStorage(): boolean {
 }
 
 function clearTransientUI(): void {
+  turnWatch.reset(engine.state);
+  turnReport = reportMark = null;
   guideStartTurn = null;
   orderTurn = null;
   completedTechId = null;
@@ -1444,6 +1491,7 @@ function pressEndTurn(): void {
 async function advancePlayerTurn() {
   const s=engine.state;
   if (advancing || actionLocked || s.activeEvent || s.pendingOffer || s.pendingCrisis || s.winnerNationId) return;
+  reportMark=null;
   if (mp.isPlaying()) {
     barrageUnitId=null; menuOpen=false; selectedEmptyHex=null;
     engine.endTurn();
@@ -1454,6 +1502,8 @@ async function advancePlayerTurn() {
   const player = s.nations[s.playerNationId];
   const researchId = player.activeResearch?.techId;
   const priorLog=s.logs[0];
+  const happened: VisualActionEvent[] = [];
+  turnWatch.touch(s);
   showTurnRunning();
   barrageUnitId=null; menuOpen=false; selectedEmptyHex=null;
   try {
@@ -1466,7 +1516,9 @@ async function advancePlayerTurn() {
         await new Promise(resolve=>setTimeout(resolve,95));
       }
       engine.endTurn(true);
-      enqueueVisualEvents(engine.drainVisualEvents(),110);
+      const events = engine.drainVisualEvents();
+      happened.push(...events);
+      enqueueVisualEvents(events,110);
       if(s.winnerNationId || !s.nations[s.activeNationId].isAI) break;
     }
     if (actionPlayer.busy || pendingActionQueue.length > 0) {
@@ -1482,6 +1534,8 @@ async function advancePlayerTurn() {
     if (researchId && s.activeNationId === s.playerNationId && player.unlockedTechs.includes(researchId)) {
       completedTechId = researchId;
     }
+    turnWatch.pass(s, happened);
+    openTurnReport();
   } finally {
     turnBanner.hidden=true; advancing=false; recomputeSelection(); draw();
     const newer=s.logs.indexOf(priorLog);
@@ -1519,6 +1573,15 @@ function draw(): void {
   if(engine.state.pendingCrisis && !engine.state.pendingOffer && !engine.state.activeEvent && !councilOpen() && menuScreen==='none')openCouncil(engine,draw);
   updateGuide();
   placeGuideMarker();
+  const { activeEvent, pendingOffer, pendingCrisis } = engine.state;
+  const asked = Boolean(activeEvent || pendingOffer || pendingCrisis);
+  if (reportMark !== null) {
+    const mark = moveMark(engine.state);
+    // Tur başında çıkan soruyu yanıtlamak hamle değildir, özet henüz okunmadı
+    if (asked || reportAsked) reportMark = mark;
+    else if (mark !== reportMark) reportMark = null;
+  }
+  reportAsked = asked;
   renderHUD(
     engine.state,
     {
@@ -1537,6 +1600,9 @@ function draw(): void {
       diplomacyTab,
       diplomacyTargetId,
       logCollapsed,
+      report: reportMark === null ? null : turnReport,
+      reportCompact: reportCompact(),
+      hasReport: turnReport !== null,
       guide,
       clock: onlineClockText(),
       turnWait: turnWaitReason(),
@@ -1966,6 +2032,16 @@ function draw(): void {
       },
       onSetCityTab: (tab) => {
         cityTab = tab;
+        draw();
+      },
+      onPickReport: openReportFact,
+      onCloseReport: () => {
+        reportMark = null;
+        draw();
+      },
+      onShowReport: () => {
+        reportMark = moveMark(engine.state);
+        if (phoneLayout.matches) logCollapsed = true;
         draw();
       },
       onToggleLog: () => {

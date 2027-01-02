@@ -70,6 +70,9 @@
   #combat-log { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; z-index: 26; }
   #left-stack { left: 8px; top: 8px; width: 214px; gap: 6px; }
   #viewport:has(#online-banner:not(.hidden)) #left-stack { top: 58px; }
+  #turn-report { width: min(340px, calc(100vw - 16px)); }
+  #left-stack:has(#turn-report:not(.hidden, .one-line)) .onboarding-card { display: none; }
+  #turn-report.one-line { max-width: min(340px, calc(100vw - 16px)); }
   #goal-toggle { padding: 5px 10px; min-height: 40px; }
   #goal-toggle small { display: none; }
   .onboarding-card { width: 214px; padding: 8px 10px; }

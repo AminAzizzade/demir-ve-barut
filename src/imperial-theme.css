@@ -725,6 +725,18 @@ progress::-webkit-progress-value {
 .goal-detail small { display: block; font-size: 12px; color: var(--text-muted); }
 .goal-detail .goal-total { border-top: 1px solid var(--border-brass-soft); margin-top: 4px; padding-top: 6px; color: var(--brass-bright); }
 .goal-detail p { margin: 6px 0 0; line-height: 1.4; }
+#turn-report { width: 320px; padding: 4px 0 6px; font-size: var(--yazi-kucuk); }
+.tr-head { display: flex; align-items: center; gap: 12px; padding-left: 12px; }
+.tr-head strong { font-size: var(--yazi-orta); color: var(--brass-bright); }
+.tr-head .res-i { width: 16px; height: 16px; vertical-align: -3px; }
+.tr-close { width: var(--dugme); height: var(--dugme); margin-left: auto; border: 0; background: none; color: var(--text-muted); font-size: 15px; cursor: pointer; }
+#turn-report p { margin: 0; padding: 2px 12px 4px; color: var(--text-muted); }
+.tr-row, .tr-line { display: block; width: 100%; min-height: var(--dugme); padding: 5px 12px; border: 0; border-left: 3px solid var(--text-muted); background: none; color: var(--text-primary); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }
+.tr-row:hover, .tr-line:hover { background: rgba(202, 162, 78, 0.16); }
+:is(.tr-row, .tr-line).bad { border-left-color: var(--danger); }
+:is(.tr-row, .tr-line).good { border-left-color: var(--ready); }
+#turn-report.one-line { display: flex; align-items: center; width: max-content; max-width: 420px; padding: 0; }
+.tr-line { width: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .onboarding-card { width: 250px; padding: 10px 12px; }
 #left-stack > .onboarding-card { border: 1.5px solid var(--brass-bright); }
 .ob-head { display: flex; align-items: center; gap: 8px; }

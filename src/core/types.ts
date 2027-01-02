@@ -858,6 +858,8 @@ export interface GameState {
   firstTechDiscoverers?: Record<string, string>;
   firstEraDiscoverers?: Partial<Record<EraNumber, string>>;
   logs: string[];
+  /** `logs` ile aynı sırada: kaydın yazıldığı tur */
+  logTurns?: number[];
   /** Yalnızca online oyunda, `logs` ile aynı sırada: kaydı görebilen ülkeler. null: herkes */
   logOwners?: (string[] | null)[];
   /** Yalnızca online istemcide: sunucunun gizli alanlardan hesapladığı ve herkese gösterilen değerler (`net/playerView.ts`) */
