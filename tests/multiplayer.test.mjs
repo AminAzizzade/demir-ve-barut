@@ -658,3 +658,47 @@ test('İstemci kopan bağlantıyı fark eder, oyuncuya bildirir ve kendisi yenid
     delete globalThis.window;
   }
 });
+
+test('komut, yeni durum ekrana gelmeden bitmiş sayılmaz', async () => {
+  const { MultiplayerClient } = await import('../dist/net/multiplayer.js');
+  const oldFetch = globalThis.fetch, oldSource = globalThis.EventSource;
+  let stream, rev = 1;
+  const room = { code: 'ABCDEF', status: 'playing' };
+  globalThis.window = { setInterval() {}, addEventListener() {} };
+  globalThis.EventSource = class {
+    constructor() { this.on = {}; stream = this; }
+    addEventListener(name, fn) { (this.on[name] ??= []).push(fn); }
+    close() {}
+    send(name, data) { for (const fn of this.on[name] ?? []) fn({ data: JSON.stringify(data) }); }
+  };
+  globalThis.fetch = async (url) => ({
+    status: 200,
+    json: async () => url.endsWith('/join')
+      ? { ok: true, code: 'ABCDEF', token: 't', room, state: { turn: 1 }, rev: 1 }
+      : { ok: true, result: true, rev },
+  });
+  try {
+    const mp = new MultiplayerClient({ onRoom() {}, onState() {}, onChat() {}, onConnectionChange() {}, onRoomLost() {}, onReplaced() {} });
+    await mp.joinRoom('ABCDEF', 'Ali');
+    rev = 2;
+    let done = false;
+    const action = mp.sendAction('endTurn').then((r) => { done = true; return r; });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(done, false, 'yeni durum gelmeden ikinci basışa izin verildi');
+    stream.send('state', { room, personal: {}, patch: { full: false, from: 1, to: 2, set: [], del: [] } });
+    assert.equal((await action).ok, true);
+
+    // Durum zaten gelmişse beklemez
+    const start = Date.now();
+    await mp.sendAction('endTurn');
+    assert.ok(Date.now() - start < 500);
+
+    // Akış susmuşsa düğme sonsuza kadar kilitli kalmaz
+    rev = 3;
+    assert.equal((await mp.sendAction('endTurn')).ok, true);
+  } finally {
+    globalThis.fetch = oldFetch;
+    globalThis.EventSource = oldSource;
+    delete globalThis.window;
+  }
+});

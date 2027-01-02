@@ -112,6 +112,8 @@ const NETWORK_ERROR = 'Sunucuya bağlanılamadı.';
 const TOO_MANY = 429;
 /** Sunucu 10 saniyede bir ses verir. Telefon ağ değiştirince tarayıcı kopan akışı dakikalarca fark etmeyebilir. */
 export const SILENCE_MS = 25_000;
+/** Akış susmuşsa düğmeler bundan uzun kilitli kalmaz */
+const STATE_WAIT_MS = 2000;
 
 export class MultiplayerClient {
   public code: string | null = null;
@@ -328,10 +330,17 @@ export class MultiplayerClient {
       });
       const data = await res.json();
       if (!data.ok) return { ok: false, error: data.error };
+      await this.waitForState(data.rev);
       return { ok: true, result: data.result };
     } catch {
       return { ok: false, error: 'Sunucu yanıt vermedi.' };
     }
+  }
+
+  /** Yeni durum akıştan, komutun yanıtından sonra gelebilir. O arada eski ekrana göre ikinci komut verilmesin diye beklenir. */
+  private async waitForState(rev: number): Promise<void> {
+    const until = Date.now() + STATE_WAIT_MS;
+    while (this.rev < rev && this.code && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
   }
 
   public async sendChat(text: string): Promise<{ ok: boolean; error?: string }> {
