@@ -34,7 +34,9 @@ Node 20 veya üstü gerekir. Tek bağımlılık `typescript`. Arayüz kütüphan
 | `src/data/` | Ülkeler, birlikler, teknolojiler, senaryolar |
 | `src/renderer/` | Canvas haritası ve kamera |
 | `src/renderer/spriteCache.ts` | Duran birlik ve şehirlerin hazır resimleri. Görünüşü etkileyen yeni bir şey eklersen `sig` metnine de ekle, zemin için `groundSignature` |
-| `src/ui/` | HTML paneller: `hud`, `cityView`, `techView`, `diplomacyView`, `council`, `menus` |
+| `src/ui/` | HTML paneller: `hud`, `bottomBar`, `guide`, `reportBox`, `players`, `cityView`, `techView`, `diplomacyView`, `council`, `menus` |
+| `src/ui/icons.ts` | Kaynak ve çizgi simgeler. Ekrandaki emojiler `paintIcons` ile simgeye döner, yenisini `ICON_OF` listesine yaz |
+| `src/core/systems/turnReport.ts` | Tur özeti: iki durumun karşılaştırması |
 | `src/main.ts` | Girdi, çizim döngüsü, arayüz ile motorun bağlantısı |
 | `src/mobile.css` | Telefon düzeninin tamamı. CSS dosyaları içinde en son yüklenir |
 | `src/net/` | Online istemci, izinli komut listesi, durum farkı |
@@ -59,6 +61,7 @@ Node 20 veya üstü gerekir. Tek bağımlılık `typescript`. Arayüz kütüphan
 
 - Oyuncu adı ve sohbet gibi kullanıcı metinlerini `innerHTML` içine koymadan önce `escapeHtml` (`src/ui/html.ts`) ile temizle.
 - Sunucu yalnızca izinli dosyaları dışarı açar (`isPublicFile`). Yeni bir klasör eklersen orayı da güncelle.
+- Yazı ve düğme boyu için `src/style.css` başındaki `--yazi-kucuk`, `--yazi-orta`, `--yazi-buyuk`, `--dugme` değerlerini kullan. En küçük yazı 12 piksel.
 - CSS veya `main.ts` değişince `index.html` içindeki `?v=` sayısını artır.
 - `assets/` içindeki bir görsel değişince kodda o görselin adresindeki `?v=` sayısını artır veya dosyaya yeni ad ver, yoksa oyuncular bir süre eskisini görür.
 - Arayüz değişikliğini masaüstünde ve telefonda (390×844 dik, 844×390 yatay) gözle kontrol et.
