@@ -200,6 +200,146 @@ Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrula
 
 **Kanıt:** Yapılan kısım (2 Ocak 2027): bütün testler 297/297, maç betiği ilk denemede sunucunun yeni "ping" olayı yüzünden çöktü (oyun değil, betik hatası), düzeltildi; ardından canlı 40 tur (291 karşılaştırma aynı) ve sıra tabanlı 10 tur (75 aynı) geçti. Çok hızlı yazınca sohbet mesajının kaybolması düzeltildi, ekranda bakıldı. Dal GitHub'dan temiz klasöre indirildi, Render'ın komutlarıyla kuruldu, açıldı, `/healthz` ve Hemen Oyna çalıştı. `docs/DURUM.md` ve `CLAUDE.md` güncellendi. Kalan: 6. işteki canlı kontroller (yayın bekleniyor) ve `main` birleştirmesi (kullanıcı onayı gerekiyor).
 
+## D. Arayüzü düzenlemek
+
+2 Ocak 2027'de oyun 1400×850, 390×844 ve 844×390 boylarında gezilerek yazıldı. Amaç: ilk kez gelen biri yardım almadan ne yapacağını anlasın.
+
+- Sıra önemli: önce yanlış çalışan, sonra yanıltan, en son güzelleştiren işler. 13. iş bunlardan sonra yapılır.
+- Oyun kuralları, denge ve yapay zekâ değişmez. Yeni görsel eklenmez, elimizdekiler kullanılır.
+- Üstteki 9 kural burada da geçerli. Her iş ayrı commit. Ekran görüntüleri önce ve sonra yan yana karşılaştırılır.
+- Yayın iki kere yapılır: 14-15 bitince, sonra 16-20 bitince. İkisinde de göndermeden önce `rooms` sayısına bakılır.
+
+### [ ] 14. Telefonda dokunulan yer kayıyor
+
+**Sorun:** Haritanın boyu sayfa açılırken bir kez ölçülüyor. Üst çubuk sonradan dolup büyüyünce ekranda 390×694 yer kalıyor ama harita 390×778'e göre çiziliyor (yatayda 292 yerine 332). Harita dikeyde ezik görünüyor ve ekranın ortasında dokunuş yaklaşık 47 piksel yukarıdaki kareyi seçiyor. Tek kişilik oyunda da online maçta da var. Pencere boyu değişince düzeliyor, bu yüzden bazı telefonlarda fark edilmeyebilir.
+
+**Yapılacak:**
+- `src/main.ts`: `resizeCanvas` yalnızca açılışta ve `resize` olayında çalışıyor. `#viewport` bir `ResizeObserver` ile izlensin, boyu her değiştiğinde harita yeniden ölçülsün.
+- Boy aynıysa hiçbir şey yapma (gereksiz çizim ve titreme olmasın). Baktığın yer ekranın ortasında kalsın.
+
+**Bitti sayılır:**
+- Üç ekran boyunda ve online maçta çizim boyu ekrandaki boya eşit, hiç `resize` olayı göndermeden.
+- İstanbul'a, bir orduya ve boş bir kareye dokununca tam o kare seçiliyor. Telefon yan çevrilince de doğru.
+- Telefonda saldırı denendi: ilk dokunuş tahmini gösteriyor, ikincisi saldırıyor.
+- Kare hızı düşmedi.
+
+**Kanıt:**
+
+### [ ] 15. Yanlış yazan ve yanıltan yerler
+
+Her biri küçük, hepsi tek işte:
+
+| Sorun | Yer | Düzeltme |
+|---|---|---|
+| Vergi tablosunda sayılar başlıkların altında değil, sola yığılı | `src/divan2.css`: `.d2-root button` kuralı `.d2-tax > *` kuralını eziyor | Tablo kuralını `.d2-root .d2-tax > *` yap, sayıları sütunlarına oturt |
+| Rehber "yeşil kareye tıkla" diyor, kareler mavi | `src/ui/hud.ts`, `renderOnboardingCard` | "mavi kareye" yaz |
+| Aynı kaynak haritada "İnsan gücü", şehirde "İş gücü" | `src/ui/cityView.ts` (üç yer) | Her yerde "İnsan gücü". Dik telefonda sığmayıp "İNSAN G…" oluyor, orada "İnsan" yaz |
+| Yatay telefonda ana menüde "Hemen Oyna" kesik, öteki düğmeler görünmüyor | `src/mobile.css` | Başlık solda, düğmeler sağda iki sütun. Amblem ve tanıtım yazısı küçülsün |
+| Rehber penceresinin karartması üst 60 pikseli açıkta bırakıyor | `src/style.css`, `#guide-modal` | Bütün ekranı kaplasın |
+| Rehber "Kare Düzeni süvariye +%60 savunma" diyor | `src/ui/menus.ts` | Koddaki değer 0,56 çarpanı, yani "%44 daha az hasar". Rehberdeki öteki sayılar da kodla karşılaştırılsın |
+| Tur sınırı dolarak biten tek kişilik oyunda kaybedene "Başkentiniz düştü", kazanana "Tüm düşman başkentleri ele geçirildi" yazıyor | `src/ui/menus.ts`, bitiş ekranı | Yazı, oyunun nasıl bittiğine göre seçilsin: puanla mı, başkentlerle mi |
+| Fransa da oynasan şehirde Osmanlı askerlerinin resmi çıkıyor | `src/ui/cityView.ts`, `getUnitSpriteIndex` ve `men.webp` | Osmanlı dışındaki ülkelerde `assets/divan/` içindeki genel asker resimleri kullanılsın |
+| Şehir alanı "5/4" yazıyor | `src/ui/cityView.ts` | Hata gibi duruyor. "Dolu (5/4)" yazsın, tersane ve topçu atölyesinin de yer kapladığı açıklansın |
+| Saldırı tahmininde düşmanın kaybı kırmızı, senin kaybın sarı | `src/ui/hud.ts` | Vereceğin hasar yeşil, alacağın hasar kırmızı |
+
+**Bitti sayılır:** Her satır üç ekran boyunda gözle kontrol edildi. Bitiş ekranının dört hâli de (puanla kazanma, puanla kaybetme, başkentlerle kazanma, başkentlerle kaybetme) açılıp okundu. Fransa ve Osmanlı ile asker ekranına bakıldı.
+
+**Kanıt:**
+
+### [ ] 16. Şehirde ordu varken asker üretimi
+
+**Sorun:** Şehirde ordu durunca ilk tık orduyu seçiyor, şehre girmek için panelin altlarındaki düğmeyi bulmak gerekiyor. Girince 23 birliğin 23'ü de kilitli. Nedeni ("Şehir karesi dolu") yalnızca en alttaki soluk düğmede. Yeni oyuncu ilk işinde buna takılıyor.
+
+**Yapılacak:**
+- Haritada seçili ordunun durduğu kendi şehrine bir daha tıklanınca şehir açılsın. Birlik panelindeki "Altındaki Şehri Yönet" düğmesi en üste alınsın.
+- `src/core/systems/production.ts`: `canRecruitLandUnitAtCity` nedenin yanında kısa bir kod da versin (`kare-dolu`, `teknoloji`, `bina`, `kaynak`, `elit`). Kural aynı kalır.
+- Tek engel dolu kareyse listenin üstünde tek bir uyarı çıksın: "Şehirde ordu var. Yeni asker için önce onu çıkar." Yanında **Orduyu Seç** düğmesi olsun, basınca haritada o ordu seçilsin.
+- Birlikler üç grupta dursun: **Şimdi alabilirsin**, **Kaynağın yetmiyor**, **Teknoloji veya bina gerekiyor**. Neden, kartın üstünde yazsın (telefonda fareyle üzerine gelme yok). Üçüncü grup kapalı gelsin.
+
+**Bitti sayılır:** Her kod için test var, üretilebilen birliklerin listesi önceki kuralla aynı. Ekranda şu yol denendi: İstanbul → uyarı → Orduyu Seç → yürüt → şehre gir → asker al. Masaüstünde ve telefonda.
+
+**Kanıt:**
+
+### [ ] 17. Hedef ve ilk tur rehberi
+
+**Sorun:** Nasıl kazanıldığı haritada da rehberde de yazmıyor. İlk Sefer Rehberi masaüstünde dört işi birden gösteriyor ama nereye tıklanacağını göstermiyor.
+
+**Yapılacak:**
+- Haritada küçük bir **Hedef** kutusu. Tur sınırı varsa "40. turda en yüksek puan · Sıran 4/10", yoksa "Bütün başkentleri al · 1/11". Tıklayınca puanın neyden geldiği açılsın: şehirler, başkentler, birliklerin canı, altın.
+- Puan hesabı `engine.ts` içindeki `checkVictory` işlevinden ayrı bir işleve alınsın. Hem kazananı belirlemek hem ekranda göstermek için aynı işlev kullanılsın.
+- Rakibin altını gizli. Bu yüzden online maçta sunucu yalnızca kendi puanını ve sıralamayı göndersin, rakibin puanını göndermesin.
+- Rehber her boyda tek adım göstersin ve tıklanacak yeri parlatsın: orduyu seç → mavi kareye yürüt → araştırma seç → şehirde bir iş yap → turu bitir. **Göster** düğmesi haritayı oraya götürsün. ✕ ile kapansın, bir daha çıkmasın.
+- Canlı maçta süre işler, bu yüzden rehber hiçbir düğmeyi engellemesin.
+- Komuta Rehberi'nin başına iki kısa bölüm: "Nasıl kazanılır" ve "Bir turda ne yapılır". Şimdiki ayrıntılar bunların altında kalsın.
+
+**Bitti sayılır:** Puan işlevi için test var ve kazanan eskisiyle aynı çıkıyor. Gizlilik testi rakip puanının gönderilmediğini gösteriyor. Rehber baştan sona fareyle ve dokunarak izlendi; canlı, sıra tabanlı ve tek kişilik oyunda Hedef yazısı doğru.
+
+**Kanıt:**
+
+### [ ] 18. Harita ekranının düzeni
+
+**Yapılacak:**
+- **Üst çubuk:** ülke, tur ve süre, beş kaynak, ☰. Kaydet, yardım, animasyon hızı ve otomatik takviye ☰ menüsüne taşınsın, orada açık adlarıyla yazsın.
+- **Alt çubuk:** Devlet, Teknoloji, Diplomasi, Günlük. Telefonda zaten altta, masaüstünde de alta insin.
+- **Tek büyük düğme (sağ alt):** bugünkü öneri düğmesi ile Turu Bitir birleşsin. Sırayla en önemli işi göstersin: kriz → teklif → araştırma → bekleyen ordu → Turu Bitir. Yanında küçük bir **Turu Bitir** hep dursun, çünkü oyuncu istediği an bitirebilmeli. Boşluk tuşu bugünkü gibi turu bitirsin.
+- **Bekleyen ordu:** birlik paneline **Bu tur beklesin** düğmesi gelsin, yoksa yerinde durması istenen ordular yüzünden "3 ordu bekliyor" hiç bitmez. Yalnızca ekranda tutulur, yeni turda sıfırlanır.
+- Ordu beklerken Turu Bitir'e ilk basış uyarsın, ikincisi bitirsin. Canlı maçta uyarı çıkmasın, süre dar.
+- Düğme pasifse nedenini yazsın: "Önce teklifi yanıtla", "Birlikler yürüyor", "Sıra Fransa'da". Yalnızca "Bekle…" yazmasın.
+- **Oyuncular (yalnızca online, sağda):** ad, ülke, renk ve durum (oynuyor, hazır, bağlantısı koptu, yapay zekâ). Tıklayınca harita o ülkeye gitsin. Gereken bilgi `room.players` içinde zaten geliyor, sunucu değişmez. Adlar `escapeHtml` ile yazılsın. Telefonda küçük bir "👥 3" düğmesiyle açılsın.
+- Diplomasi düğmesindeki "2" yerine "2 savaş" yazsın.
+- Şehir adı üstündeki ordunun altında kalıyor ("İSTANBUL" okunmuyor). Ad birlikten sonra çizilsin. `spriteCache` imzasına da eklensin.
+
+**Bitti sayılır:** Üç ekran boyunda paneller birbirini ve seçili orduyu örtmüyor. Tek kişilik, sıra tabanlı ve canlı oyunda beşer tur oynandı. 7 oyunculu odada liste taşmıyor. Kare hızı 14. işteki ölçümden düşük değil.
+
+**Kanıt:**
+
+### [ ] 19. Adlar, simgeler ve yazı boyu
+
+**Yapılacak:**
+- **Adlar:** ekranın başlığı, açan düğmeyle aynı olsun.
+
+| Düğme | Bugünkü başlık | Yeni başlık |
+|---|---|---|
+| Divan | İmparatorluk Divanı | Devlet (düğme de "Devlet") |
+| Teknoloji | Devlet Divanı | Teknoloji |
+| Diplomasi | Devlet Divanı | Diplomasi |
+| Şehre tıklama | Şehir Divanı | Şehrin adı |
+
+- **Simgeler:** haritadaki emojiler yerine şehir ekranında kullandığımız çizgi simgeler (`d2Icon`) ve altın kaynak simgeleri. Set zaten projede ve lisansı belli (ISC). Sıra: üst çubuk, alt çubuk, birlik paneli, Devlet, menüler, Diplomasi. Günlük metinlerindeki emojiler kalabilir.
+- **Yazı boyu:** en küçük yazı 12 piksel. Bugün harita ekranındaki yazının masaüstünde %55'i, telefonda %75'i bundan küçük. En çok `src/style.css` (99 yer). Üç ortak boy tanımlansın, yeni yazılar bunları kullansın.
+- **Düğme boyu:** telefonda en az 40 piksel, masaüstünde en az 32.
+- **Kısaltmalar:** "180A 65İG 28S 2t" yerine simge ve sayı. "+18 AE" yerine "Tehdit +18". "hex" yerine "kare".
+- Teknoloji ekranı açılınca **Sadece hazır** seçili gelsin, 130 teknolojinin hepsi birden çıkmasın. Diplomaside ilk açılan ülke savaşta olduğun ülke olsun.
+
+**Bitti sayılır:** Ölçüm betiği 12 pikselden küçük yazı ve 40 pikselden küçük telefon düğmesi bulmuyor. Uzun ülke adlarıyla (Ren Konfederasyonu, İsveç & Danimarka) taşma yok. Bütün ekranlara üç boyda bakıldı.
+
+**Kanıt:**
+
+### [ ] 20. Tur özeti
+
+**Sorun:** Tur bitince ne olduğu kapalı duran Günlük'te kalıyor.
+
+**Yapılacak:**
+- Yeni tur başlayınca haritayı kapatmayan küçük bir kutu: saldırıya uğrayan veya kaybedilen birlik ve şehirler, biten araştırma, bina ve asker, yeni savaş ve barışlar, altın ve erzak değişimi. Önemlisi üstte, en çok 5 satır.
+- Satıra tıklayınca harita oraya gitsin veya ilgili ekran açılsın. Bir hamle yapınca kutu kapansın, Günlük'ten yeniden açılabilsin.
+- Özet, turdan önceki ve sonraki durumun karşılaştırmasından çıksın: ayrı bir işlev, kendi testiyle. Oyuncunun ekranındaki bilgiyi kullandığı için sunucudan yeni bir şey istemez ve gizli bilgi göstermez.
+- Günlük turlara göre gruplansın.
+- Canlı maçta ve telefonda tek satır olsun: "2 ordun saldırıya uğradı · Araştırma bitti".
+
+**Bitti sayılır:** Her satır türü için test var. Online maçta özetin rakibin gizli bilgisini göstermediği denendi. Üç oyun türünde beşer tur oynandı.
+
+**Kanıt:**
+
+### [ ] 21. Yeni oyuncu denemesi 👤
+
+Oyunu hiç görmemiş 2-3 kişiye linki ver, hiçbir şey anlatma, izle. 7. işteki arkadaş maçıyla birlikte yapılabilir.
+
+Not al: 3 dakika içinde ordusunu yürütebildi mi, asker üretebildi mi, nasıl kazanılacağını söyleyebildi mi, nerede takıldı?
+
+**Bitti sayılır:** Takılınan yerler "Maçlarda çıkan sorunlar" bölümüne yazıldı.
+
+**Kanıt:**
+
 ## Kapsam dışı
 
 Kullanıcı istemeden başlama: ücretli sunucu, kendi alan adı, İngilizce sürüm, hesap sistemi, yeni oyun içeriği.

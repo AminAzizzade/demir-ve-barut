@@ -9,6 +9,7 @@ Kod tarafındaki işler bitti ve GitHub'da `online-modlar` dalında. `main` dal�
 - Biten işler: 1-6, 8, 9, 10, 11.
 - Kullanıcıyı bekleyenler: 7 (gerçek telefon ve arkadaş maçı), 12 (bazı görsellerin kaynağı).
 - Kalan: gerçek adreste tur sonundaki yaklaşık 4 saniyelik bekleme ve 13'ün kalan kısmı.
+- Planlandı, başlanmadı: arayüz düzeni (YAPILACAKLAR 14-21). İlk sırada telefonda dokunulan yerin kayması var.
 
 Oyunun adresi: https://demir-ve-barut.onrender.com (Render, ücretsiz plan, `online-modlar` dalı). Dala her gönderim sunucuyu yeniden başlatır.
 
