@@ -6,8 +6,9 @@ import { UNIT_TYPES } from '../data/units.js';
 import { HEX_DIRECTIONS, hexDistance, hexKey, offsetToAxial } from '../core/hex/coords.js';
 import { getUnitAt } from '../core/hex/pathfinding.js';
 import { Camera } from './camera.js';
+import { drawCached, isZooming, noteZoom } from './spriteCache.js';
 import { drawMiniatureArmy } from './unitArt.js';
-import { drawNationalFlag } from './mapSprites.js';
+import { drawNationalFlag, getMapSprite } from './mapSprites.js';
 import { cityRegion, drawCityModel } from './cityModels.js';
 import { areAtWar, getRelation } from '../core/systems/diplomacy.js';
 import { computeCityFortMaxHp, isPortBlockaded } from '../core/systems/economy.js';
@@ -480,7 +481,8 @@ function getVisibleBounds(
   };
 }
 
-export function renderGame(
+/** Haritanın hareket etmeyen her şeyi: deniz, kara, ülke renkleri, sınırlar, nehirler ve ülke adları */
+function paintGround(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -488,23 +490,11 @@ export function renderGame(
   camera: Camera,
   sel: RenderSelection
 ): void {
-  ctx.clearRect(0, 0, width, height);
-
-  // Koyu harita masası arkaplanı
-  const bg = ctx.createRadialGradient(width / 2, height / 2, 80, width / 2, height / 2, Math.max(width, height) * 0.78);
-  bg.addColorStop(0, '#223142');
-  bg.addColorStop(1, '#101824');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
-
   const hexRadius = camera.hexSize * camera.zoom;
-  const provinceId=sel.hoveredHex && state.tiles[hexKey(sel.hoveredHex)]?.cityId;
-  const province=new Set(provinceId ? getCityProvinceTileKeys(state,provinceId) : []);
   const bounds = getVisibleBounds(state, camera, width, height, 2);
   const showDetail = camera.zoom >= 0.36;
   const showGrid = sel.showHexGrid !== false && camera.zoom >= 0.42;
 
-  const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
   ensureAtlasPatterns(ctx);
   const atlasOv = getAtlasOverlay(state, camera.hexSize);
 
@@ -636,83 +626,28 @@ export function renderGame(
           ctx.lineWidth = 0.85;
           ctx.stroke();
         }
-        if (province.has(tileKey)) {
-          drawHexPath(ctx, pos.x, pos.y, hexRadius);
-          ctx.fillStyle = 'rgba(255,204,71,.22)';
-          ctx.fill();
-        }
-        if (tile.redoubt) visibleForts.push({ tile, pos });
       }
     }
     // Kara üzerine ince 19. yy parşömen kağıt dokusu giydir
     if (parchmentPattern) {
+      // Doku dünyaya sabitlenir, yoksa katman her yenilendiğinde yerinden oynar
+      ctx.translate((width / 2 - camera.x * camera.zoom) % 192, (height / 2 - camera.y * camera.zoom) % 192);
       ctx.fillStyle = parchmentPattern;
-      ctx.fillRect(0, 0, width, height);
+      ctx.fillRect(-192, -192, width + 384, height + 384);
     }
     ctx.restore();
 
-    // Maske DIŞINDA: deniz hex ızgarası + kara hareket menzili vurguları
-    const seaReachable: Array<{ x: number; y: number }> = [];
-    for (let row = bounds.rowMin; row <= bounds.rowMax; row++) {
+    // Maske DIŞINDA: deniz hex ızgarası
+    for (let row = bounds.rowMin; showGrid && row <= bounds.rowMax; row++) {
       for (let col = bounds.colMin; col <= bounds.colMax; col++) {
-        const coord = offsetToAxial(col, row);
-        const tileKey = hexKey(coord);
-        const tile = state.tiles[tileKey];
-        if (!tile) continue;
-
+        const tile = state.tiles[hexKey(offsetToAxial(col, row))];
+        if (tile?.terrain !== 'water') continue;
         const pos = camera.hexToScreen(tile.coord, width, height);
-        if (showGrid && tile.terrain === 'water') {
-          drawHexPath(ctx, pos.x, pos.y, hexRadius);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-          ctx.lineWidth = 0.85;
-          ctx.stroke();
-        }
-        if (sel.reachableHexes.has(tileKey)) {
-          if (tile.terrain === 'water') {
-            seaReachable.push(pos);
-          } else {
-            drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-            ctx.lineWidth = 1.8;
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
-            ctx.fill();
-          }
-        }
-      }
-    }
-
-    // Deniz hareket vurgularını yalnızca deniz alanına kırp (karaların üstüne beyazımsı taşma olmaz!)
-    if (seaReachable.length > 0) {
-      ctx.save();
-      const seaOnly = new Path2D();
-      seaOnly.rect(-camera.hexSize * 8, -camera.hexSize * 8, mapW + camera.hexSize * 16, mapH + camera.hexSize * 16);
-      seaOnly.addPath(atlasOv.coastPath);
-      ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
-      ctx.scale(camera.zoom, camera.zoom);
-      ctx.clip(seaOnly, 'evenodd');
-      ctx.scale(1 / camera.zoom, 1 / camera.zoom);
-      ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
-
-      for (const pos of seaReachable) {
-        drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
-        ctx.fillStyle = 'rgba(14, 116, 168, 0.30)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-        ctx.lineWidth = 1.7;
+        drawHexPath(ctx, pos.x, pos.y, hexRadius);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.lineWidth = 0.85;
         ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y, Math.max(2.5, 3.4 * camera.zoom), 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(186, 230, 253, 0.9)';
-        ctx.fill();
       }
-      ctx.restore();
     }
   } else {
     // 1) Küçük/özel senaryolar için standart altıgen arazi çizimi
@@ -761,25 +696,6 @@ export function renderGame(
           ctx.stroke();
         }
 
-        if (province.has(tileKey)) {
-          drawHexPath(ctx, pos.x, pos.y, hexRadius);
-          ctx.fillStyle = 'rgba(255,204,71,.22)';
-          ctx.fill();
-        }
-        if (tile.redoubt) visibleForts.push({ tile, pos });
-        if (sel.reachableHexes.has(tileKey)) {
-          drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
-          ctx.fill();
-        }
       }
     }
   }
@@ -792,6 +708,210 @@ export function renderGame(
 
   // 2a) Harita üstü kartografik ülke isimleri (şehir merkezlerinden hızlı hesap)
   drawNationWatermarks(ctx, state, camera, width, height);
+}
+
+interface GroundLayer {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+  zoom: number;
+  width: number;
+  height: number;
+  viewW: number;
+  viewH: number;
+  ratio: number;
+  sig: string;
+  owners: (string | null)[];
+  provinces: (string | null | undefined)[];
+}
+
+/** Zemin her karede baştan çizilmez: ekrandan büyük bir katmana bir kez çizilir, harita kayınca katman kaydırılır. */
+let ground: GroundLayer | null = null;
+const GROUND_MARGIN = 0.25;
+let landOf: GameState['tiles'] | null = null;
+let landTiles: Array<[string, GameState['tiles'][string]]> = [];
+
+/** Ekrandaki zemin geçici olarak ölçeklenmiş: yakınlaştırma durunca bir kare daha çizilmeli */
+export function groundIsScaled(camera: Camera): boolean {
+  return ground !== null && ground.zoom !== camera.zoom;
+}
+
+function groundSignature(state: GameState, sel: RenderSelection): string {
+  const me = state.playerNationId;
+  const relations = state.turnOrder.map((n) => `${areAtWar(state, me, n) ? 'w' : ''}${getRelation(state, me, n)?.atWar ? 'W' : ''}${getRelation(state, me, n)?.tradePact ? 't' : ''}`);
+  const cities = Object.values(state.cities).map((c) => `${c.nationId}${c.isCapital ? '*' : ''}`);
+  const fonts = typeof document !== 'undefined' && document.fonts ? document.fonts.status : '';
+  return `${state.cols}x${state.rows}|${me}|${sel.showHexGrid !== false}|${fonts}|${relations}|${cities}`;
+}
+
+function drawGround(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: GameState,
+  camera: Camera,
+  sel: RenderSelection
+): void {
+  noteZoom(camera.zoom);
+  if (landOf !== state.tiles) {
+    landOf = state.tiles;
+    landTiles = Object.entries(state.tiles).filter(([, t]) => t.terrain !== 'water');
+  }
+  const ratio = ctx.getTransform().a || 1;
+  const sig = groundSignature(state, sel);
+  const scale = ground ? camera.zoom / ground.zoom : 1;
+  const place = (g: GroundLayer): { x: number; y: number; w: number; h: number } => ({
+    x: (g.x - camera.x) * camera.zoom + width / 2 - (g.width * scale) / 2,
+    y: (g.y - camera.y) * camera.zoom + height / 2 - (g.height * scale) / 2,
+    w: g.width * scale,
+    h: g.height * scale,
+  });
+  let fresh = ground !== null && ground.viewW === width && ground.viewH === height && ground.ratio === ratio && ground.sig === sig &&
+    ground.owners.length === landTiles.length && (scale === 1 || isZooming());
+  if (fresh) {
+    const at = place(ground!);
+    fresh = at.x <= 0 && at.y <= 0 && at.x + at.w >= width && at.y + at.h >= height;
+  }
+  for (let i = 0; fresh && i < landTiles.length; i++) {
+    const [key, tile] = landTiles[i];
+    fresh = ground!.owners[i] === effectiveOwner(key, tile.ownerNationId, sel.tileOwnerOverrides) && ground!.provinces[i] === tile.provinceCityId;
+  }
+
+  if (!fresh) {
+    const w = width + 2 * Math.round(width * GROUND_MARGIN);
+    const h = height + 2 * Math.round(height * GROUND_MARGIN);
+    const canvas = ground?.canvas ?? document.createElement('canvas');
+    const pw = Math.round(w * ratio);
+    const ph = Math.round(h * ratio);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    const g = canvas.getContext('2d')!;
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const view = new Camera();
+    view.x = camera.x;
+    view.y = camera.y;
+    view.zoom = camera.zoom;
+    paintGround(g, w, h, state, view, sel);
+    ground = {
+      canvas, x: camera.x, y: camera.y, zoom: camera.zoom, width: w, height: h, viewW: width, viewH: height, ratio, sig,
+      owners: landTiles.map(([key, t]) => effectiveOwner(key, t.ownerNationId, sel.tileOwnerOverrides)),
+      provinces: landTiles.map(([, t]) => t.provinceCityId),
+    };
+    ctx.drawImage(canvas, -(w - width) / 2, -(h - height) / 2, w, h);
+    return;
+  }
+  const at = place(ground!);
+  // Tam piksele oturtulmazsa kayan harita bulanıklaşır
+  const snap = (v: number): number => (scale === 1 ? Math.round(v * ratio) / ratio : v);
+  ctx.drawImage(ground!.canvas, snap(at.x), snap(at.y), at.w, at.h);
+}
+
+export function renderGame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: GameState,
+  camera: Camera,
+  sel: RenderSelection
+): void {
+  ctx.clearRect(0, 0, width, height);
+
+  // Koyu harita masası arkaplanı
+  const bg = ctx.createRadialGradient(width / 2, height / 2, 80, width / 2, height / 2, Math.max(width, height) * 0.78);
+  bg.addColorStop(0, '#223142');
+  bg.addColorStop(1, '#101824');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const hexRadius = camera.hexSize * camera.zoom;
+  drawGround(ctx, width, height, state, camera, sel);
+
+  const visibleForts: {tile:GameState['tiles'][string];pos:{x:number;y:number}}[]=[];
+  for (const [, tile] of landTiles) {
+    if (!tile.redoubt) continue;
+    const pos = camera.hexToScreen(tile.coord, width, height);
+    if (pos.x > -120 && pos.x < width + 120 && pos.y > -80 && pos.y < height + 80) visibleForts.push({ tile, pos });
+  }
+
+  const atlasOv = getAtlasOverlay(state, camera.hexSize);
+  const mapW = state.cols * camera.hexSize * Math.sqrt(3);
+  const mapH = state.rows * camera.hexSize * 1.5;
+
+  // Farenin üstünde durduğu şehrin eyaleti, kıyıdan taşmadan
+  const provinceId = sel.hoveredHex && state.tiles[hexKey(sel.hoveredHex)]?.cityId;
+  if (provinceId) {
+    ctx.save();
+    if (atlasOv) {
+      ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+      ctx.scale(camera.zoom, camera.zoom);
+      ctx.clip(atlasOv.coastPath);
+      ctx.scale(1 / camera.zoom, 1 / camera.zoom);
+      ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
+    }
+    ctx.fillStyle = 'rgba(255,204,71,.22)';
+    for (const key of getCityProvinceTileKeys(state, provinceId)) {
+      const tile = state.tiles[key];
+      if (!tile || (atlasOv && tile.terrain === 'water')) continue;
+      const pos = camera.hexToScreen(tile.coord, width, height);
+      drawHexPath(ctx, pos.x, pos.y, hexRadius);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Hareket menzili
+  const seaReachable: Array<{ x: number; y: number }> = [];
+  for (const key of sel.reachableHexes.keys()) {
+    const tile = state.tiles[key];
+    if (!tile) continue;
+    const pos = camera.hexToScreen(tile.coord, width, height);
+    if (pos.x < -hexRadius || pos.x > width + hexRadius || pos.y < -hexRadius || pos.y > height + hexRadius) continue;
+    if (atlasOv && tile.terrain === 'water') {
+      seaReachable.push(pos);
+      continue;
+    }
+    drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, Math.max(2.6, 3.6 * camera.zoom), 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+    ctx.fill();
+  }
+  // Deniz hareket vurgularını yalnızca deniz alanına kırp (karaların üstüne beyazımsı taşma olmaz!)
+  if (atlasOv && seaReachable.length > 0) {
+    ctx.save();
+    const seaOnly = new Path2D();
+    seaOnly.rect(-camera.hexSize * 8, -camera.hexSize * 8, mapW + camera.hexSize * 16, mapH + camera.hexSize * 16);
+    seaOnly.addPath(atlasOv.coastPath);
+    ctx.translate(width / 2 - camera.x * camera.zoom, height / 2 - camera.y * camera.zoom);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.clip(seaOnly, 'evenodd');
+    ctx.scale(1 / camera.zoom, 1 / camera.zoom);
+    ctx.translate(-(width / 2 - camera.x * camera.zoom), -(height / 2 - camera.y * camera.zoom));
+
+    for (const pos of seaReachable) {
+      drawHexPath(ctx, pos.x, pos.y, hexRadius * 0.9);
+      ctx.fillStyle = 'rgba(14, 116, 168, 0.30)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, Math.max(2.5, 3.4 * camera.zoom), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.9)';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // 2b) Yeni fethedilen arazi dalga efekti (at/asker bastığı an parlar)
   if (sel.captureRipples && sel.captureRipples.length > 0) {
@@ -1716,6 +1836,34 @@ function drawCity(
   if (pos.x < -r * 3 || pos.x > width + r * 3 || pos.y < -r * 3 || pos.y > height + r * 3) {
     return;
   }
+  const blockaded = city.isPort && isPortBlockaded(state, city);
+  const maxFort = computeCityFortMaxHp(state, city);
+  const mine = city.nationId === state.playerNationId;
+  const region = cityRegion(city);
+  const sig = `${JSON.stringify(city)}|${isSelected}|${hasUnitOnCity}|${blockaded}|${maxFort}|${mine}|${getMapSprite(region) !== null}`;
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  drawCached(ctx, `şehir:${city.id}`, sig, camera.zoom, CITY_BOX, (g) =>
+    paintCity(g, city, r, camera.zoom, region, isSelected, hasUnitOnCity, blockaded, maxFort, mine));
+  ctx.restore();
+}
+
+/** Şehir modeli, bayrağı ve adı bu kutudan taşmaz */
+const CITY_BOX = { left: 115, right: 115, top: 85, bottom: 55 };
+
+function paintCity(
+  ctx: CanvasRenderingContext2D,
+  city: City,
+  r: number,
+  zoom: number,
+  region: ReturnType<typeof cityRegion>,
+  isSelected: boolean,
+  hasUnitOnCity: boolean,
+  blockaded: boolean,
+  maxF: number,
+  mine: boolean
+): void {
+  const pos = { x: 0, y: 0 };
   const nation = NATIONS[city.nationId];
   const cx = hasUnitOnCity ? pos.x - r * 0.28 : pos.x;
   const cy = hasUnitOnCity ? pos.y - r * 0.18 : pos.y;
@@ -1724,7 +1872,7 @@ function drawCity(
   ctx.save();
 
   const cityLevel = Math.max(1, Math.min(7, Math.round(city.level || 1)));
-  drawCityModel(cityRegion(city), ctx, pos.x, pos.y, r, cityLevel, hasUnitOnCity);
+  drawCityModel(region, ctx, pos.x, pos.y, r, cityLevel, hasUnitOnCity);
 
   if (isSelected) {
     drawHexPath(ctx, pos.x, pos.y, r * 0.92);
@@ -1741,25 +1889,24 @@ function drawCity(
   }
 
   // Gerçekçi 1806 ulus bayrağı (şehrin sol-üst burcunda)
-  const flagW = Math.max(10, 14 * camera.zoom);
-  const flagH = Math.max(6.5, 9 * camera.zoom);
+  const flagW = Math.max(10, 14 * zoom);
+  const flagH = Math.max(6.5, 9 * zoom);
   const flagX = cx - r * 0.44;
   const flagY = cy - r * 0.64;
   drawNationalFlag(ctx, city.nationId, nation?.color ?? '#475569', flagX, flagY, flagW, flagH, true);
 
   if (city.isCapital) {
     ctx.fillStyle = '#facc15';
-    ctx.font = `bold ${Math.max(10, 12.5 * camera.zoom)}px Georgia, serif`;
+    ctx.font = `bold ${Math.max(10, 12.5 * zoom)}px Georgia, serif`;
     ctx.textAlign = 'center';
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.lineWidth = 2.4;
-    ctx.strokeText('★', flagX + flagW * 0.5, flagY - 3 * camera.zoom);
-    ctx.fillText('★', flagX + flagW * 0.5, flagY - 3 * camera.zoom);
+    ctx.strokeText('★', flagX + flagW * 0.5, flagY - 3 * zoom);
+    ctx.fillText('★', flagX + flagW * 0.5, flagY - 3 * zoom);
   }
   if (city.isPort) {
-    const blockaded = isPortBlockaded(state, city);
     ctx.fillStyle = blockaded ? '#ef4444' : '#38bdf8';
-    ctx.font = `bold ${Math.max(9.5, 11.5 * camera.zoom)}px sans-serif`;
+    ctx.font = `bold ${Math.max(9.5, 11.5 * zoom)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.strokeStyle = 'rgba(10, 18, 28, 0.9)';
     ctx.lineWidth = 2.2;
@@ -1770,37 +1917,36 @@ function drawCity(
 
   // Şehir sur / savunma dayanıklılık mini çubuğu (düşman şehirlerde veya hasarlı dost şehirlerde görünür)
   {
-    const maxF = computeCityFortMaxHp(state, city);
     const curF = city.fortHp ?? maxF;
-    const showWall = maxF > 0 && (curF < maxF || (city.nationId !== state.playerNationId && curF > 0));
+    const showWall = maxF > 0 && (curF < maxF || (!mine && curF > 0));
     if (showWall) {
-      const fw = 26 * camera.zoom;
+      const fw = 26 * zoom;
       const fy = cy - r * 0.68;
       ctx.fillStyle = 'rgba(15,23,42,0.85)';
-      ctx.fillRect(cx - fw / 2 - 1, fy - 1, fw + 2, 4.2 * camera.zoom + 2);
+      ctx.fillRect(cx - fw / 2 - 1, fy - 1, fw + 2, 4.2 * zoom + 2);
       ctx.fillStyle = curF === 0 ? '#ef4444' : curF < maxF * 0.5 ? '#f97316' : '#eab308';
-      ctx.fillRect(cx - fw / 2, fy, fw * (curF / maxF), 4.2 * camera.zoom);
+      ctx.fillRect(cx - fw / 2, fy, fw * (curF / maxF), 4.2 * zoom);
     }
   }
 
   // Temiz siyah konturlu büyük harf şehir ismi + Roma rakamı seviye (I..VII)
-  if (camera.zoom >= 0.42 || city.isCapital || isSelected) {
+  if (zoom >= 0.42 || city.isCapital || isSelected) {
     const tier = Math.max(1, Math.min(7, Math.round(city.level || 1)));
     const roman = (['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const)[tier - 1];
     const occLabel = city.occupationTurns > 0 ? ` (${city.occupationTurns}t)` : '';
     const fortIcon = city.buildings.includes('star_fort') ? '🛡 ' : '';
     const riotIcon = city.satisfaction < 30 ? ' 🔥' : '';
     const label = `${fortIcon}${city.name.toUpperCase()}${occLabel}${riotIcon}`;
-    const fontSize = Math.max(9.5, Math.min(14.5, (city.isCapital ? 12 : 10.5) * camera.zoom));
+    const fontSize = Math.max(9.5, Math.min(14.5, (city.isCapital ? 12 : 10.5) * zoom));
     const ly = pos.y + r * 0.72;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
 
-    if (camera.zoom >= 0.56) {
-      ctx.font = `700 ${Math.max(8, 9 * camera.zoom)}px Georgia, serif`;
-      ctx.lineWidth = Math.max(2.2, 2.8 * camera.zoom);
+    if (zoom >= 0.56) {
+      ctx.font = `700 ${Math.max(8, 9 * zoom)}px Georgia, serif`;
+      ctx.lineWidth = Math.max(2.2, 2.8 * zoom);
       ctx.strokeStyle = 'rgba(12, 18, 26, 0.92)';
       ctx.strokeText(roman, pos.x, ly - fontSize * 0.85);
       ctx.fillStyle = city.isCapital ? '#fde047' : '#e2e8f0';
@@ -1808,7 +1954,7 @@ function drawCity(
     }
 
     ctx.font = `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-    ctx.lineWidth = Math.max(2.8, 3.6 * camera.zoom);
+    ctx.lineWidth = Math.max(2.8, 3.6 * zoom);
     ctx.strokeStyle = 'rgba(10, 16, 24, 0.94)';
     ctx.strokeText(label, pos.x, ly);
     ctx.fillStyle = city.isCapital ? '#fff6cc' : '#ffffff';

@@ -19,6 +19,7 @@ import {
   UnitAttackEffect,
   UnitHitEffect,
   UnitMotionOverride,
+  groundIsScaled,
 } from './renderer/mapRenderer.js';
 import {
   ActionItem,
@@ -42,6 +43,7 @@ import {
   SPACING_SCALE,
 } from './renderer/actionPlayer.js';
 import { setMapSpritesLoadedCallback } from './renderer/mapSprites.js';
+import { ZOOM_SETTLE_MS } from './renderer/spriteCache.js';
 import { CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
 import { MainMenuScreen, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
 import { CombatPreview, Difficulty, GameState, HexCoord } from './core/types.js';
@@ -1019,7 +1021,29 @@ function getHoverMovePath(): HexCoord[] | undefined {
   return node?.path;
 }
 
+let frameWanted = false;
+/** Fare ve parmak olayları ekrandan hızlı gelebilir: hepsi için bir sonraki karede tek çizim yapılır. */
+function requestCanvasFrame(): void {
+  if (frameWanted) return;
+  frameWanted = true;
+  requestAnimationFrame(() => {
+    if (frameWanted) renderCanvasFrame(performance.now(), false);
+  });
+}
+
+let drawWanted = false;
+function requestDraw(): void {
+  if (drawWanted) return;
+  drawWanted = true;
+  requestAnimationFrame(() => {
+    if (drawWanted) draw();
+  });
+}
+
+let zoomTimer = 0;
+
 function renderCanvasFrame(now: number, updateMinimap = false): void {
+  frameWanted = false;
   // Tek animasyon döngüsünün başında actionPlayer.tick(now) çağrılır
   actionPlayer.tick(now);
 
@@ -1061,6 +1085,10 @@ function renderCanvasFrame(now: number, updateMinimap = false): void {
     animSpeed,
     showHexGrid,
   });
+  if (groundIsScaled(camera)) {
+    window.clearTimeout(zoomTimer);
+    zoomTimer = window.setTimeout(requestCanvasFrame, ZOOM_SETTLE_MS + 10);
+  }
   if (updateMinimap) {
     renderMinimap(miniCtx, miniCanvas.width, miniCanvas.height, engine.state, camera, viewW, viewH);
   }
@@ -1333,6 +1361,7 @@ function isModalBlocking(): boolean {
 }
 
 function draw(): void {
+  drawWanted = false;
   renderCanvasFrame(performance.now(), true);
   if (menuScreen === 'none' && !pauseOpen && animSpeed > 0 && hasUnplayedPlayerUnit()) {
     startAnimationLoop();
@@ -2150,7 +2179,7 @@ canvas.addEventListener('touchmove', (e) => {
     camera.zoom = Math.max(0.14, Math.min(1.9, (pinch.zoom * p.dist) / pinch.dist));
     camera.x = pinch.wx - (p.x - viewW / 2) / camera.zoom;
     camera.y = pinch.wy - (p.y - viewH / 2) / camera.zoom;
-    renderCanvasFrame(performance.now(), false);
+    requestCanvasFrame();
     return;
   }
   if (!isDragging || e.touches.length !== 1) return;
@@ -2162,7 +2191,7 @@ canvas.addEventListener('touchmove', (e) => {
     camera.y -= dy / camera.zoom;
     lastMouseX = e.touches[0].clientX;
     lastMouseY = e.touches[0].clientY;
-    renderCanvasFrame(performance.now(), false);
+    requestCanvasFrame();
   }
 }, { passive: true });
 
@@ -2197,7 +2226,7 @@ window.addEventListener('mousemove', (e) => {
       camera.y -= dy / camera.zoom;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
-      renderCanvasFrame(performance.now(), false);
+      requestCanvasFrame();
     }
     return;
   }
@@ -2362,11 +2391,11 @@ canvas.addEventListener(
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.12 : 0.88;
     camera.zoom = Math.max(0.14, Math.min(1.9, camera.zoom * factor));
-    draw();
+    requestDraw();
   },
   { passive: false }
 );
 
 window.addEventListener('resize', resizeCanvas);
-setMapSpritesLoadedCallback(() => draw());
+setMapSpritesLoadedCallback(() => requestDraw());
 resizeCanvas();
