@@ -33,6 +33,7 @@ Node 20 veya üstü gerekir. Tek bağımlılık `typescript`. Arayüz kütüphan
 | `src/core/systems/players.ts` | Birden çok insan oyuncu: `switchPlayer`, gelen kutuları, teklif sırası |
 | `src/data/` | Ülkeler, birlikler, teknolojiler, senaryolar |
 | `src/renderer/` | Canvas haritası ve kamera |
+| `src/renderer/spriteCache.ts` | Duran birlik ve şehirlerin hazır resimleri. Görünüşü etkileyen yeni bir şey eklersen `sig` metnine de ekle, zemin için `groundSignature` |
 | `src/ui/` | HTML paneller: `hud`, `cityView`, `techView`, `diplomacyView`, `council`, `menus` |
 | `src/main.ts` | Girdi, çizim döngüsü, arayüz ile motorun bağlantısı |
 | `src/mobile.css` | Telefon düzeninin tamamı. CSS dosyaları içinde en son yüklenir |

@@ -75,7 +75,7 @@ Amaç: 6-7 arkadaşın bilgisayardan veya telefondan bir linke tıklayıp aynı 
 
 **Kanıt:** `git push -u origin online-modlar` çalıştı. `git ls-remote origin online-modlar` ve `git rev-parse HEAD` aynı değeri verdi (`4fae9f7…`). `main` dalına dokunulmadı.
 
-### [ ] 5. Render'da yayınla 👤
+### [x] 5. Render'da yayınla 👤
 
 Kullanıcıyı adım adım yönlendir: https://render.com/deploy?repo=https://github.com/AminAzizzade/demir-ve-barut/tree/online-modlar
 
@@ -84,9 +84,9 @@ Kullanıcıyı adım adım yönlendir: https://render.com/deploy?repo=https://gi
 
 **Bitti sayılır:** Kullanıcı `...onrender.com` adresini verdi, adres `docs/DURUM.md` içine yazıldı ve `/healthz` `ok: true` döndü.
 
-**Kanıt:** Bekliyor: yayını kullanıcı açacak. 2 Ocak 2027'de https://demir-ve-barut.onrender.com adresinde oyunun eski bir sürümünün açık olduğu görüldü (`main.js?v=ui2`).
+**Kanıt:** 2 Ocak 2027: kullanıcı Render'da dalı `online-modlar` yaptı. https://demir-ve-barut.onrender.com adresinde `main.js?v=v79` görüldü, altı dosyanın içeriği yereldekiyle aynı çıktı, `/healthz` `ok: true` döndü. Adres `docs/DURUM.md` içinde.
 
-### [ ] 6. Yayındaki oyunu kontrol et
+### [x] 6. Yayındaki oyunu kontrol et
 
 Yerelde değil, gerçek adreste dene:
 
@@ -99,6 +99,8 @@ Yerelde değil, gerçek adreste dene:
 - Telefon boyutunda aynı akış çalışıyor.
 
 **Bitti sayılır:** Maddelerin hepsi gerçek adreste denendi.
+
+**Kanıt:** 2 Ocak 2027, https://demir-ve-barut.onrender.com (5ea9186 sürümü), iki ayrı Chrome, biri 1400×850 biri 390×844: sayfa, harita ve görseller açıldı, 404 ve konsol hatası yok. Hemen Oyna ikisini aynı maça soktu, sohbet iki yönde geldi, canlı ve sıra tabanlı modda ikişer tur oynandı, davet linkiyle katılındı, barış teklifi gönderilip kabul edildi, yenilenen sayfa maçına döndü. 844×390 ekran görüntüsüne de bakıldı. Hamlesiz 20 dakika bekleyen maç kaybolmadı ve tur ilerledi (bu sırada kısa bir kopma uyarısı çıkıp çıkmadığı ölçülemedi). Bağlantı gerçekten kesilince uyarı 0,2 saniyede çıktı, açılınca oyun 4,8 saniyede kendiliğinden döndü ve tur oynandı. Sınırlar: hatalı oda kodu denemeleri 47. istekten sonra 429 aldı, sahte `x-forwarded-for`, `x-real-ip` ve `true-client-ip` bunu değiştirmedi, sahte `cf-connecting-ip` 403 aldı. Bir komut bir kez 400 aldı: olası neden düğmenin yeni durum gelmeden açılmasıydı, testle gösterilip düzeltildi. Kasma şikâyeti dosyanın sonundaki listede.
 
 ### [ ] 7. Gerçek telefon ve arkadaş maçı 👤
 
@@ -204,4 +206,4 @@ Kullanıcı istemeden başlama: ücretli sunucu, kendi alan adı, İngilizce sü
 
 ## Maçlarda çıkan sorunlar
 
-Henüz yok.
+- **Online oyun çok kasıyor** (kullanıcı, 2 Ocak 2027). Neden: haritanın tamamı ve duran bütün birlikler her karede yeniden çiziliyordu. En kötüsü tur bitince oynayan animasyonlardı. Zemin, duran birlikler ve şehirler artık bir kez çizilip kopyalanıyor. Aynı bilgisayarda saniyedeki kare: harita sürükleme 52 → 130, tur sonu 9-14 → 62-64. Telefon boyutunda 4 kat yavaşlatılmış işlemciyle dururken 8 → 124, yeni kodla tur sonu 25, yakınlaştırma 17. Eski ve yeni görüntü beş görünümde karşılaştırıldı, belirgin farklı piksel en çok %0,42. Testler 298/298. Yayında ve gerçek telefonda henüz denenmedi, kullanıcı yeniden deneyecek.
