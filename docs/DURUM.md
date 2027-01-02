@@ -8,7 +8,7 @@ Kod tarafındaki işler bitti ve GitHub'da `online-modlar` dalında. `main` dal�
 
 - Biten işler: 1-6, 8, 9, 10, 11.
 - Kullanıcıyı bekleyenler: 7 (gerçek telefon ve arkadaş maçı), 12 (bazı görsellerin kaynağı).
-- Kalan: kasma düzeltmesinin yayında denenmesi ve 13'ün kalan kısmı.
+- Kalan: gerçek adreste tur sonundaki yaklaşık 4 saniyelik bekleme ve 13'ün kalan kısmı.
 
 Oyunun adresi: https://demir-ve-barut.onrender.com (Render, ücretsiz plan, `online-modlar` dalı). Dala her gönderim sunucuyu yeniden başlatır.
 
@@ -28,12 +28,13 @@ Oyunun adresi: https://demir-ve-barut.onrender.com (Render, ücretsiz plan, `onl
 - "Slow 4G" ile açılış süresi, bağlantının kesilip geri gelmesi.
 - Dalın GitHub'daki hâli temiz bir klasöre kurulup açıldı.
 - Gerçek adreste iki tarayıcıyla bütün akış, 20 dakika hamlesiz maç, kopan bağlantı ve adres sınırları.
+- Kasma düzeltmesi gerçek adreste, masaüstünde: harita sürükleme 24-27 kareden 138 kareye çıktı.
 
 ### Denenmeyenler
 
 - Gerçek bir telefon (özellikle iPhone Safari).
 - Gerçek internet üzerinden 6-7 kişilik maç.
-- Kasma düzeltmesinin Render'daki hâli.
+- Kasma düzeltmesinin gerçek telefondaki hâli.
 - Maç betiğinin `--docker` seçeneği: bu bilgisayarda Docker açılmıyor.
 
 ## Kullanıcının kararları
