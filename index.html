@@ -13,8 +13,8 @@
     <link rel="stylesheet" href="/src/divan2.css?v=v22" />
     <link rel="stylesheet" href="/src/devlet2.css?v=v22" />
     <link rel="stylesheet" href="/src/council.css?v=v20" />
-    <link rel="stylesheet" href="/src/imperial-theme.css?v=v21" />
-    <link rel="stylesheet" href="/src/mobile.css?v=v2" />
+    <link rel="stylesheet" href="/src/imperial-theme.css?v=v22" />
+    <link rel="stylesheet" href="/src/mobile.css?v=v3" />
   </head>
   <body>
     <div id="online-lost" class="hidden" role="status">⚠ Bağlantı koptu, yeniden bağlanılıyor…</div>
@@ -22,6 +22,7 @@
       <header id="top-bar"></header>
       <main id="viewport">
         <canvas id="game-canvas"></canvas>
+        <div id="guide-marker" class="hidden" aria-hidden="true"></div>
         <div id="hex-menu" class="panel hidden"></div>
         <aside id="selection-panel" class="panel hidden"></aside>
         <div id="legend-bar" class="panel"></div>
@@ -48,11 +49,14 @@
         <div id="main-menu-overlay" class="main-menu-backdrop"></div>
         <div id="online-banner" class="online-banner hidden"></div>
         <div id="online-chat-dock" class="panel online-chat-dock hidden"></div>
-        <div id="onboarding-card" class="panel onboarding-card hidden"></div>
+        <div id="left-stack">
+          <section id="goal-box" class="panel"></section>
+          <section id="onboarding-card" class="panel onboarding-card hidden" role="status"></section>
+        </div>
         <div id="next-action-dock" class="next-action-dock hidden"></div>
         <div id="toast-box" class="toast hidden"></div>
       </main>
     </div>
-    <script type="module" src="/dist/main.js?v=v83"></script>
+    <script type="module" src="/dist/main.js?v=v84"></script>
   </body>
 </html>

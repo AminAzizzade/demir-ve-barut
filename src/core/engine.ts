@@ -1,3 +1,4 @@
+import { scoreLeader } from './systems/standing.js';
 import { writeLog } from './systems/gameLog.js';
 import {applyTerrainEffects,imperial,imperialMarch,embarkCost} from './systems/nationalPowers.js';
 import {
@@ -1971,20 +1972,7 @@ export class GameEngine {
 
     // 1) Hızlı Muharebe / Kısa Sefer tur sınırı puan zaferi
     if (this.state.maxTurns && this.state.turn > this.state.maxTurns) {
-      let bestId = this.state.turnOrder[0];
-      let bestScore = -1;
-      for (const nid of this.state.turnOrder) {
-        const cities = Object.values(this.state.cities).filter((c) => c.nationId === nid);
-        const units = Object.values(this.state.units).filter((u) => u.nationId === nid);
-        const score =
-          cities.reduce((s, c) => s + c.level * 25 + (c.isCapital ? 60 : 0), 0) +
-          units.reduce((s, u) => s + Math.round((u.hp / Math.max(1, u.maxHp)) * 20), 0) +
-          Math.round((this.state.nations[nid]?.gold ?? 0) / 50);
-        if (score > bestScore) {
-          bestScore = score;
-          bestId = nid;
-        }
-      }
+      const bestId = scoreLeader(this.state);
       this.state.winnerNationId = bestId;
       this.addLog(
         `🏆 SEFER TAMAMLANDI (${this.state.maxTurns} Tur)! ${NATIONS[bestId].name} stratejik puan üstünlüğüyle zafer kazandı!`

@@ -861,6 +861,8 @@ export interface GameState {
   /** Yalnızca online oyunda, `logs` ile aynı sırada: kaydı görebilen ülkeler. null: herkes */
   logOwners?: (string[] | null)[];
   /** Yalnızca online istemcide: sunucunun gizli alanlardan hesapladığı ve herkese gösterilen değerler (`net/playerView.ts`) */
+  /** Yalnızca online oyunda: oyuncunun kendi puanı ve sırası. Rakibin altını gizli olduğu için sunucu hesaplar. */
+  standing?: import('./systems/standing.js').Standing;
   publicPowers?: Record<string, number>;
   publicRankings?: Record<string, import('./systems/diplomacy.js').HegemonRankingEntry>;
   /** Her teknolojiyi kaç devletin tamamladığı (araştırma indirimi için) */

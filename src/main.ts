@@ -44,7 +44,8 @@ import {
 } from './renderer/actionPlayer.js';
 import { setMapSpritesLoadedCallback } from './renderer/mapSprites.js';
 import { ZOOM_SETTLE_MS } from './renderer/spriteCache.js';
-import { CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
+import { canStartResearch, CityTab, DiplomacyTab, HexMenuContext, renderHUD, TechViewTab } from './ui/hud.js';
+import { guideStep, GuideStep } from './ui/guide.js';
 import { MainMenuScreen, renderMenus, SaveMeta, ScenarioId } from './ui/menus.js';
 import { CombatPreview, Difficulty, GameState, HexCoord } from './core/types.js';
 import { axialToPixel, hexKey, offsetToAxial } from './core/hex/coords.js';
@@ -363,16 +364,54 @@ let diplomacyTab: DiplomacyTab = 'embassy';
 let diplomacyTargetId = '';
 let logCollapsed = true;
 
-const ONBOARDING_DONE_KEY = 'dvb_onboarding_done';
-let onboardingDismissed = (() => {
+const GUIDE_DONE_KEY = 'dvb_onboarding_done';
+let guideDismissed = (() => {
   try {
-    return localStorage.getItem(ONBOARDING_DONE_KEY) === '1';
+    return localStorage.getItem(GUIDE_DONE_KEY) === '1';
   } catch {
     return false;
   }
 })();
-let onboardingCityVisited = false;
-let onboardingUnitMoved = false;
+let guideUnitMoved = false;
+let guideCityWorked = false;
+/** Rehberin başladığı tur. Sonraki tura geçilince "Turu bitir" adımı tamamdır. */
+let guideStartTurn: number | null = null;
+let guide: GuideStep | null = null;
+
+function endGuide(): void {
+  guideDismissed = true;
+  try {
+    localStorage.setItem(GUIDE_DONE_KEY, '1');
+  } catch {}
+}
+
+/** Rehberin sıradaki adımını bulur. Beş adım da bitince rehber bir daha çıkmaz. */
+function updateGuide(): void {
+  guide = null;
+  if (guideDismissed || menuScreen !== 'none') return;
+  const s = engine.state;
+  guideStartTurn ??= s.turn;
+  guide = guideStep(
+    s,
+    { dismissed: false, unitMoved: guideUnitMoved, cityWorked: guideCityWorked, turnEnded: s.turn > guideStartTurn },
+    { selectedUnitId, reachable: reachableHexes, techReady: canStartResearch(s), techOpen: techModalOpen, touch: touchScreen }
+  );
+  if (!guide && !s.winnerNationId) {
+    endGuide();
+    showToast('🧭 Rehber bitti. Hedefin sol üstte yazıyor, ayrıntılar ☰ menüsündeki Komuta Rehberi’nde.');
+  }
+}
+
+const guideMarker = document.getElementById('guide-marker')!;
+/** Rehberin gösterdiği kareyi parlatır. Harita her çizildiğinde yerini yeniden bulur. */
+function placeGuideMarker(): void {
+  const coord = selectedCityId || actionLocked ? null : guide?.coord;
+  guideMarker.classList.toggle('hidden', !coord);
+  if (!coord) return;
+  const p = camera.hexToScreen(coord, viewW, viewH);
+  guideMarker.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+  guideMarker.style.setProperty('--size', `${Math.round(Math.max(40, 78 * camera.zoom))}px`);
+}
 
 type ActionView =
   | {
@@ -715,6 +754,7 @@ function loadGameFromStorage(): boolean {
 }
 
 function clearTransientUI(): void {
+  guideStartTurn = null;
   completedTechId = null;
   selectedUnitId = null;
   selectedCityId = null;
@@ -1085,6 +1125,7 @@ function renderCanvasFrame(now: number, updateMinimap = false): void {
     animSpeed,
     showHexGrid,
   });
+  placeGuideMarker();
   if (groundIsScaled(camera)) {
     window.clearTimeout(zoomTimer);
     zoomTimer = window.setTimeout(requestCanvasFrame, ZOOM_SETTLE_MS + 10);
@@ -1376,6 +1417,8 @@ function draw(): void {
 
   if (advancing) return;
   if(engine.state.pendingCrisis && !engine.state.pendingOffer && !engine.state.activeEvent && !councilOpen() && menuScreen==='none')openCouncil(engine,draw);
+  updateGuide();
+  placeGuideMarker();
   renderHUD(
     engine.state,
     {
@@ -1394,11 +1437,7 @@ function draw(): void {
       diplomacyTab,
       diplomacyTargetId,
       logCollapsed,
-      onboarding: {
-        dismissed: onboardingDismissed,
-        cityVisited: onboardingCityVisited || Boolean(selectedCityId && engine.state.cities[selectedCityId]?.nationId === engine.state.playerNationId),
-        unitMoved: onboardingUnitMoved,
-      },
+      guide,
       animSpeed,
       animBusy: actionLocked || actionPlayer.busy,
     },
@@ -1423,26 +1462,14 @@ function draw(): void {
         recomputeSelection();
         draw();
       },
-      onFocusCity: (cityId) => {
-        const c = engine.state.cities[cityId];
-        if (!c) return;
-        onboardingCityVisited = true;
-        selectedCityId = c.id;
-        selectedUnitId = null;
-        selectedFacilityId = null;
-        selectedEmptyHex = null;
-        menuOpen = false;
-        barrageUnitId = null;
-        choosingMarch = false;
-        camera.centerOn(c.coord);
-        recomputeSelection();
+      onDismissGuide: () => {
+        endGuide();
         draw();
       },
-      onDismissOnboarding: () => {
-        onboardingDismissed = true;
-        try {
-          localStorage.setItem(ONBOARDING_DONE_KEY, '1');
-        } catch {}
+      onShowGuide: () => {
+        if (!guide?.coord) return;
+        camera.centerOn(guide.coord);
+        keepAbovePanel(guide.coord);
         draw();
       },
       onAutoMarch:cancel=>{
@@ -1543,6 +1570,7 @@ function draw(): void {
         draw();
       },
       onRecruit: (cityId, typeId) => {
+        guideCityWorked = true;
         if (engine.recruitUnit(cityId, typeId)) {
           menuOpen = false;
           recomputeSelection();
@@ -1550,12 +1578,14 @@ function draw(): void {
         }
       },
       onUpgradeShipyard: (cityId) => {
+        guideCityWorked = true;
         if (engine.upgradeShipyard(cityId)) {
           showToast('⚓ Tersane inşaatı/yükseltmesi başladı!');
           draw();
         }
       },
       onQueueNaval: (cityId, typeId) => {
+        guideCityWorked = true;
         if (engine.queueNavalUnit(cityId, typeId)) {
           showToast('⛵ Savaş gemisi tersane kızağına kondu!');
           draw();
@@ -1624,21 +1654,25 @@ function draw(): void {
         draw();
       },
       onSetTax: (cityId, tax) => {
+        guideCityWorked = true;
         engine.setCityTax(cityId, tax);
         draw();
       },
       onSetAllTax: (tax) => {
+        guideCityWorked = true;
         engine.setAllCitiesTax(tax);
         showToast('💰 Tüm şehirlerin vergi politikası güncellendi!');
         draw();
       },
       onSetSpecialization: (cityId, specId) => {
+        guideCityWorked = true;
         if (engine.setCitySpecialization(cityId, specId)) {
           showToast('🌟 Şehir uzmanlığı belirlendi!');
           draw();
         }
       },
       onRepairFort: (cityId) => {
+        guideCityWorked = true;
         if (engine.repairFort(cityId)) {
           showToast('🏰 Yıldız Kale onarıldı!');
           draw();
@@ -1649,6 +1683,7 @@ function draw(): void {
         draw();
       },
       onBuild: (cityId, buildingId) => {
+        guideCityWorked = true;
         engine.startConstruction(cityId, buildingId);
         draw();
       },
@@ -1659,6 +1694,7 @@ function draw(): void {
         }
       },
       onUpgradeCity: (cityId) => {
+        guideCityWorked = true;
         if (engine.upgradeCity(cityId)) {
           showToast('🏛 Şehir seviyesi yükseltildi!');
           draw();
@@ -2315,7 +2351,7 @@ window.addEventListener('mouseup', (e) => {
       return;
     }
     if (clickedUnit && attackableUnitIds.has(clickedUnit.id)) {
-      onboardingUnitMoved = true;
+      guideUnitMoved = true;
       engine.attackUnit(selectedUnitId, clickedUnit.id);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
       recomputeSelection();
@@ -2323,7 +2359,7 @@ window.addEventListener('mouseup', (e) => {
       return;
     }
     if (!clickedUnit && tile.cityId && attackableUnitIds.has(`city:${tile.cityId}`)) {
-      onboardingUnitMoved = true;
+      guideUnitMoved = true;
       engine.attackCity(selectedUnitId, tile.cityId);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
       recomputeSelection();
@@ -2332,10 +2368,10 @@ window.addEventListener('mouseup', (e) => {
     }
     if (!clickedUnit && reachableHexes.has(key)) {
       if(previewMarch(engine,selectedUnitId,clickedHex,()=>{
-        onboardingUnitMoved = true;
+        guideUnitMoved = true;
         enqueueVisualEvents(engine.drainVisualEvents(),0);recomputeSelection();draw();
       }))return;
-      onboardingUnitMoved = true;
+      guideUnitMoved = true;
       engine.moveUnit(selectedUnitId, clickedHex);
       enqueueVisualEvents(engine.drainVisualEvents(), 0);
       menuOpen = false;
@@ -2386,15 +2422,18 @@ window.addEventListener('mouseup', (e) => {
     menuOpen = false;
   }
 
-  if (touchScreen && (selectedUnitId || selectedEmptyHex || selectedFacilityId)) {
-    // Telefonda panel ekranın yarısını kaplar: seçilen kare altında kalmasın
-    const p = camera.hexToScreen(clickedHex, viewW, viewH);
-    if (viewH > viewW) camera.y += Math.max(0, p.y - viewH * 0.45) / camera.zoom;
-    else camera.x += Math.max(0, p.x - (viewW - 380)) / camera.zoom;
-  }
+  keepAbovePanel(clickedHex);
   recomputeSelection();
   draw();
 });
+
+/** Telefonda panel ekranın yarısını kaplar: seçilen kare altında kalmasın */
+function keepAbovePanel(coord: HexCoord): void {
+  if (!touchScreen || !(selectedUnitId || selectedEmptyHex || selectedFacilityId)) return;
+  const p = camera.hexToScreen(coord, viewW, viewH);
+  if (viewH > viewW) camera.y += Math.max(0, p.y - viewH * 0.45) / camera.zoom;
+  else camera.x += Math.max(0, p.x - (viewW - 380)) / camera.zoom;
+}
 
 canvas.addEventListener(
   'wheel',

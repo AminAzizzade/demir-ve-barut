@@ -57,6 +57,7 @@ import { renderUnitPortraitHTML } from './unitPortraits.js';
 import { DiplomacyTab, renderModernDiplomacyModal } from './diplomacyView.js';
 import { CityTab, renderModernCityPanel } from './cityView.js';
 import { renderModernTechModal, TechViewTab } from './techView.js';
+import { GuideStep, renderGoalBox, renderGuideCard } from './guide.js';
 
 export type { CityTab, DiplomacyTab, TechViewTab };
 
@@ -87,12 +88,6 @@ export interface HexMenuContext {
   attackableUnitIds: Set<string>;
 }
 
-export interface OnboardingState {
-  dismissed: boolean;
-  cityVisited: boolean;
-  unitMoved: boolean;
-}
-
 export interface UIViewState {
   selectedUnitId: string | null;
   marchStatus:string;
@@ -111,7 +106,8 @@ export interface UIViewState {
   diplomacyTab: DiplomacyTab;
   diplomacyTargetId: string;
   logCollapsed: boolean;
-  onboarding: OnboardingState;
+  /** İlk tur rehberinin sıradaki adımı, yoksa null */
+  guide: GuideStep | null;
   animSpeed?: 0 | 1 | 2;
   animBusy?: boolean;
 }
@@ -119,8 +115,8 @@ export interface UIViewState {
 export interface HUDCallbacks {
   onHelp:()=>void;
   onFocusUnit: (unitId: string) => void;
-  onFocusCity: (cityId: string) => void;
-  onDismissOnboarding: () => void;
+  onDismissGuide: () => void;
+  onShowGuide: () => void;
   onAutoMarch:(cancel:boolean)=>void;
   onCouncil:(unitId?:string,action?:'reserve'|'dismiss')=>void;
   onRallyArmy:(armyId:string)=>void;
@@ -200,6 +196,12 @@ const NEXT_REINFORCE: Record<AutoReinforceMode, AutoReinforceMode> = {
   off: 'all',
 };
 
+/** Oyuncu araştırma yapmıyor ve başlatabileceği bir teknoloji var */
+export function canStartResearch(state: GameState): boolean {
+  const id = state.playerNationId;
+  return !state.nations[id].activeResearch && getAvailableTechsForNation(id).some((t) => canResearchTech(state, id, t.id));
+}
+
 export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): void {
   const topBar = document.getElementById('top-bar')!;
   const panel = document.getElementById('selection-panel')!;
@@ -214,8 +216,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
   const player = state.nations[state.playerNationId];
   const playerDef = NATIONS[state.playerNationId];
   const sum = player.lastSummary;
-  const availableTechs = getAvailableTechsForNation(state.playerNationId);
-  const canUnlockAny = !player.activeResearch && availableTechs.some((t) => canResearchTech(state, state.playerNationId, t.id));
+  const canUnlockAny = canStartResearch(state);
   const rate = computeResearchRate(state, state.playerNationId);
   const wars=state.turnOrder.filter(x=>x!==state.playerNationId&&areAtWar(state,state.playerNationId,x)).length;
   const food=computeNationFoodReport(state,state.playerNationId);
@@ -370,7 +371,8 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
   document.getElementById('log-header-bar')?.addEventListener('click', cb.onToggleLog);
 
   renderNextActionDock(state, ui, canUnlockAny, cb);
-  renderOnboardingCard(state, ui, canUnlockAny, cb);
+  renderGoalBox(state);
+  renderGuideCard(ui.guide, { onShow: cb.onShowGuide, onDismiss: cb.onDismissGuide });
 }
 
 function getIdlePlayerUnits(state: GameState) {
@@ -452,100 +454,6 @@ function renderNextActionDock(
     } else {
       cb.onEndTurn();
     }
-  });
-}
-
-function renderOnboardingCard(
-  state: GameState,
-  ui: UIViewState,
-  canUnlockAny: boolean,
-  cb: HUDCallbacks
-): void {
-  const card = document.getElementById('onboarding-card');
-  if (!card) return;
-
-  const player = state.nations[state.playerNationId];
-  const techDone = Boolean(player.activeResearch) || !canUnlockAny;
-  const turnDone = state.turn >= 2;
-  const allDone = ui.onboarding.cityVisited && ui.onboarding.unitMoved && techDone && turnDone;
-
-  if (ui.onboarding.dismissed || allDone || state.turn > 4 || state.winnerNationId) {
-    card.classList.add('hidden');
-    return;
-  }
-
-  const steps = [
-    {
-      id: 'city',
-      done: ui.onboarding.cityVisited,
-      label: 'Bir şehrine tıkla',
-      hint: 'Asker bas & bina kur',
-    },
-    {
-      id: 'unit',
-      done: ui.onboarding.unitMoved,
-      label: 'Bir ordunu hareket ettir',
-      hint: 'Birliğe tıkla → mavi kareye tıkla',
-    },
-    {
-      id: 'tech',
-      done: techDone,
-      label: 'Bir teknoloji seç',
-      hint: 'Üstteki Teknoloji ekranından',
-    },
-    {
-      id: 'turn',
-      done: turnDone,
-      label: 'İlk turunu bitir',
-      hint: 'Turu Bitir butonuna bas',
-    },
-  ];
-  const doneCount = steps.filter((s) => s.done).length;
-
-  card.classList.remove('hidden');
-  card.innerHTML = `
-    <div class="ob-head">
-      <div>
-        <strong>🧭 İlk Sefer Rehberi</strong>
-        <span class="ob-progress">${doneCount}/4</span>
-      </div>
-      <button id="btn-ob-dismiss" class="icon-btn mini" title="Rehberi kapat">✕</button>
-    </div>
-    <div class="ob-list">
-      ${steps
-        .map(
-          (s) => `
-        <button class="ob-step ${s.done ? 'done' : ''}" data-ob-step="${s.id}" ${s.done ? 'disabled' : ''}>
-          <span class="ob-check">${s.done ? '✓' : '○'}</span>
-          <span class="ob-body">
-            <strong>${s.label}</strong>
-            <small>${s.hint}</small>
-          </span>
-        </button>
-      `
-        )
-        .join('')}
-    </div>
-  `;
-
-  document.getElementById('btn-ob-dismiss')?.addEventListener('click', cb.onDismissOnboarding);
-  card.querySelectorAll<HTMLButtonElement>('button[data-ob-step]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const step = btn.dataset.obStep;
-      if (step === 'city') {
-        const cap =
-          Object.values(state.cities).find((c) => c.nationId === state.playerNationId && c.isCapital) ??
-          Object.values(state.cities).find((c) => c.nationId === state.playerNationId);
-        if (cap) cb.onFocusCity(cap.id);
-      } else if (step === 'unit') {
-        const idle = getIdlePlayerUnits(state)[0] ?? Object.values(state.units).find((u) => u.nationId === state.playerNationId);
-        if (idle) cb.onFocusUnit(idle.id);
-      } else if (step === 'tech') {
-        cb.onToggleTechModal();
-      } else if (step === 'turn') {
-        cb.onEndTurn();
-      }
-    });
   });
 }
 

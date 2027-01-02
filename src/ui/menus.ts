@@ -2,6 +2,7 @@ import {UNIT_TYPES} from '../data/units.js';
 import { Difficulty, GameState } from '../core/types.js';
 import { NATIONS, PLAYABLE_NATION_IDS, PlayableNationId } from '../data/nations.js';
 import { COMBAT_V4 } from '../data/balanceV4.js';
+import { SCORE_RULES } from '../core/systems/standing.js';
 import { escapeHtml } from './html.js';
 import { OnlineMode, OnlineRoomSnapshot, OpenRoomSummary, SavedOnlineSession } from '../net/multiplayer.js';
 
@@ -504,11 +505,26 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
         <div class="modal-header">
           <div>
             <h2>📖 Komuta Rehberi — Demir ve Barut</h2>
-            <div class="muted">Cephe taktiği, ikmal, ekonomi ve diplomasi özeti</div>
+            <div class="muted">Önce nasıl kazanıldığı, altında ayrıntılar</div>
           </div>
           <button id="guide-close" class="btn secondary small">Kapat ✕</button>
         </div>
         <div class="guide-grid">
+          <div class="dip-box">
+            <div class="subhead" style="margin-top:0">🏆 Nasıl kazanılır</div>
+            <p class="guide-p">• <strong>Tur sınırı varsa:</strong> Son turun sonunda en yüksek puanlı ülke kazanır. Canlı maç ve Kısa Sefer 40, Ren Sınırı 25, Hızlı Muharebe 15 turdur.</p>
+            <p class="guide-p">• <strong>Puan:</strong> Şehir seviyesi başına ${SCORE_RULES.cityLevel}, başkent başına ${SCORE_RULES.capital}, canı tam birlik başına ${SCORE_RULES.healthyUnit}, her ${SCORE_RULES.goldPerPoint} altına 1.</p>
+            <p class="guide-p">• <strong>Her oyunda:</strong> Bütün başkentleri alan hemen kazanır. Başkenti düşen ülke, şehri ve ordusu kaldıkça 3 tur daha direnir.</p>
+            <p class="guide-p">Hedefin ve sıran haritanın sol üstünde yazar.</p>
+          </div>
+          <div class="dip-box">
+            <div class="subhead" style="margin-top:0">📋 Bir turda ne yapılır</div>
+            <p class="guide-p">1. <strong>Ordular:</strong> Orduya, sonra mavi kareye tıkla. Kırmızı halkalı düşmana tıklarsan saldırır.</p>
+            <p class="guide-p">2. <strong>Araştırma:</strong> Teknoloji ekranında bir araştırma seçili olsun.</p>
+            <p class="guide-p">3. <strong>Şehirler:</strong> Bina kur, asker al. Şehirde ordu varken asker alınamaz, önce orduyu çıkar.</p>
+            <p class="guide-p">4. <strong>Diplomasi:</strong> Gelen teklifleri yanıtla, gerekirse barış iste.</p>
+            <p class="guide-p">5. <strong>Turu bitir.</strong> Canlı maçta süre dolunca tur kendiliğinden biter.</p>
+          </div>
           <div class="dip-box">
             <div class="subhead" style="margin-top:0">⚔ Savaş & Duruşlar</div>
             <p class="guide-p">• <strong>Karşı Ateş:</strong> Yakın çatışmada savunan tam güçle karşılık verir. Süvari tek vuruşta savunanın canının %30’unu alırsa karşılık %60’a iner. 2–3 kareden vuran topçuya piyade karşılık veremez.</p>

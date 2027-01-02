@@ -6,6 +6,7 @@ import { applyStatePatch } from '../dist/net/statePatch.js';
 import { GameEngine } from '../dist/core/engine.js';
 import { getHegemonRankings, getNationIntel } from '../dist/core/systems/diplomacy.js';
 import { getEffectiveTechScienceCost, canResearchTech, getAvailableTechsForNation } from '../dist/core/systems/tech.js';
+import { computeStanding } from '../dist/core/systems/standing.js';
 import { previewCombat } from '../dist/core/systems/combat.js';
 import { computeCityFortMaxHp } from '../dist/core/systems/economy.js';
 import { TECHNOLOGIES } from '../dist/data/technologies.js';
@@ -289,4 +290,26 @@ test('Gizlilik: muharebe hesabının baktığı her teknoloji herkese açık lis
     for (const id of ids) if (!/^(log|ind)_/.test(id)) assert.ok(isPublicTech(id), id);
   }
   assert.ok(!isPublicTech('eco_central_bank'));
+});
+
+test('Gizlilik: oyuncu kendi puanını ve sırasını görür, rakibin puanı gönderilmez', () => {
+  const g = startRoom(['Ahmet', 'Mehmet'], 'live');
+  g.start();
+  const [a, b] = g.tokens;
+  const A = connect(g, a), B = connect(g, b);
+  try {
+    const [mine, rival] = [g.nationOf(a), g.nationOf(b)];
+    for (const gold of [50 * 7_654_300, 50 * 7_654_500]) { // İlk mesajdan sonra farkta da
+      g.state.nations[rival].gold = gold;
+      g.mgr.broadcast(g.room, 'state', []);
+      const own = computeStanding(g.state, mine), other = computeStanding(g.state, rival);
+      assert.deepEqual(A.raw.standing, own);
+      assert.deepEqual(B.raw.standing, other);
+      assert.equal(other.rank, 1);
+      assert.ok(own.rank > 1, 'sıra rakibin gerçek altınıyla hesaplanır');
+      for (const t of A.texts) for (const secretNumber of [other.total, other.gold]) assert.ok(!t.includes(String(secretNumber)), 'rakibin puanı gitti');
+    }
+  } finally {
+    A.close(); B.close(); g.stop();
+  }
 });

@@ -72,9 +72,13 @@
   #combat-log, #combat-log.collapsed { left: 8px; bottom: 66px; padding: 4px 8px; }
   .log-header { white-space: nowrap; }
   #combat-log:not(.collapsed) { right: 8px; width: auto; max-width: none; z-index: 26; }
-  .onboarding-card { top: 50px; left: 8px; width: 210px; padding: 6px 8px; }
-  .ob-head { margin-bottom: 4px; padding-bottom: 3px; }
-  .ob-step.done, .ob-step:not(.done) ~ .ob-step:not(.done) { display: none; } /* yalnızca sıradaki adım */
+  #left-stack { left: 8px; top: 8px; width: 214px; gap: 6px; }
+  #viewport:has(#online-banner:not(.hidden)) #left-stack { top: 50px; }
+  #goal-toggle { padding: 5px 10px; min-height: 40px; }
+  #goal-toggle small { display: none; }
+  .onboarding-card { width: 214px; padding: 8px 10px; }
+  #btn-ob-dismiss { width: 40px; height: 40px; margin: -8px -8px -8px 0; }
+  #btn-ob-show { min-height: 40px; }
   .toast { max-width: calc(100vw - 24px); box-sizing: border-box; }
 
   /* Seçim paneli ve kare menüsü alttan açılır */
@@ -84,7 +88,7 @@
   }
   #selection-panel:not(.d2-city-overlay):not(:has(> .divan)) { border-left-width: 1px; }
   #selection-panel button, #hex-menu button { min-height: 38px; }
-  #viewport:has(#selection-panel:not(.hidden), #hex-menu:not(.hidden)) :is(#minimap-wrap, .next-action-dock, #combat-log, .onboarding-card) { display: none; }
+  #viewport:has(#selection-panel:not(.hidden), #hex-menu:not(.hidden)) :is(#minimap-wrap, .next-action-dock, #combat-log, #goal-box) { display: none; }
 
   /* ===== Şehir Divanı ===== */
   .d2-root {
@@ -197,6 +201,10 @@
   #top-bar .commands > button { height: 38px; }
   .online-banner { left: 50%; right: auto; transform: translateX(-50%); }
   #selection-panel:not(.d2-city-overlay):not(:has(> .divan)), #hex-menu { left: auto !important; width: 300px; max-height: calc(100% - 16px); }
+  .goal-detail { padding-block: 4px 6px; }
+  .goal-detail > div { padding: 1px 0; }
+  .goal-detail :is(small, .goal-total + p) { display: none; }
+  #viewport:has(#goal-toggle[aria-expanded='true']) :is(.next-action-dock, #combat-log, .onboarding-card) { display: none; }
   .d2-root { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: 'top top' 'side right' 'main right'; }
   .d2-aside { flex-direction: row; align-items: center; }
   .d2-identity { padding: 0 6px; background: none; }

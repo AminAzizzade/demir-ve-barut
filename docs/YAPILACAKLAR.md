@@ -280,7 +280,7 @@ Her biri küçük, hepsi tek işte:
 - Şehirde müttefik ordusu varsa uyarı onun adını yazar. Bu hâl ekranda denenmedi.
 - Yeni 2 test önce kaldı, sonra geçti. Testler 303/303.
 
-### [ ] 17. Hedef ve ilk tur rehberi
+### [x] 17. Hedef ve ilk tur rehberi
 
 **Sorun:** Nasıl kazanıldığı haritada da rehberde de yazmıyor. İlk Sefer Rehberi masaüstünde dört işi birden gösteriyor ama nereye tıklanacağını göstermiyor.
 
@@ -294,7 +294,14 @@ Her biri küçük, hepsi tek işte:
 
 **Bitti sayılır:** Puan işlevi için test var ve kazanan eskisiyle aynı çıkıyor. Gizlilik testi rakip puanının gönderilmediğini gösteriyor. Rehber baştan sona fareyle ve dokunarak izlendi; canlı, sıra tabanlı ve tek kişilik oyunda Hedef yazısı doğru.
 
-**Kanıt:**
+**Kanıt:** 2 Ocak 2027, bu bilgisayarda Chrome ile. Telefon boyları taklit, gerçek telefonda denenmedi, henüz yayında değil.
+- **Puan** artık `src/core/systems/standing.ts` içinde, hem kazananı belirliyor hem ekranda görünüyor. Kazanan eskisiyle aynı: yapay zekânın oynadığı 5 maçın 50 anında eski ve yeni motor karşılaştırıldı, fark yok.
+- **Gizlilik:** yeni test, ilk mesajda ve farkta rakibin puanının ve altınının gitmediğini gösteriyor. Sıra sunucuda gerçek altınla hesaplanıyor.
+- **Hedef kutusu** tek kişilik Büyük Avrupa'da "Bütün başkentleri al · 1/11", Kısa Sefer'de ve canlı maçta "40. turda en yüksek puan · Sıran 5/11", sıra tabanlı odada başkentler yazıyor. Tıklayınca puanın neyden geldiği açılıyor.
+- **Rehber** beş adımıyla masaüstünde fareyle, iki telefon boyunda dokunarak baştan sona yapıldı. Bitince ve yeni seferde bir daha çıkmadı.
+- Denemede çıkan kusur: 4. adımda parlayan şehre basınca seçili ordu oraya yürüyordu. Artık ordunun yürüyemeyeceği bir şehir parlıyor, testi var.
+- Canlı ve sıra tabanlı maçta rehberin ilk adımı ve hedef yazısı görüldü, beş adım yalnızca tek kişilik oyunda izlendi.
+- Yeni 5 test. Testler 308/308, konsolda hata yok.
 
 ### [ ] 18. Harita ekranının düzeni
 

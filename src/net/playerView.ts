@@ -1,4 +1,5 @@
 import { getAllNationPowers, getHegemonRankings } from '../core/systems/diplomacy.js';
+import { computeStanding } from '../core/systems/standing.js';
 import { LOG_LIMIT } from '../core/systems/gameLog.js';
 import type { ArtilleryFacility, City, CommandedArmy, GameState, NationRuntime, Unit } from '../core/types.js';
 import { TECHNOLOGIES } from '../data/technologies.js';
@@ -122,6 +123,7 @@ export function ownEntries(state: GameState, id: string, secret: ReadonlySet<str
   ];
   if (!state.nations[id]) return out;
   out.push([['nations', id], state.nations[id]]);
+  if (state.maxTurns) out.push([['standing'], computeStanding(state, id)]);
   const add = <T extends { nationId: string }>(field: string, all: Record<string, T> | undefined, mask: (v: T) => T | null): void => {
     for (const [key, v] of Object.entries(all ?? {})) if (v.nationId === id && mask(v) !== v) out.push([[field, key], v]);
   };
