@@ -536,6 +536,11 @@
   aspect-ratio: 1;
 }
 .d2-thumb .d2-pic.men { top: -1.5%; }
+.d2-pic.troop { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; background-size: cover; background-position: 52% 30%; }
+.d2-pic.troop.horse { background-position: 100% 30%; }
+/* Bu iki resmin sağında Prusya bayrağı var: yalnızca soldaki %58'i görünür */
+.d2-pic.troop:is(.line, .drill) { --w: max(172cqw, 240cqh); inset: 0 auto auto 0; width: var(--w); height: auto; aspect-ratio: 2.24; background-position: 0 0; }
+.d2-pic.troop.line { left: calc(100cqw - 0.58 * var(--w)); }
 .d2-card:after {
   content: '';
   position: absolute;
@@ -878,7 +883,7 @@
 .d2-switch.on { background: #3b9977; }
 .d2-switch.on:before { margin-left: auto; }
 
-.d2-tax > * {
+.d2-root .d2-tax > * {
   display: grid;
   width: 100%;
   grid-template-columns: 1.4fr 0.65fr 1fr 0.83fr 0.88fr;
@@ -899,6 +904,8 @@
   border-color: #bc9554;
   color: #ffe0a4;
 }
+
+.d2-note { margin: 0.5em 0; font-size: 0.86em; line-height: 1.4; color: var(--d2-mute); }
 
 .d2-specs { display: flex; flex-wrap: wrap; gap: 0.52em; }
 .d2-specs button {

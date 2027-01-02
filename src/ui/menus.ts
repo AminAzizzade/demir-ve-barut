@@ -1,8 +1,27 @@
 import {UNIT_TYPES} from '../data/units.js';
 import { Difficulty, GameState } from '../core/types.js';
 import { NATIONS, PLAYABLE_NATION_IDS, PlayableNationId } from '../data/nations.js';
+import { COMBAT_V4 } from '../data/balanceV4.js';
 import { escapeHtml } from './html.js';
 import { OnlineMode, OnlineRoomSnapshot, OpenRoomSummary, SavedOnlineSession } from '../net/multiplayer.js';
+
+/** Bitiş ekranının başlığı ve yazısı. Tur sınırı aşıldıysa sonucu puan, aşılmadıysa başkentler belirlemiştir. */
+export function campaignEnding(state: GameState): { title: string; text: string } {
+  const winner = NATIONS[state.winnerNationId!].name;
+  const won = state.winnerNationId === state.playerNationId;
+  if (state.maxTurns && state.turn > state.maxTurns) {
+    const landless = !Object.values(state.cities).some((c) => c.nationId === state.playerNationId);
+    return {
+      title: `${winner} Seferi Kazandı${won ? '!' : ''}`,
+      text: won
+        ? 'Tur sınırı doldu ve en yüksek puanı siz aldınız. Puan; şehirlerden, ordulardan ve hazineden gelir.'
+        : `${landless ? 'Bütün şehirlerinizi kaybettiniz. ' : ''}Tur sınırı doldu ve en yüksek puanı ${winner} aldı.${landless ? '' : ' Puan; şehirlerden, ordulardan ve hazineden gelir.'}`,
+    };
+  }
+  return won
+    ? { title: `${winner} Kıtaya Hükmetti!`, text: 'Bütün başkentler elinizde. Ordularınız ve diplomasiniz Avrupa tarihinde yeni bir çağ açtı.' }
+    : { title: `${winner} Seferi Kazandı`, text: `Başkentiniz düştü ve bütün başkentleri ${winner} ele geçirdi. Yeni bir strateji ve daha sağlam ikmal hatlarıyla tekrar deneyebilirsiniz.` };
+}
 
 export type MainMenuScreen = 'none' | 'home' | 'setup' | 'online';
 export type ScenarioId = 'grand_europe' | 'rhine_1806' | 'quick' | 'short';
@@ -492,9 +511,9 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
         <div class="guide-grid">
           <div class="dip-box">
             <div class="subhead" style="margin-top:0">⚔ Savaş & Duruşlar</div>
-            <p class="guide-p">• <strong>Karşı Ateş:</strong> Yakın çatışmada savunan %65 güçle karşılık verir. Topçuya (2–3 hex) piyade karşılık veremez.</p>
-            <p class="guide-p">• <strong>Kare Düzeni:</strong> Süvari saldırısına +%60 savunma sağlar, ama topçudan +%35 fazla hasar yer.</p>
-            <p class="guide-p">• <strong>Çevirme & Bozgun:</strong> 2–3 yönden sarılan birlik hızla moral kaybeder; 0 moralde kontrol dışı geri çekilir.</p>
+            <p class="guide-p">• <strong>Karşı Ateş:</strong> Yakın çatışmada savunan tam güçle karşılık verir. Süvari tek vuruşta savunanın canının %30’unu alırsa karşılık %60’a iner. 2–3 kareden vuran topçuya piyade karşılık veremez.</p>
+            <p class="guide-p">• <strong>Kare Düzeni:</strong> Süvariden %${Math.round((1 - COMBAT_V4.squareVsCavalryDamageMult) * 100)} daha az, topçudan %${Math.round((COMBAT_V4.squareVsArtilleryDamageMult - 1) * 100)} daha çok hasar alır.</p>
+            <p class="guide-p">• <strong>Çevirme & Bozgun:</strong> 2 yönden sarılan birlik %10, 3 veya daha çok yönden sarılan %20 fazla hasar alır. Moral ${COMBAT_V4.lowMoraleRoutThreshold}’nin altında bozgun başlayabilir, 0’da birlik kontrol dışı geri çekilir.</p>
             <p class="guide-p">• <strong>Temas (yalnızca canlı maç):</strong> Savaştığın bir düşman kara birliğine bitişik birlik temastadır. Turda en çok 1 kare yürür ve ayrılırken canının %10’unu kaybeder. Saldırmak bedelsizdir.</p>
           </div>
           <div class="dip-box">
@@ -505,7 +524,7 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
           </div>
           <div class="dip-box">
             <div class="subhead" style="margin-top:0">🏛 Şehir, Vergi & Teknoloji</div>
-            <p class="guide-p">• <strong>Vergi Dengesi:</strong> Savaş/Olağanüstü vergi nakit getirir ama memnuniyeti %30 altına düşürürse vergi isyanı çıkar.</p>
+            <p class="guide-p">• <strong>Vergi Dengesi:</strong> Savaş/Olağanüstü vergi nakit getirir ama memnuniyet %30’un altına inerse isyan çıkabilir.</p>
             <p class="guide-p">• <strong>4 Çağ İlerleme:</strong> Bilim puanıyla Çağ I → II → III → IV teknolojilerini ve ulusuna özel gelişmeleri aç.</p>
           </div>
           <div class="dip-box">
@@ -526,20 +545,13 @@ export function renderMenus(state: GameState, mv: MenuViewState, cb: MenuCallbac
     const won = state.winnerNationId === state.playerNationId;
     const player = state.nations[state.playerNationId];
     const ownedCities = Object.values(state.cities).filter((c) => c.nationId === state.playerNationId).length;
+    const ending = campaignEnding(state);
     overEl.classList.remove('hidden');
     overEl.innerHTML = `
       <div class="modal-card gameover-card">
         <div class="gameover-badge ${won ? 'win' : 'lose'}">${won ? '🏆 ZAFER' : '☠ MAĞLUBİYET'}</div>
-        <h2>${won ? `${NATIONS[state.playerNationId].name} Kıtaya Hükmetti!` : `${NATIONS[state.winnerNationId].name} Seferi Kazandı`}</h2>
-        <p class="event-desc">
-          ${
-            won
-              ? mv.onlineRoom ? 'Seferi en güçlü devlet olarak tamamladınız.' : 'Tüm düşman başkentleri ele geçirildi. Ordularınız ve diplomasiniz Avrupa tarihinde yeni bir çağ açtı.'
-              : mv.onlineRoom && ownedCities > 0
-                ? 'Tur sınırı doldu ve en yüksek puanı rakibiniz aldı.'
-                : 'Başkentiniz düştü. Yeni bir strateji ve daha sağlam ikmal hatlarıyla tekrar deneyebilirsiniz.'
-          }
-        </p>
+        <h2>${ending.title}</h2>
+        <p class="event-desc">${ending.text}</p>
         <div class="stat-grid-3" style="margin:14px 0">
           <div class="mini-stat"><span>Toplam Tur</span><strong>${state.turn} (${state.year})</strong></div>
           <div class="mini-stat"><span>Şehirleriniz</span><strong>${ownedCities} / ${Object.keys(state.cities).length}</strong></div>

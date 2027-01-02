@@ -167,6 +167,7 @@
 
 /* Dikey telefon: yan yana duran sütunlar alt alta iner */
 @media (max-width: 600px) and (orientation: portrait) {
+  :is(#top-bar .resource, .d2-resource) small .wide { display: none; }
   .peace-desk-grid { grid-template-columns: minmax(0, 1fr) !important; }
   .divan.dip-d .countries-d h2, .divan.dip-d .countries-d > .nation-d { display: none; }
   .divan.dip-d .countries-d .scroll-d { display: flex; flex-direction: row; overflow-x: auto; max-height: none; gap: 6px; }
@@ -176,6 +177,20 @@
 /* Yatay telefon: ayrıntılar sağda durur, yükseklik haritaya kalır */
 @media (max-height: 500px) and (orientation: landscape) {
   :root { --bar: 46px; }
+  /* Ana menü: başlık solda, düğmeler sağda */
+  #main-menu-overlay { padding: 8px; }
+  #main-menu-overlay .menu-shell:has(> .menu-actions) {
+    width: min(800px, 100%); max-height: calc(100dvh - 16px); padding: 12px 18px; display: grid; gap: 0 20px;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: 1fr auto auto auto auto 1fr;
+  }
+  .menu-shell > .menu-actions { grid-column: 2; grid-row: 1 / -1; align-self: center; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .menu-actions > :is(.quick-play, .online-notice) { grid-column: 1 / -1; margin: 0; }
+  .menu-shell > .menu-emblem { grid-row: 1; align-self: end; width: 42px; height: 42px; font-size: 20px; margin-bottom: 6px; }
+  .menu-shell > .menu-title { font-size: 23px; letter-spacing: 1.5px; }
+  .menu-shell > .menu-era { font-size: 12px; letter-spacing: 0.4px; margin-bottom: 6px; }
+  .menu-shell > .menu-tagline { font-size: 12px; margin-bottom: 6px; }
+  .menu-shell > .menu-footer { margin-top: 0; padding-top: 6px; font-size: 12px; }
+  .menu-actions .menu-big-btn { padding: 7px 10px !important; min-height: 48px; }
   #top-bar { flex-wrap: nowrap; align-items: center; padding-inline: calc(8px + env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-right, 0px)); }
   #top-bar .resources { order: 0; flex: 1 1 auto; margin-right: 138px; }
   #top-bar .commands { padding-block: 4px calc(4px + var(--safe-b)); }

@@ -1270,6 +1270,7 @@ body,
 #gameover-modal {
   z-index: 55;
 }
+#guide-modal { position: fixed; } /* üst çubuğu da karartır */
 
 /* ===== UNIT PORTRAITS ===== */
 .unit-head-left {

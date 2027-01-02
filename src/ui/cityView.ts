@@ -140,7 +140,7 @@ function getBuildingShortEffect(id: BuildingId, level = 1): string {
   if (y.storage > 0) parts.push(`+${y.storage} depo`);
   if (y.industry > 0) parts.push(`+${y.industry} sanayi`);
   if (y.science > 0) parts.push(`+${y.science} bilim`);
-  if (y.manpower > 0) parts.push(`+${y.manpower} iş gücü`);
+  if (y.manpower > 0) parts.push(`+${y.manpower} insan gücü`);
   if (id === 'rail_station') parts.push('+2 ikmal');
   if (id === 'logistics_center') parts.push('+1 ikmal');
   return parts.length > 0 ? parts.join(' · ') : BUILDINGS[id]?.description ?? '';
@@ -159,6 +159,23 @@ function getUnitSpriteIndex(id: string): number {
   if (def?.isElite || /guard|hassa/.test(id)) return 6;
   return 1;
 }
+
+/** `men` tablosundaki sıraya karşılık gelen, bayrağı görünmeyen genel resimler. */
+const COMMON_TROOPS = ['militia', 'line', 'skirmisher', 'logistics_center', 'horse', 'horse', 'drill', 'horse'];
+
+/** `men` tablosunda Osmanlı askerleri var, öteki ülkeler genel resimleri kullanır. */
+export function troopPicture(nationId: string, unitId: string): string {
+  const index = getUnitSpriteIndex(unitId);
+  if (nationId === 'ottoman') return d2Art('men', index);
+  const key = COMMON_TROOPS[index];
+  return `<span class="d2-pic troop ${key}" style="background-image:url(/assets/divan/${key}.webp)" aria-hidden="true"></span>`;
+}
+
+/** Topçu atölyeleri şehir alanını sınırın üstüne taşırabilir, o yüzden 5/4 de görülebilir. */
+export function slotText(used: number, max: number): string {
+  return used >= max ? `Dolu (${used}/${max})` : `${used} / ${max}`;
+}
+const SLOT_NOTE = 'Binalar, tersane, topçu atölyesi ve süren inşaat yer kaplar. Altyapı binaları kaplamaz.';
 
 function getUnitCategory(id: string): 'Piyade' | 'Avcı' | 'Süvari' | 'İkmal' | 'Elit' {
   const def = UNIT_TYPES[id];
@@ -292,7 +309,7 @@ export function renderModernCityPanel(
   const topResources = [
     { icon: 0, label: 'Altın', val: fmt(player.gold), net: sum.netGold },
     { icon: 1, label: 'Erzak', val: `${Math.round(foodRep.stock)}/${Math.round(foodRep.storageCapacity)}`, net: foodRep.netFood },
-    { icon: 2, label: 'İş gücü', val: fmt(player.manpower), net: sum.manpowerIncome },
+    { icon: 2, label: 'İnsan gücü', val: fmt(player.manpower), net: sum.manpowerIncome },
     { icon: 3, label: 'Sanayi', val: fmt(player.industry), net: sum.industryIncome },
     { icon: 4, label: 'Bilim', val: `+${researchRate}`, net: sum.scienceIncome },
     { icon: 5, label: 'Memnuniyet', val: `%${Math.round(city.satisfaction)}`, net: out.satisfactionDelta },
@@ -393,7 +410,8 @@ export function renderModernCityPanel(
         ${infoRow('coins', 'Şehir geliri', `+${out.gold} altın · +${out.industry} sanayi`)}
         ${infoRow('wheat', 'Erzak üretimi', `+${fmtDec(cityFood)} / tur`)}
         ${infoRow('castle', 'Surlar', `${fortHp} / ${fortMax}`)}
-        ${infoRow('layout-grid', 'Şehir alanı', `${usedSlots} / ${maxSlots}`)}
+        ${infoRow('layout-grid', 'Şehir alanı', slotText(usedSlots, maxSlots))}
+        ${usedSlots >= maxSlots ? `<p class="d2-note">${SLOT_NOTE}</p>` : ''}
       </div>
       <div class="d2-action">
         ${
@@ -422,11 +440,12 @@ export function renderModernCityPanel(
   } else if (activeTab === 'build') {
     mainTitle = 'Binalar';
     const pips = Array.from({ length: maxSlots }, (_, k) => `<i class="${k < usedSlots ? 'full' : ''}"></i>`).join('');
-    mainAux = `<span class="d2-subtle" title="Normal binalar şehir alanı kullanır; Altyapı binaları alan harcamaz.">
-      Şehir alanı <span class="d2-pip">${pips}</span> ${usedSlots}/${maxSlots}
+    mainAux = `<span class="d2-subtle" title="${SLOT_NOTE}">
+      Şehir alanı <span class="d2-pip">${pips}</span> ${slotText(usedSlots, maxSlots)}
     </span>`;
 
     mainSubNav = `
+      ${usedSlots >= maxSlots ? `<p class="d2-note">${SLOT_NOTE}</p>` : ''}
       <div class="d2-subtabs">
         <button data-d2-bsub="built" class="${buildSubTab === 'built' ? 'on' : ''}">Kurulu <small>${builtIds.length}</small></button>
         <button data-d2-bsub="new" class="${buildSubTab === 'new' ? 'on' : ''}">Yeni inşaat <small>${newRegularIds.length}</small></button>
@@ -558,10 +577,9 @@ export function renderModernCityPanel(
     const renderUnitCard = (u: (typeof landUnits)[number], mini: boolean) => {
       const check = canRecruitLandUnitAtCity(state, city, u.id);
       const isSel = selectedUnit === u.id;
-      const pic = getUnitSpriteIndex(u.id);
       return `
         <button data-d2-upick="${u.id}" class="d2-card ${mini ? 'mini' : ''} ${check.ok ? '' : 'dim'} ${isSel ? 'selected' : ''}" title="${u.name}${!check.ok && check.reason ? ' · ' + check.reason : ''}">
-          <span class="d2-thumb">${d2Art('men', pic)}</span>
+          <span class="d2-thumb">${troopPicture(state.playerNationId, u.id)}</span>
           <span class="d2-ribbon">${ROMAN[u.tier] || u.tier}</span>
           <span class="d2-cardText">
             <strong>${u.name}</strong>
@@ -585,7 +603,7 @@ export function renderModernCityPanel(
       const foodUse = activeUnitFood(selDef, state.playerNationId, state);
       const startXp = city.specialization === 'military_hub' ? 15 : 0;
       rightDetail = `
-        <div class="d2-artwork"><span class="d2-previewPic">${d2Art('men', getUnitSpriteIndex(selDef.id))}</span></div>
+        <div class="d2-artwork"><span class="d2-previewPic">${troopPicture(state.playerNationId, selDef.id)}</span></div>
         <div class="d2-name">
           <div class="d2-eyebrow">${getUnitCategory(selDef.id)} ◆ Kademe ${ROMAN[selDef.tier] || selDef.tier}</div>
           <h2>${selDef.name}</h2>
@@ -606,7 +624,7 @@ export function renderModernCityPanel(
           <div class="d2-costTitle">Askere alma maliyeti</div>
           <div class="d2-prices">
             <span class="${player.gold < c.gold ? 'red' : ''}">${d2Tiny(0)} ${c.gold}<small>Altın</small></span>
-            <span class="${player.manpower < c.manpower ? 'red' : ''}">${d2Tiny(2)} ${c.manpower}<small>İş gücü</small></span>
+            <span class="${player.manpower < c.manpower ? 'red' : ''}">${d2Tiny(2)} ${c.manpower}<small>İnsan gücü</small></span>
             ${c.industry > 0 ? `<span class="${player.industry < c.industry ? 'red' : ''}">${d2Tiny(3)} ${c.industry}<small>Sanayi</small></span>` : ''}
           </div>
           <button id="d2-recruit-go" class="d2-primary ${check.ok ? '' : 'unavailable'}" ${check.ok ? '' : 'disabled'}>
@@ -717,7 +735,7 @@ export function renderModernCityPanel(
                 (r) => `
               <div class="d2-resource" title="${r.label} · Tur başına değişim">
                 ${d2Tiny(r.icon)}
-                <span><small>${r.label}</small><b>${r.val} ${gain(r.net)}</b></span>
+                <span><small>${r.label.replace(' gücü', '<span class="wide"> gücü</span>')}</small><b>${r.val} ${gain(r.net)}</b></span>
               </div>`
               )
               .join('')}

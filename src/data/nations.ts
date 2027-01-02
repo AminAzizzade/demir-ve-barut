@@ -145,7 +145,7 @@ export const NATIONS: Record<string, NationDef> = {
     accentColor: '#67e8f9',
     textColor: '#ffffff',
     skillName: 'Kazak Akınları & Kış Direnci',
-    skillSummary: 'General Kış · Kış cezası yok. Rus toprağında kışın düşmana −6 can ve −1 hareket. Şehir iş gücü +%25. Süvari +%10 baskın gücü, geniş insan gücü havuzu ve derin savunma avantajı.',
+    skillSummary: 'General Kış · Kış cezası yok. Rus toprağında kışın düşmana −6 can ve −1 hareket. Şehir insan gücü +%25. Süvari +%10 baskın gücü, geniş insan gücü havuzu ve derin savunma avantajı.',
     religion: 'orthodox',
     doctrine: {
       id: 'patient_attrition',

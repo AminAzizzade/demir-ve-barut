@@ -231,7 +231,7 @@ export function renderHUD(state: GameState, ui: UIViewState, cb: HUDCallbacks): 
     <div class="resources">
     ${resource('💰 Altın',player.gold,sum.netGold,`Gelir +${sum.goldIncome} · Bakım −${sum.upkeep} · Net ${sum.netGold}/tur`,bankruptcy?'⚠':'')}
     ${resource('🌾 Erzak',food.stock+'/'+food.storageCapacity,food.netFood,`Üretim ${food.production} · Tüketim ${food.consumption} · İthalat ${food.importAmount} · İhracat ${food.exportAmount}`,nHunger())}
-    ${resource('👥 İnsan gücü',player.manpower,sum.manpowerIncome,`Tur başına +${sum.manpowerIncome} · Asker alımı ve takviye için kullanılır.`)}
+    ${resource('👥 İnsan<span class="wide"> gücü</span>',player.manpower,sum.manpowerIncome,`Tur başına +${sum.manpowerIncome} · Asker alımı ve takviye için kullanılır.`)}
     ${resource('⚙ Sanayi',player.industry,sum.industryIncome,`Tur başına +${sum.industryIncome} · İnşaat ve üretimde harcanır.`)}
     ${resource('📚 Bilim','',rate,`Ham bilim +${sum.scienceIncome} · Etkili hız +${rate}/tur · ${player.activeResearch?TECHNOLOGIES[player.activeResearch.techId]?.name:'Araştırma seçilmedi'}`,player.activeResearch?'':'🟡')}
     </div>
@@ -484,7 +484,7 @@ function renderOnboardingCard(
       id: 'unit',
       done: ui.onboarding.unitMoved,
       label: 'Bir ordunu hareket ettir',
-      hint: 'Birliğe tıkla → yeşil kareye tıkla',
+      hint: 'Birliğe tıkla → mavi kareye tıkla',
     },
     {
       id: 'tech',
@@ -917,8 +917,8 @@ function renderUnitPanel(
         ? `
       <div class="preview-box">
         <div class="subhead" style="margin-top:0">⚔ Saldırı Tahmini</div>
-        <div class="kv"><span>Vereceğin Hasar:</span><strong style="color:#f87171">-${combatPreview.expectedDamage} HP / -${combatPreview.expectedMoraleDamage} Moral</strong></div>
-        <div class="kv"><span>Karşı Ateş:</span><strong style="color:#facc15">${combatPreview.canCounter ? `-${combatPreview.expectedCounterDamage} HP` : 'Yok'}</strong></div>
+        <div class="kv"><span>Vereceğin Hasar:</span><strong style="color:#4ade80">-${combatPreview.expectedDamage} HP / -${combatPreview.expectedMoraleDamage} Moral</strong></div>
+        <div class="kv"><span>Karşı Ateş:</span><strong style="color:${combatPreview.canCounter ? '#f87171' : '#4ade80'}">${combatPreview.canCounter ? `-${combatPreview.expectedCounterDamage} HP` : 'Yok'}</strong></div>
         ${combatPreview.notes.length ? `<div class="notes">${combatPreview.notes.join(' • ')}</div>` : ''}
       </div>
     `

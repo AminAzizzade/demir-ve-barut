@@ -6,10 +6,10 @@ Son güncelleme: 2 Ocak 2027
 
 Kod tarafındaki işler bitti ve GitHub'da `online-modlar` dalında. `main` dalı eski, ona dokunulmadı. Oyun internette yayında.
 
-- Biten işler: 1-6, 8, 9, 10, 11, 14.
+- Biten işler: 1-6, 8, 9, 10, 11, 14, 15.
 - Kullanıcıyı bekleyenler: 7 (gerçek telefon ve arkadaş maçı), 12 (bazı görsellerin kaynağı).
 - Kalan: gerçek adreste tur sonundaki yaklaşık 4 saniyelik bekleme ve 13'ün kalan kısmı.
-- Arayüz düzeni (YAPILACAKLAR 14-21): 14 bitti, telefonda dokunulan kare artık doğru seçiliyor. Henüz GitHub'a gönderilmedi, 15 ile birlikte yayınlanacak. Sırada 15 var.
+- Arayüz düzeni (YAPILACAKLAR 14-21): 14 ve 15 bitti (telefonda dokunulan kare doğru seçiliyor, yanlış yazan 10 yer düzeldi). Henüz GitHub'a gönderilmedi, plana göre şimdi yayınlanabilir. Sırada 16 var.
 
 Oyunun adresi: https://demir-ve-barut.onrender.com (Render, ücretsiz plan, `online-modlar` dalı). Dala her gönderim sunucuyu yeniden başlatır.
 

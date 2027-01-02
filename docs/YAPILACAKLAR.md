@@ -231,7 +231,7 @@ Sonunda kullanıcıya kısa bir özet ver: hangi işler bitti ve nasıl doğrula
 - **Kare hızı** (dik telefon boyu, işlemci 4 kat yavaş, eski → yeni): sürükleme 92 → 116, gezdirme 92 → 111, yakınlaştırma 15 → 36. Eski ve yeni birer kez ölçüldü; fark ölçümden de gelebilir, düşüş yok.
 - Testler 298/298, konsolda hata yok, ekranlara üç boyda bakıldı.
 
-### [ ] 15. Yanlış yazan ve yanıltan yerler
+### [x] 15. Yanlış yazan ve yanıltan yerler
 
 Her biri küçük, hepsi tek işte:
 
@@ -250,7 +250,14 @@ Her biri küçük, hepsi tek işte:
 
 **Bitti sayılır:** Her satır üç ekran boyunda gözle kontrol edildi. Bitiş ekranının dört hâli de (puanla kazanma, puanla kaybetme, başkentlerle kazanma, başkentlerle kaybetme) açılıp okundu. Fransa ve Osmanlı ile asker ekranına bakıldı.
 
-**Kanıt:**
+**Kanıt:** 2 Ocak 2027, bu bilgisayarda Chrome ile. Telefon boyları taklit, gerçek telefonda denenmedi, henüz yayında değil.
+- On satırın hepsi 1400×850, 390×844 ve 844×390'da açılıp gözle kontrol edildi, konsolda hata yok. Canlı maç masaüstünde ve dikte açıldı.
+- **Vergi tablosu:** her sütunda başlığın ve sayıların ortası en çok 1 piksel farklı.
+- **Bitiş ekranı:** dört hâl de üç boyda açıldı. Kısa Sefer'de son tura getirilmiş kayıtlar yüklendi, "Turu Bitir"e basılarak bitirildi. Aynı dört hâl canlı modda yalnızca testle denendi.
+- **Rehberdeki sayılar** kodla karşılaştırıldı, üç yer daha düzeldi: karşı ateş %65 değil tam güç (süvarinin büyük darbesinde %60), sarılan birlik %10 veya %20 fazla hasar alıyor, isyan kesin değil olasılık.
+- **Asker resimleri:** Osmanlı'da eskisi gibi, Fransa'da hiç Osmanlı askeri yok. Prusya bayrağı olan iki resim bayrak görünmeyecek şekilde kırpıldı. Milis ve avcı resimleri küçük (177×51) olduğu için büyük kartta bulanık.
+- "İş gücü" yazısı iki yerde daha vardı (Rusya'nın tanıtımı, Seferberlik Büroları), onlar da "insan gücü" oldu.
+- Yeni `tests/ui.test.mjs`: 3 test önce kaldı, sonra geçti. Testler 301/301.
 
 ### [ ] 16. Şehirde ordu varken asker üretimi
 
@@ -355,3 +362,4 @@ Kullanıcı istemeden başlama: ücretli sunucu, kendi alan adı, İngilizce sü
 - **Online oyun çok kasıyor** (kullanıcı, 2 Ocak 2027). Neden: haritanın tamamı ve duran bütün birlikler her karede yeniden çiziliyordu. En kötüsü tur bitince oynayan animasyonlardı. Zemin, duran birlikler ve şehirler artık bir kez çizilip kopyalanıyor. Aynı bilgisayarda saniyedeki kare: harita sürükleme 52 → 130, tur sonu 9-14 → 62-64. Telefon boyutunda 4 kat yavaşlatılmış işlemciyle dururken 8 → 124, yeni kodla tur sonu 25, yakınlaştırma 17. Eski ve yeni görüntü beş görünümde karşılaştırıldı, belirgin farklı piksel en çok %0,42. Testler 298/298. Gerçek adreste (65692b3, `main.js?v=v80`, masaüstü Chrome 1920×950): sürükleme 24-27 → 138, fare gezdirme 108, yakınlaştırma 75, tur sonu 99-100 kare. İki Chrome ile tam akış yeniden geçti, 404 ve konsol hatası yok. Gerçek telefonda henüz denenmedi, kullanıcı yeniden deneyecek.
 - **"Turu Bitir" gerçek adreste yaklaşık 4 saniye bekletiyor** (ölçüm, 2 Ocak 2027: 4,2 sn yanıt, 4,4-4,7 sn yeni tura geçiş; başka bir komut 0,4 sn). Düzeltilmedi. Aynı tur hesabı bu bilgisayarda 0,24-0,42 sn, yani bekleme ücretsiz sunucunun yavaş işlemcisinden. Hesap tek işlevde toplanmıyor: en büyük paylar `runTacticalAI`, `runEconomyAI`, `runDiplomacyAI` ve `startTurnFor`. Hesap sürerken sunucu öteki istekleri de bekletir.
 - **Telefonda haritayı hızlı savurduktan hemen sonraki dokunuş kaçabiliyor** (ölçüm, 2 Ocak 2027). Düzeltilmedi. Savurup 0,25 saniye sonra dokununca 12 dokunuşun 3'ü işledi; 0,9 saniye beklenince 11-12'si, parmağı durdurup kaldırınca 12'si. 14. işten önceki sürümde de aynı. Böyle olunca sayfaya `touchend` geliyor ama `mousedown` gelmiyor, harita ise seçimi fare olaylarıyla yapıyor. Yalnızca Chrome'un telefon taklidinde görüldü, gerçek telefonda bakılmadı.
+- **Şehir ekranında asker dışındaki resimler de her ülkede Osmanlı** (gözlem, 2 Ocak 2027). Düzeltilmedi. Paris'te İstanbul manzarası, yanında ay yıldızlı arma, binalarda Osmanlı bayrağı, insan gücü simgesinde sarıklı bir adam çıkıyor. Projede bunların yerine konacak genel bir manzara yok; 12. işteki görsel sorusuyla birlikte ele alınmalı.

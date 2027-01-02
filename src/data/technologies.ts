@@ -1471,7 +1471,7 @@ export const TECHNOLOGIES: Record<string, TechDef> = {
   cmd_reserve: military('cmd_reserve', 'Yedek Eğitimi', 'command', 2, 'Yeni üretilen milislere +6 XP.'),
   cmd_staff_training: military('cmd_staff_training', 'Kurmay Eğitimi', 'command', 2, 'Generalin komuta alanında tura başlayan kara birlikleri 3 moral yeniler.', ['cmd_reserve']),
   cmd_intelligence: military('cmd_intelligence', 'Saha İstihbaratı', 'command', 3, 'Hedefe dost avcı bitişikse topçuya +2 saldırı.', ['cmd_general_staff']),
-  cmd_mobilization: military('cmd_mobilization', 'Seferberlik Büroları', 'command', 3, 'Eğitimli Milis & Ulusal Muhafız üretiminde iş gücü maliyetinden 5 düş.'),
+  cmd_mobilization: military('cmd_mobilization', 'Seferberlik Büroları', 'command', 3, 'Eğitimli Milis & Ulusal Muhafız üretiminde insan gücü maliyetinden 5 düş.'),
   cmd_front: military('cmd_front', 'Cephe Desteği', 'command', 3, 'Dost ikmal birliğine bitişik kara muhariplerine +2 savunma.', ['cmd_mobilization']),
   cmd_delegation: military('cmd_delegation', 'Yetki Devri', 'command', 4, 'Generalin komuta alanı dışındaki düzenli piyadeye +2 savunma.', ['cmd_modern_command']),
   cmd_operations: military('cmd_operations', 'Harekât Planlama', 'command', 4, 'Generalin komuta alanındaki topçuya +2 saldırı.'),
